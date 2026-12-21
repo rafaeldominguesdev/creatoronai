@@ -147,5 +147,112 @@
   check("atividade registra as ações da pessoa", log >= 8, `${log} entradas`);
   check("botão desfazer ligado", !$("#btn-undo").disabled);
 
+  // Modo de edição: Tab, vértice/aresta/face, clique, E, Ctrl+B, Ctrl+R, X e Tab pra sair.
+  const ed = window.__editMode;
+  const canvas = $("#canvas-host canvas");
+  const click = (x, y, opts = {}) => {
+    canvas.dispatchEvent(new PointerEvent("pointerdown", { clientX: x, clientY: y, button: 0, bubbles: true, ...opts }));
+    canvas.dispatchEvent(new PointerEvent("pointerup", { clientX: x, clientY: y, button: 0, bubbles: true, ...opts }));
+  };
+  const mesh = async (args = {}) => (await window.creator.invoke("get_mesh", { name: "dado", limit: 2000, ...args })).content[0].text;
+  const counts = async () => {
+    const m = (await mesh({ limit: 1 })).match(/(\d+) vértices, \d+ arestas, (\d+) faces/);
+    return { v: Number(m[1]), f: Number(m[2]) };
+  };
+
+  document.querySelector('.row[data-name="bloco"]').click();
+  await wait(100);
+  key("Tab");
+  await wait(100);
+  check("Tab recusa peça presa em osso", !ed.active && /Solte do osso/.test($("#toast").textContent), $("#toast").textContent);
+
+  await window.creator.invoke("add_shape", { name: "dado", shape: { type: "box" }, position: [-3, 0.5, 0] });
+  await wait(300);
+  document.querySelector('.row[data-name="dado"]').click();
+  key("f");
+  await wait(1300);
+  key("Tab");
+  await wait(200);
+  check("Tab entra no modo de edição", ed.active && ed.name === "dado" && !$("#vp-mode").hidden && !$("#edit-modes").hidden);
+  key("3");
+  await wait(50);
+  check("3 troca pra face", ed.kind === "face" && $('#edit-modes [data-emode="face"]').getAttribute("aria-checked") === "true");
+
+  const top = Number((await mesh({ direction: [0, 1, 0] })).match(/\nf(\d+) \[/)[1]);
+  click(...ed.debug.screenOf("face", top));
+  await wait(100);
+  let st = ed.debug.state();
+  check("clique seleciona a face de cima", st.faces.length === 1 && st.faces[0] === top && st.count === "1 face, 4 vértices", JSON.stringify(st));
+  check("rótulo mostra a contagem", /1 face, 4 vértices/.test($("#vp-sel").textContent), $("#vp-sel").textContent);
+
+  const c0 = await counts();
+  key("e");
+  await wait(700);
+  const c1 = await counts();
+  st = ed.debug.state();
+  check("E extruda e deixa a tampa selecionada", c1.f === c0.f + 4 && st.faces.length === 1 && document.querySelector("[data-tool].on")?.dataset.tool === "translate", `${JSON.stringify(c0)} -> ${JSON.stringify(c1)} ${JSON.stringify(st)}`);
+  check("a tampa subiu 0.1", /tamanho \[1, 1\.1, 1\]/.test((await describe()).split("\n").find((l) => l.includes("- dado "))));
+
+  key("b", { ctrlKey: true });
+  await wait(700);
+  const c2 = await counts();
+  check("Ctrl+B chanfra", c2.f > c1.f && c2.v > c1.v, `${JSON.stringify(c1)} -> ${JSON.stringify(c2)}`);
+
+  // Corte em loop numa aresta de pé da lateral original (de y=-0.5 a y=0.5), escolhida com o clique no modo aresta.
+  key("2");
+  const txt = await mesh();
+  const pos = {};
+  for (const m of txt.matchAll(/^v(\d+) \(([^)]*)\)/gm)) pos[m[1]] = m[2].split(", ").map(Number);
+  const side = txt
+    .match(/Arestas: (.*)/)[1]
+    .split(" ")
+    .map((e) => e.split("-").map(Number))
+    .filter(([a, b]) => Math.abs(pos[a][0] - pos[b][0]) < 1e-6 && Math.abs(pos[a][2] - pos[b][2]) < 1e-6 && Math.abs(Math.abs(pos[a][1] - pos[b][1]) - 1) < 1e-6);
+  let picked = null;
+  for (const e of side) {
+    click(...ed.debug.screenOf("edge", e));
+    await wait(30);
+    const s = ed.debug.state();
+    if (s.edges.length === 1 && s.edges[0].join() === [...e].sort((x, y) => x - y).join()) {
+      picked = e;
+      break;
+    }
+  }
+  check("2 troca pra aresta e o clique pega a aresta", ed.kind === "edge" && picked, JSON.stringify(side));
+  key("r", { ctrlKey: true });
+  await wait(700);
+  const c3 = await counts();
+  check("Ctrl+R corta em loop", c3.v === c2.v + 4 && c3.f === c2.f + 4, `${JSON.stringify(c2)} -> ${JSON.stringify(c3)}`);
+
+  key("3");
+  click(...ed.debug.screenOf("face", Number((await mesh({ direction: [0, 1, 0] })).match(/\nf(\d+) \[/)[1])));
+  await wait(100);
+  key("x");
+  await wait(700);
+  const c4 = await counts();
+  check("X apaga a face", c4.f === c3.f - 1 && ed.debug.state().count === "Nada selecionado", `${JSON.stringify(c3)} -> ${JSON.stringify(c4)}`);
+
+  document.querySelector('[data-menu="mesh"]').click();
+  await wait(100);
+  check("menu Malha mostra as operações de edição", /Extrudar.*Chanfrar.*Corte em loop.*Espelhar em X/.test($("#bar-pop").textContent));
+  [...document.querySelectorAll("#bar-pop button")].find((b) => b.textContent.includes("Selecionar tudo")).click();
+  await wait(100);
+  check("selecionar tudo pelo menu", ed.debug.state().faces.length === c4.f && $("#e-count")?.textContent.startsWith(`${c4.f} faces`), $("#e-count")?.textContent);
+
+  $("#e-mx").click();
+  await wait(700);
+  check("espelhar pelo painel", /Você editou a malha de/.test($("#activity").textContent));
+
+  // Outra fonte muda a malha (contagem diferente): a seleção velha é limpa.
+  key("a");
+  key("a");
+  await window.creator.invoke("edit_mesh", { name: "dado", op: "subdivide", faces: [0] });
+  await wait(500);
+  check("mudança de fora limpa a seleção", ed.active && ed.debug.state().count === "Nada selecionado", ed.debug.state().count);
+
+  key("Tab");
+  await wait(100);
+  check("Tab sai do modo de edição", !ed.active && $("#vp-mode").hidden && $("#edit-modes").hidden);
+
   return checks;
 })();

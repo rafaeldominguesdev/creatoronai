@@ -63,6 +63,17 @@ const paths: Record<string, string> = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M5 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   film: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4"/>',
+  editMode: '<path d="M7 5h10M7 19h10M5 7v10M19 7v10"/><rect x="3" y="3" width="4" height="4" rx="1"/><rect x="17" y="3" width="4" height="4" rx="1"/><rect x="3" y="17" width="4" height="4" rx="1"/><rect x="17" y="17" width="4" height="4" rx="1"/>',
+  vertMode: '<path d="M20 8v8l-8 4.5L4 16V8l8-4.5ZM4 8l8 4.5L20 8M12 12.5v8" opacity=".4"/><circle cx="12" cy="12.5" r="2.6"/>',
+  edgeMode: '<path d="M20 8v8l-8 4.5L4 16V8l8-4.5ZM4 8l8 4.5L20 8M12 12.5v8" opacity=".4"/><path d="M12 12.5v8M12 12.5 20 8"/>',
+  faceMode: '<path d="M20 8v8l-8 4.5L4 16V8l8-4.5ZM4 8l8 4.5L20 8M12 12.5v8" opacity=".4"/><path d="M12 12.5 20 8v8l-8 4.5Z" fill="currentColor" fill-opacity=".3"/>',
+  inset: '<rect x="3" y="3" width="18" height="18" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
+  bevel: '<path d="M3 21V10l7-7h11v18Z"/><path d="M10 3v7H3" opacity=".45"/>',
+  loopCut: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 2v20"/>',
+  merge: '<path d="M5 4l7 8 7-8M12 12v8"/>',
+  fill: '<path d="M4 19 12 5l8 14Z" fill="currentColor" fill-opacity=".3"/>',
+  flip: '<path d="M4 14h16"/><path d="M12 14V4M9 7l3-3 3 3" opacity=".45"/><path d="M12 14v6M9 17l3 3 3-3"/>',
+  mirror: '<path d="M12 3v18" stroke-dasharray="2 2.5"/><path d="M9 6 3 18h6ZM15 6l6 12h-6Z"/>',
 };
 
 export function icon(name: keyof typeof paths | string, size = 16): string {

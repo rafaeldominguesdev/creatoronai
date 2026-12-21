@@ -56,11 +56,19 @@
         <button data-tool="rotate" aria-label="Girar" data-tip="Girar (R)"><span data-icon="rotate"></span></button>
         <button data-tool="scale" aria-label="Escalar" data-tip="Escalar (S)"><span data-icon="scale"></span></button>
         <span class="tsep"></span>
+        <button id="tool-edit" aria-label="Modo de edição" data-tip="Modo de edição (Tab)" aria-pressed="false"><span data-icon="editMode"></span></button>
+        <span class="tsep"></span>
         <button id="tool-frame" aria-label="Enquadrar" data-tip="Enquadrar (F)"><span data-icon="focus"></span></button>
         <button id="tool-bones" aria-label="Mostrar ossos" data-tip="Ossos (B)" aria-pressed="true"><span data-icon="bone"></span></button>
         <button id="tool-grid" aria-label="Mostrar chão" data-tip="Chão" aria-pressed="true"><span data-icon="grid"></span></button>
       </div>
-      <div class="vp-label"><span id="vp-view">Perspectiva</span><span id="vp-sel"></span></div>
+      <div class="vp-label"><span id="vp-mode" class="vp-mode" hidden>Modo de edição</span><span id="vp-view">Perspectiva</span><span id="vp-sel"></span></div>
+      <div id="edit-modes" class="seg edit-modes" role="radiogroup" aria-label="Selecionar por" hidden>
+        <button role="radio" data-emode="vert" aria-label="Vértice" data-tip="Vértice (1)"><span data-icon="vertMode"></span>Vértice</button>
+        <button role="radio" data-emode="edge" aria-label="Aresta" data-tip="Aresta (2)"><span data-icon="edgeMode"></span>Aresta</button>
+        <button role="radio" data-emode="face" aria-label="Face" data-tip="Face (3)"><span data-icon="faceMode"></span>Face</button>
+      </div>
+      <div id="boxsel" class="boxsel" hidden></div>
       <div id="shading" class="seg" role="radiogroup" aria-label="Modo de visualização">
         <button role="radio" data-shading="material" aria-label="Material" data-tip="Material, com texturas (Z)"><span data-icon="material"></span></button>
         <button role="radio" data-shading="solid" aria-label="Sólido" data-tip="Sólido, só a forma (Z)"><span data-icon="solid"></span></button>

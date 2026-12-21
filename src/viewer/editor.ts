@@ -9,6 +9,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
 import { applyTextures, textureKinds } from "./textures.js";
+import { createEditMode } from "./editmode.js";
 import type { Activity, ToolResult } from "./viewer.js";
 
 type Tool = "select" | "translate" | "rotate" | "scale";
@@ -71,7 +72,7 @@ function kindOf(o: THREE.Object3D): { label: string; icon: string } {
   if (o instanceof THREE.Bone) return { label: "Osso", icon: "bone" };
   if (o instanceof THREE.Mesh) {
     const shape = o.userData.shape as string | undefined;
-    const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno" };
+    const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno", mesh: "Malha" };
     return { label: shape ? names[shape] ?? shape : "Malha", icon: shapeIcon[shape ?? ""] ?? "box" };
   }
   return { label: "Grupo", icon: "group" };
@@ -143,6 +144,22 @@ export function startEditor() {
   const collapsed = new Set<string>();
   const timer = new THREE.Timer();
 
+  const edit = createEditMode({
+    world,
+    content,
+    camera,
+    dom: renderer.domElement,
+    gizmo,
+    orbit,
+    run: (t, a) => run(t, a),
+    toast: (t, e) => toast(t, e),
+    tool: () => tool,
+    setTool: (t) => setTool(t),
+    xray: () => shading === "wire" || shading === "xray",
+    changed: () => editChanged(),
+  });
+  (window as unknown as { __editMode: unknown }).__editMode = edit;
+
   // Ações: sempre pelas mesmas ferramentas da IA.
   async function run(tool: string, args: Record<string, unknown> = {}): Promise<ToolResult | null> {
     const res = await window.creator.invoke(tool, args);
@@ -179,16 +196,33 @@ export function startEditor() {
   // Seleção
   function select(name: string | null, fromMain = false) {
     selected = name && obj(name) ? name : null;
+    if (edit.active && selected !== edit.name) edit.exit();
     const o = obj(selected);
-    outline.selectedObjects = o ? [o] : [];
+    outline.selectedObjects = o && !edit.active ? [o] : [];
     // Peça presa em osso é movida pelo osso; a malha de pele não tem transformação própria.
-    if (o && tool !== "select" && !isSkinned(o)) gizmo.attach(o);
+    if (edit.active) editChanged();
+    else if (o && tool !== "select" && !isSkinned(o)) gizmo.attach(o);
     else gizmo.detach();
-    $("vp-sel").textContent = selected ?? "";
+    if (!edit.active) $("vp-sel").textContent = selected ?? "";
     if (!fromMain) window.creator.setSelection(selected);
     renderOutliner();
     renderProps();
   }
+
+  // Modo de edição: Tab entra e sai; a seleção de vértices, arestas e faces mora no editmode.ts.
+  function toggleEdit() {
+    if (edit.active) edit.exit();
+    else if (edit.enter(obj(selected))) {
+      userCamera = true;
+      ptab = "mesh";
+    }
+    select(selected, true);
+  }
+  function editChanged() {
+    edit.syncGizmo();
+    $("vp-sel").textContent = edit.active ? `${selected ?? ""} · ${edit.countText()}` : selected ?? "";
+  }
+  $("tool-edit").addEventListener("click", () => toggleEdit());
 
   function setTool(t: Tool) {
     tool = t;
@@ -199,6 +233,11 @@ export function startEditor() {
 
   gizmo.addEventListener("dragging-changed", (e) => {
     orbit.enabled = !e.value;
+    if (edit.ownsGizmo()) {
+      if (e.value) edit.dragStart();
+      else void edit.dragEnd();
+      return;
+    }
     if (e.value) {
       stopAnimation();
       return;
@@ -206,18 +245,22 @@ export function startEditor() {
     const o = gizmo.object;
     if (o) void run("update_object", { name: o.name, position: vec(o.position), rotation: degs(o.rotation), scale: vec(o.scale) });
   });
-  gizmo.addEventListener("objectChange", () => renderPropsValues());
+  gizmo.addEventListener("objectChange", () => (edit.ownsGizmo() ? edit.dragMove() : renderPropsValues()));
 
   // Clique sem arrastar seleciona; clique no vazio desmarca.
   const ray = new THREE.Raycaster();
   let down: { x: number; y: number } | null = null;
-  renderer.domElement.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
+  renderer.domElement.addEventListener("pointerdown", (e) => {
+    down = { x: e.clientX, y: e.clientY };
+    edit.pointerDown(e);
+  });
   renderer.domElement.addEventListener("pointerup", (e) => {
     if (!down || gizmo.dragging) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     down = null;
     if (moved > 4) return;
     if (viewHelper.handleClick(e)) return;
+    if (edit.active) return edit.clickAt(e.clientX, e.clientY, e.shiftKey);
     const rect = renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
@@ -259,6 +302,7 @@ export function startEditor() {
     clips = loadInto(content, data);
     applyTextures(content);
     applyShading();
+    edit.sceneChanged();
     bones?.removeFromParent();
     bones?.dispose();
     bones = boneHelper(content);
@@ -443,7 +487,9 @@ export function startEditor() {
     parts.push(`</div></div>`);
 
     const spec = o.userData.spec as Record<string, unknown> | undefined;
-    if (spec) {
+    const editing = edit.active && o.name === edit.name;
+    if (editing) parts.push(edit.panelHtml());
+    else if (spec) {
       const fields = shapeFields[spec.type as string] ?? [];
       const rows = fields
         .map(([key, label, step]) => `<div class="prow"><span class="lbl">${label}</span><div class="single">${numField(`spec.${key}`, "", Number(spec[key]), step)}</div></div>`)
@@ -451,7 +497,7 @@ export function startEditor() {
       const pts = Array.isArray(spec.points) ? `<p class="note">Contorno com ${(spec.points as unknown[]).length} pontos. Peça ao Claude pra redesenhar.</p>` : "";
       parts.push(`<div data-ptab="mesh"><div class="sec"><div class="sec-title">Forma</div>${rows}${pts}${flatBox(o)}</div></div>`);
     }
-    if (o instanceof THREE.Mesh) parts.push(meshSection(o, Boolean(spec)));
+    if (o instanceof THREE.Mesh && !editing) parts.push(meshSection(o, Boolean(spec)));
 
     if (o instanceof THREE.Mesh) {
       const m = realMats(o)[0];
@@ -489,7 +535,8 @@ export function startEditor() {
     body.innerHTML = parts.join("");
     renderPtabs();
     wireProps(o);
-    wireMesh(o);
+    if (editing) edit.wirePanel(body);
+    else wireMesh(o);
   }
 
   // Abas de propriedades: a escolha fica entre seleções, como no Blender.
@@ -619,7 +666,7 @@ export function startEditor() {
       `<dt>Peças</dt><dd>${meshes}</dd><dt>Grupos</dt><dd>${groups}</dd><dt>Ossos</dt><dd>${boneCount}</dd><dt>Animações</dt><dd>${clips.length}</dd>` +
       `<dt>Vértices</dt><dd>${verts.toLocaleString("pt-BR")}</dd><dt>Tamanho (m)</dt><dd>${size}</dd></dl>` +
       `<div class="sec-title">Atalhos</div><div class="shortcuts">` +
-      `<kbd>⇧A</kbd><span>Adicionar</span><kbd>G R S</kbd><span>Mover, girar, escalar</span><kbd>⇧D</kbd><span>Duplicar</span>` +
+      `<kbd>⇧A</kbd><span>Adicionar</span><kbd>Tab</kbd><span>Modo de edição</span><kbd>G R S</kbd><span>Mover, girar, escalar</span><kbd>⇧D</kbd><span>Duplicar</span>` +
       `<kbd>X</kbd><span>Apagar</span><kbd>F</kbd><span>Enquadrar</span><kbd>1 3 7 0</kbd><span>Frente, lado, cima, diagonal</span>` +
       `<kbd>⌘Z</kbd><span>Desfazer</span><kbd>Espaço</kbd><span>Tocar animação</span></div></div>`
     );
@@ -949,6 +996,8 @@ export function startEditor() {
       { label: "Enquadrar", key: "F", icon: "focus", run: () => focusOn(selected) },
     ],
     mesh: [
+      { label: "Modo de edição", key: "Tab", icon: "editMode", run: () => toggleEdit(), enabled: () => Boolean(meshSel()) && !isSkinned(meshSel()) },
+      { sep: true },
       { label: "Subdividir e arredondar", icon: "subdivide", run: meshOp("subdivide", { levels: 1, smooth: true }), enabled: () => Boolean(meshSel()) },
       { label: "Subdividir sem arredondar", icon: "subdivide", run: meshOp("subdivide", { levels: 1, smooth: false }), enabled: () => Boolean(meshSel()) },
       { sep: true },
@@ -974,6 +1023,8 @@ export function startEditor() {
       { label: "Chão", icon: "grid", run: () => $("tool-grid").click(), checked: () => grid.visible },
     ],
   };
+  // No modo de edição, o menu Malha mostra as operações de vértice, aresta e face.
+  const menuFor = (name: string): Item[] => (name === "mesh" && edit.active ? edit.menuItems(() => toggleEdit()) : menus[name]);
   const barPop = $("bar-pop");
   let barOpen: string | null = null;
   function openBar(name: string) {
@@ -989,7 +1040,7 @@ export function startEditor() {
       $("btn-add").setAttribute("aria-expanded", "true");
       return;
     }
-    barPop.innerHTML = menus[name]
+    barPop.innerHTML = menuFor(name)
       .map((it, i) => {
         if (it.sep) return `<div class="msep"></div>`;
         const on = it.checked?.();
@@ -1024,7 +1075,7 @@ export function startEditor() {
     if (!b || b.disabled) return;
     const name = barOpen!;
     closeBar();
-    menus[name][Number(b.dataset.i)].run?.();
+    menuFor(name)[Number(b.dataset.i)].run?.();
   });
   document.addEventListener("pointerdown", (e) => {
     const t = e.target as HTMLElement;
@@ -1227,6 +1278,8 @@ export function startEditor() {
     simplify_mesh: "simplificando",
     set_texture: "texturizando",
     add_prefab: "montando",
+    edit_mesh: "editando",
+    get_mesh: "lendo a malha de",
   };
 
   interface Cursor {
@@ -1329,6 +1382,8 @@ export function startEditor() {
     simplify_mesh: "simplificou",
     set_texture: "texturizou",
     add_prefab: "montou",
+    edit_mesh: "editou a malha de",
+    get_mesh: "leu a malha de",
   };
   function describe(a: Activity) {
     const verb = toolNames[a.tool] ?? a.tool;
@@ -1422,8 +1477,25 @@ export function startEditor() {
       e.preventDefault();
       return void exportFile();
     }
+    if (edit.active && !typing && mod && !e.shiftKey) {
+      const k = e.key.toLowerCase();
+      if (k === "b" || (k === "r" && e.ctrlKey)) {
+        e.preventDefault();
+        if (k === "b") void edit.ops.bevel();
+        else void edit.ops.loopCut(mouse.x, mouse.y);
+        return;
+      }
+    }
     if (typing || mod) return;
     if (!barPop.hidden && e.key === "Escape") return closeBar();
+    if (e.key === "Tab") {
+      e.preventDefault();
+      return toggleEdit();
+    }
+    if (edit.active && editKey(e)) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === "Escape") {
       closeMenu();
       $("conn-pop").hidden = true;
@@ -1453,6 +1525,44 @@ export function startEditor() {
     }
   });
 
+  // Teclas do modo de edição (como no Blender); devolve true se a tecla era dele.
+  function editKey(e: KeyboardEvent): boolean {
+    const k = e.key.toLowerCase();
+    if (e.key === "Escape") {
+      toggleEdit();
+      return true;
+    }
+    if (k === "1" || k === "2" || k === "3") {
+      edit.setKind(k === "1" ? "vert" : k === "2" ? "edge" : "face");
+      return true;
+    }
+    if (k === "a" && !e.shiftKey) {
+      edit.selectAll();
+      return true;
+    }
+    if (e.shiftKey && k === "n") {
+      void edit.ops.flip();
+      return true;
+    }
+    // Duplicar a peça inteira não faz sentido aqui dentro.
+    if (e.shiftKey && k === "d") return true;
+    if (e.shiftKey) return false;
+    const act: Record<string, () => unknown> = {
+      e: edit.ops.extrude,
+      i: edit.ops.inset,
+      x: edit.ops.delete,
+      delete: edit.ops.delete,
+      backspace: edit.ops.delete,
+      m: edit.ops.merge,
+      f: edit.ops.fill,
+    };
+    if (act[k]) {
+      void act[k]();
+      return true;
+    }
+    return false;
+  }
+
   // Tamanho e laço de desenho
   function resize() {
     const w = host.clientWidth;
@@ -1479,6 +1589,7 @@ export function startEditor() {
     stepCamera(dt);
     updateCursors(dt);
     orbit.update();
+    edit.frame();
     renderer.clear();
     composer.render();
     viewHelper.render(renderer);
