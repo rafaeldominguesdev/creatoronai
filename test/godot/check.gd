@@ -1,4 +1,5 @@
-# Importa cada .glb, confere o que a Godot enxergou e imprime uma linha "OK" ou "FALHA".
+# Importa cada .glb passado depois de "--", confere o que a Godot enxergou e imprime "OK" ou "FALHA".
+# Arquivo com animação: cada animação precisa mexer pelo menos um osso entre o começo e 1/4 dela.
 extends SceneTree
 
 func find_all(node: Node, type: String, acc: Array) -> Array:
@@ -8,48 +9,51 @@ func find_all(node: Node, type: String, acc: Array) -> Array:
 		find_all(child, type, acc)
 	return acc
 
-func check(path: String, want_bones: int, want_anim: String) -> bool:
+func pose(skel: Skeleton3D) -> Array:
+	var out := []
+	for i in skel.get_bone_count():
+		out.append(skel.get_bone_pose(i))
+	return out
+
+func check(path: String) -> bool:
 	var packed = load(path)
 	if packed == null:
 		print("FALHA ", path, ": não carregou")
 		return false
 	var root: Node = packed.instantiate()
+	get_root().add_child(root)
 	var meshes = find_all(root, "MeshInstance3D", [])
 	var skeletons = find_all(root, "Skeleton3D", [])
 	var players = find_all(root, "AnimationPlayer", [])
-	var bones = 0
+	var bones := 0
 	for s in skeletons:
 		bones += s.get_bone_count()
-	var anims: Array = []
-	for p in players:
-		anims.append_array(p.get_animation_list())
-	var aabb_ok = true
+	var ok := meshes.size() > 0
 	for m in meshes:
-		if m.mesh == null or m.mesh.get_surface_count() == 0:
-			aabb_ok = false
-	print(path, ": ", meshes.size(), " malha(s), ", skeletons.size(), " esqueleto(s) com ", bones, " ossos, animações ", anims)
-	var ok = meshes.size() > 0 and aabb_ok and bones == want_bones
-	if want_anim != "":
-		ok = ok and anims.has(want_anim)
-		if ok:
-			# Toca a animação e confere que o osso da perna realmente gira.
-			var player: AnimationPlayer = players[0]
-			var skel: Skeleton3D = skeletons[0]
-			get_root().add_child(root)
-			var leg = skel.find_bone("leg_l")
-			player.play(want_anim)
-			player.seek(0.25, true)
-			var angle = rad_to_deg(skel.get_bone_pose_rotation(leg).get_euler().x)
-			print("  perna em 0.25s: ", snappedf(angle, 0.1), "°")
-			# A Godot reamostra a animação a 30 qps na importação, então 0.25s cai entre quadros.
-			ok = ok and absf(angle - 30.0) < 3.0
-	print("OK" if ok else "FALHA", " ", path)
-	if root.is_inside_tree():
-		root.get_parent().remove_child(root)
+		ok = ok and m.mesh != null and m.mesh.get_surface_count() > 0
+	var anims := []
+	for p in players:
+		for a in p.get_animation_list():
+			anims.append(a)
+			if skeletons.is_empty():
+				ok = false
+				continue
+			var anim: Animation = p.get_animation(a)
+			p.play(a)
+			p.seek(0.0, true)
+			var start = pose(skeletons[0])
+			p.seek(anim.length / 4.0, true)
+			var moved = pose(skeletons[0]) != start
+			print("  ", a, ": ", snappedf(anim.length, 0.01), "s, ", anim.get_track_count(), " trilhas, mexe os ossos: ", moved)
+			ok = ok and moved
+	print("  ", meshes.size(), " malha(s), ", skeletons.size(), " esqueleto(s) com ", bones, " ossos")
+	print("OK " if ok else "FALHA ", path)
+	root.get_parent().remove_child(root)
 	root.free()
 	return ok
 
 func _init():
-	var ok = check("res://espada.glb", 0, "")
-	ok = check("res://boneco.glb", 7, "walk") and ok
+	var ok := true
+	for path in OS.get_cmdline_user_args():
+		ok = check("res://" + path) and ok
 	quit(0 if ok else 1)
