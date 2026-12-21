@@ -9,6 +9,8 @@ import { find, historyState, scene, snapshot } from "./scene.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const staticDir = join(here, "..", "static");
+// No desenvolvimento o processo é o "Electron"; o nome e o ícone certos vêm daqui.
+app.setName("CreatorOnAI");
 // Sem janela visível: usado nos testes.
 const headless = process.env.CREATORONAI_HEADLESS === "1";
 
@@ -33,6 +35,7 @@ function makeWindow(mode: "viewer" | "render", show: boolean): BrowserWindow {
     title: "CreatorOnAI",
     backgroundColor: "#16181c",
     titleBarStyle: "hiddenInset",
+    icon: join(staticDir, "icon.png"),
     trafficLightPosition: { x: 14, y: 13 },
     webPreferences: {
       preload: join(staticDir, "preload.cjs"),
@@ -168,6 +171,7 @@ app.on("activate", openViewer);
 // Sem await no topo: no ESM do Electron o "ready" só dispara depois que este arquivo termina de carregar.
 app.whenReady().then(async () => {
   if (process.platform === "darwin" && headless) app.dock?.hide();
+  else if (!app.isPackaged) app.dock?.setIcon(join(staticDir, "icon.png"));
   if (standalone) {
     openViewer();
     return;
