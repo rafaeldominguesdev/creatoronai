@@ -395,7 +395,7 @@ export function startEditor() {
       const g = o.geometry as THREE.BufferGeometry;
       tris += (g.index ? g.index.count : g.getAttribute("position").count) / 3;
     });
-    $("vp-stats").textContent = meshes ? `${meshes} peças · ${Math.round(tris).toLocaleString("pt-BR")} triângulos` : "";
+    $("vp-stats").textContent = meshes ? `${meshes} ${meshes === 1 ? "peça" : "peças"} · ${Math.round(tris).toLocaleString("pt-BR")} triângulos` : "";
   }
 
   // Modos de visualização: troca o material só na janela; a cena de verdade não muda.
@@ -588,7 +588,7 @@ export function startEditor() {
       `<label>Jeito<select id="m-sub-smooth"><option value="1">Arredondar</option><option value="0">Manter forma</option></select></label></div>` +
       `<button class="btn" id="m-sub">${icon("subdivide", 14)}Aplicar</button></div>` +
       `</div><div class="sec"><div class="sec-title">Extrudar</div>` +
-      `<div class="op"><div class="fields"><label>Faces<select id="m-ex-dir">` +
+      `<div class="op"><div class="fields"><label class="wide">Faces<select id="m-ex-dir">` +
       [["0,1,0", "De cima"], ["0,-1,0", "De baixo"], ["0,0,1", "Da frente"], ["0,0,-1", "De trás"], ["1,0,0", "Da direita"], ["-1,0,0", "Da esquerda"]]
         .map(([v, l]) => `<option value="${v}">${l}</option>`)
         .join("") +
@@ -1229,7 +1229,7 @@ export function startEditor() {
     info.hidden = !p.recovery;
     if (p.recovery) {
       const when = new Date(p.recovery.savedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
-      info.textContent = `${p.recovery.pieces} peças, de ${when}${p.recovery.project ? ` (${p.recovery.project.split("/").pop()})` : ""}`;
+      info.textContent = `${p.recovery.pieces} ${p.recovery.pieces === 1 ? "peça" : "peças"}, de ${when}${p.recovery.project ? ` (${p.recovery.project.split("/").pop()})` : ""}`;
     }
   });
   $("empty-open").addEventListener("click", () => void projectCmd("open"));

@@ -251,6 +251,8 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .ptabs button[aria-selected="true"] { color: var(--accent); background: var(--accent-weak); }
 .op { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; margin-bottom: 8px; }
 .op .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 6px; }
+.op .fields .wide { grid-column: 1 / -1; }
+.op .fields select { font-family: inherit; }
 .op label { display: flex; flex-direction: column; gap: 3px; color: var(--text-3); font-size: 10.5px; }
 .op input[type="number"], .op select { height: 26px; border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--bg-2); padding: 0 6px; font: 11.5px var(--mono); color: var(--text); min-width: 0; user-select: text; }
 .op .btn { border-color: var(--line-strong); background: var(--bg-2); align-self: end; }
