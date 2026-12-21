@@ -9,10 +9,10 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - Visão de longo prazo: fazer qualquer coisa em 3D e exportar em qualquer formato.
 
 ## v1 obrigatório
-- [ ] Servidor MCP: o Claude Code liga o app com um comando e ganha ferramentas pra criar e editar objetos 3D (forma, cor, material)
-- [ ] Olho da IA + janela: o Claude renderiza imagens pra conferir e corrigir o modelo; uma janela mostra a modelagem ao vivo e a pessoa também pode mexer com o mouse
-- [ ] Personagem com esqueleto e animação (ex.: andar, atacar)
-- [ ] Exportar .glb que abre certo na Godot e na Unity (proposta: glTF é o único formato que leva malha + animação e abre nas duas)
+- [x] Servidor MCP: o Claude Code liga o app com um comando e ganha ferramentas pra criar e editar objetos 3D (forma, cor, material)
+- [ ] Olho da IA + janela: o Claude renderiza imagens pra conferir e corrigir o modelo; uma janela mostra a modelagem ao vivo e a pessoa também pode mexer com o mouse (falta só testar a edição com o mouse de verdade)
+- [x] Personagem com esqueleto e animação (ex.: andar, atacar)
+- [ ] Exportar .glb que abre certo na Godot e na Unity (proposta: glTF é o único formato que leva malha + animação e abre nas duas) (Godot provado; falta Unity)
 
 ## NÃO é (não-objetivos)
 - Não tem login, nuvem nem assinatura: roda local no computador da pessoa
@@ -23,7 +23,7 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 ## Restrições
 - Plataforma: só Mac por enquanto
 - Conexão com a IA: servidor MCP
-- Stack: TypeScript + three.js, janela em Electron (proposta: three.js já exporta .glb com esqueleto e animação, e você já usa Electron no Blackbox)
+- Stack: TypeScript + three.js, janela em Electron (proposta: three.js já exporta .glb com esqueleto e animação, e você já usa Electron no Blackbox); o próprio app Electron é o servidor MCP
 - Pasta: ~/Projetos/CreatorOnAI
 
 ## Pronto quando
@@ -32,18 +32,24 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 
 ## Foco agora
 - Fazendo: nada
-- Próximo passo: testar o servidor numa sessão nova do Claude Code aberta nesta pasta; depois, ferramentas de forma de verdade (cilindro, esfera, extrusão, editar/apagar objeto)
+- Próximo passo: abrir os .glb na Unity (com glTFast) e testar a edição com o mouse na janela
 
 ## Estado
-Servidor MCP com 3 ferramentas (add_box, describe_scene, export_glb). `npm test` sobe o servidor, cria uma caixa e exporta um .glb que o validador oficial glTF aceita com 0 erros. Ainda não foi aberto na Godot nem na Unity (nenhuma das duas está instalada).
+21/12: v1 quase fechado. 18 ferramentas MCP; `npm test`, `npm run test:godot` e `npm run test:app` passam. Uma sessão real do Claude Code (`claude -p`, só com as ferramentas do CreatorOnAI) fez sozinha uma espada (31s) e um personagem de 8 ossos com animação walk (1min52s); os dois abriram na Godot 4.8. Empacotado em release/CreatorOnAI.app (assinatura ad-hoc). Unity não está instalada.
 
 ## Decisões
 - 2026-12-21 — projeto criado
 - 2026-12-21 — animação entra no v1 — escolha do usuário, mesmo sabendo que é a parte mais difícil
 - 2026-12-21 — app próprio em vez de Blender — pra pessoa não precisar instalar nada
+- 2026-12-21 — o app Electron é o servidor MCP — uma cena só pra IA, janela e fotos
+- 2026-12-21 — peças rígidas presas em ossos (peso 1), viram uma malha e um esqueleto só na exportação — mais fácil pra IA e é o padrão de personagem de jogo
+- 2026-12-21 — describe_scene dá medidas por pose — o Claude real reclamou que a foto de lado não mostra se o pé encosta no chão
 
 ## Depois (backlog fora do v1)
 - Exportar .fbx, .obj, .stl e outros formatos (rumo ao "qualquer formato")
 - Windows e Linux
 - Pintura de textura detalhada
 - Importar modelos existentes pra IA editar
+- Pesos suaves entre ossos (pele que dobra, em vez de peças rígidas)
+- Diminuir o app (289 MB): empacotar o código num arquivo só, sem node_modules
+- Salvar e abrir projeto (hoje a cena some quando a sessão fecha; só o .glb fica)
