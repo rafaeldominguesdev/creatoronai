@@ -1,0 +1,49 @@
+# NORTE — CreatorOnAI
+
+## A promessa
+CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de forma 100% autônoma, e entregar o arquivo pronto pra jogar na Unity ou na Godot.
+
+## Problema e público
+- Problema: a IA não consegue modelar em 3D sozinha; as ferramentas existentes (Blender) foram feitas pra humano e exigem instalar coisa pesada.
+- Pra quem: quem faz jogo na Unity ou na Godot e já usa o Claude Code.
+- Visão de longo prazo: fazer qualquer coisa em 3D e exportar em qualquer formato.
+
+## v1 obrigatório
+- [ ] Servidor MCP: o Claude Code liga o app com um comando e ganha ferramentas pra criar e editar objetos 3D (forma, cor, material)
+- [ ] Olho da IA + janela: o Claude renderiza imagens pra conferir e corrigir o modelo; uma janela mostra a modelagem ao vivo e a pessoa também pode mexer com o mouse
+- [ ] Personagem com esqueleto e animação (ex.: andar, atacar)
+- [ ] Exportar .glb que abre certo na Godot e na Unity (proposta: glTF é o único formato que leva malha + animação e abre nas duas)
+
+## NÃO é (não-objetivos)
+- Não tem login, nuvem nem assinatura: roda local no computador da pessoa
+- Não depende do Blender nem de outro programa instalado: o app já vem com tudo
+- Não tem IA própria dentro (proposta): quem pensa é o Claude Code da pessoa; o app é só a ferramenta
+- Não é gerador "texto → modelo" de um clique: a IA modela passo a passo, como um artista
+
+## Restrições
+- Plataforma: só Mac por enquanto
+- Conexão com a IA: servidor MCP
+- Stack: TypeScript + three.js, janela em Electron (proposta: three.js já exporta .glb com esqueleto e animação, e você já usa Electron no Blackbox)
+- Pasta: ~/Projetos/CreatorOnAI
+
+## Pronto quando
+- Num Mac limpo, a pessoa liga o CreatorOnAI no Claude Code, pede "faz uma espada low-poly pro meu jogo" e recebe um .glb que abre certo na Godot e na Unity, sem ninguém ajudar o Claude
+- O mesmo com "faz um personagem simples que anda": o .glb abre na Godot com o esqueleto e a animação de andar tocando
+
+## Foco agora
+- Fazendo: nada
+- Próximo passo: testar o servidor numa sessão nova do Claude Code aberta nesta pasta; depois, ferramentas de forma de verdade (cilindro, esfera, extrusão, editar/apagar objeto)
+
+## Estado
+Servidor MCP com 3 ferramentas (add_box, describe_scene, export_glb). `npm test` sobe o servidor, cria uma caixa e exporta um .glb que o validador oficial glTF aceita com 0 erros. Ainda não foi aberto na Godot nem na Unity (nenhuma das duas está instalada).
+
+## Decisões
+- 2026-12-21 — projeto criado
+- 2026-12-21 — animação entra no v1 — escolha do usuário, mesmo sabendo que é a parte mais difícil
+- 2026-12-21 — app próprio em vez de Blender — pra pessoa não precisar instalar nada
+
+## Depois (backlog fora do v1)
+- Exportar .fbx, .obj, .stl e outros formatos (rumo ao "qualquer formato")
+- Windows e Linux
+- Pintura de textura detalhada
+- Importar modelos existentes pra IA editar
