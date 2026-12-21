@@ -217,9 +217,13 @@ export function createEditMode(ctx: EditCtx) {
   // fallback: se nenhuma face/aresta fica inteira, cai pro modo vértice pra não perder a seleção.
   function setFromVerts(vs: Set<number>, fallback: boolean) {
     clearSel();
-    if (kind === "vert") for (const v of vs) sel.verts.add(v);
-    else if (kind === "edge") for (const [a, b] of topo!.edges) if (vs.has(a) && vs.has(b)) sel.edges.add(ekey(a, b));
-    else topo!.loops.forEach((l, f) => l.every((v) => vs.has(v)) && sel.faces.add(f));
+    if (kind === "vert") {
+      for (const v of vs) sel.verts.add(v);
+    } else if (kind === "edge") {
+      for (const [a, b] of topo!.edges) if (vs.has(a) && vs.has(b)) sel.edges.add(ekey(a, b));
+    } else {
+      topo!.loops.forEach((l, f) => l.every((v) => vs.has(v)) && sel.faces.add(f));
+    }
     if (fallback && vs.size && !sel.verts.size && !sel.edges.size && !sel.faces.size) {
       kind = "vert";
       for (const v of vs) sel.verts.add(v);
@@ -369,6 +373,7 @@ export function createEditMode(ctx: EditCtx) {
 
   function exit() {
     if (!active) return;
+    if (ownsGizmo()) ctx.gizmo.detach();
     active = false;
     name = "";
     topo = null;
@@ -389,10 +394,16 @@ export function createEditMode(ctx: EditCtx) {
       ctx.toast(o instanceof THREE.SkinnedMesh ? "Solte do osso pra editar a malha" : "A peça em edição sumiu da cena");
       return;
     }
+    sceneSeq++;
     const before = topo ? topo.pos.length / 3 : -1;
     rebuild(m);
     // Outra fonte (a IA, desfazer) mudou a contagem: os números antigos não valem mais.
-    if (before !== topo!.pos.length / 3) clearSel();
+    if (before !== topo!.pos.length / 3 && !busy && pendingSel === undefined) clearSel();
+    if (pendingSel !== undefined) {
+      const p = pendingSel;
+      pendingSel = undefined;
+      applySel(p);
+    }
     recolor();
     renderChrome();
   }
@@ -406,6 +417,160 @@ export function createEditMode(ctx: EditCtx) {
     overlay.matrix.copy(m.matrixWorld);
     const see = ctx.xray();
     for (const mat of [pointMat, dotMat, lineMat, fillMat]) mat.depthTest = !see;
+  }
+
+  // Gizmo: preso num ponto vazio no centro da seleção, virado como a peça.
+  const pivot = new THREE.Object3D();
+  world.add(pivot);
+  let drag: { start: THREE.Matrix4; meshW: THREE.Matrix4; meshInv: THREE.Matrix4; orig: Float32Array; raw: Float32Array; verts: number[]; center: THREE.Vector3 } | null = null;
+  const ownsGizmo = () => ctx.gizmo.object === pivot;
+
+  function localCenter(vs: Iterable<number>) {
+    const c = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    let n = 0;
+    for (const v of vs) {
+      c.add(vpos(v, p));
+      n++;
+    }
+    return n ? c.divideScalar(n) : c;
+  }
+
+  function syncGizmo() {
+    if (drag) return;
+    const m = mesh();
+    const vs = selectedVerts();
+    if (!active || !m || !vs.size || ctx.tool() === "select") {
+      if (active || ownsGizmo()) ctx.gizmo.detach();
+      return;
+    }
+    m.updateWorldMatrix(true, false);
+    pivot.position.copy(localCenter(vs).applyMatrix4(m.matrixWorld));
+    m.getWorldQuaternion(pivot.quaternion);
+    pivot.scale.set(1, 1, 1);
+    pivot.updateMatrixWorld(true);
+    ctx.gizmo.attach(pivot);
+  }
+
+  // Transformação do arrasto no espaço da peça: L = peça⁻¹ · (pivô agora · pivô antes⁻¹) · peça.
+  function dragLocal(): THREE.Matrix4 {
+    pivot.updateMatrixWorld(true);
+    const d = pivot.matrixWorld.clone().multiply(drag!.start.clone().invert());
+    return drag!.meshInv.clone().multiply(d).multiply(drag!.meshW);
+  }
+
+  function applyPositions(fn: (v: number, p: THREE.Vector3) => void) {
+    const m = mesh();
+    if (!m || !drag) return;
+    const attr = m.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const p = new THREE.Vector3();
+    for (const v of drag.verts) {
+      p.set(drag.orig[v * 3], drag.orig[v * 3 + 1], drag.orig[v * 3 + 2]);
+      fn(v, p);
+      p.toArray(wpos, v * 3);
+      for (const r of rawOf[v]) attr.setXYZ(r, p.x, p.y, p.z);
+    }
+    attr.needsUpdate = true;
+    m.geometry.computeVertexNormals();
+    m.geometry.computeBoundingSphere();
+    m.geometry.computeBoundingBox();
+    updatePositions();
+  }
+
+  function dragStart() {
+    const m = mesh();
+    if (!m) return;
+    m.updateWorldMatrix(true, false);
+    pivot.updateMatrixWorld(true);
+    const vs = selectedVerts();
+    drag = {
+      start: pivot.matrixWorld.clone(),
+      meshW: m.matrixWorld.clone(),
+      meshInv: m.matrixWorld.clone().invert(),
+      orig: wpos.slice(),
+      raw: (m.geometry.getAttribute("position").array as Float32Array).slice(),
+      verts: [...vs],
+      center: localCenter(vs),
+    };
+  }
+
+  function dragMove() {
+    if (!drag) return;
+    const l = dragLocal();
+    applyPositions((_, p) => p.applyMatrix4(l));
+  }
+
+  const r4 = (n: number) => Math.round(n * 1e4) / 1e4;
+  async function dragEnd() {
+    if (!drag) return;
+    const l = dragLocal();
+    const pos = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const scl = new THREE.Vector3();
+    l.decompose(pos, q, scl);
+    const mode = ctx.gizmo.mode;
+    const c = drag.center;
+    let args: Record<string, unknown> | null = null;
+    if (mode === "translate") {
+      const off = c.clone().applyMatrix4(l).sub(c);
+      if (off.lengthSq() > 1e-12) args = { op: "move", offset: off.toArray().map(r4) };
+    } else if (mode === "rotate") {
+      const e = new THREE.Euler().setFromQuaternion(q, "XYZ");
+      const deg = [e.x, e.y, e.z].map((a) => r4(THREE.MathUtils.radToDeg(a)));
+      if (deg.some((a) => Math.abs(a) > 1e-3)) args = { op: "rotate", rotation: deg };
+    } else {
+      const f = scl.toArray().map(r4);
+      if (f.some((a) => Math.abs(a - 1) > 1e-4)) args = { op: "scale", factor: f };
+    }
+    const undo = drag;
+    drag = null;
+    const ok = args ? await runEdit({ ...selArgs(), ...args }) : false;
+    if (!ok) {
+      // Nada mudou ou deu erro: volta a malha exibida pro que era.
+      const m = mesh();
+      if (m) {
+        const attr = m.geometry.getAttribute("position") as THREE.BufferAttribute;
+        (attr.array as Float32Array).set(undo.raw);
+        attr.needsUpdate = true;
+        m.geometry.computeVertexNormals();
+        wpos = undo.orig;
+        updatePositions();
+      }
+      syncGizmo();
+    }
+  }
+
+  // Toda edição passa por aqui. A resposta diz o que fica selecionado ("Selecionado depois: faces [..]"),
+  // e a cena nova pode chegar antes ou depois dela: aplica quando as duas coisas chegaram.
+  let sceneSeq = 0;
+  let busy = 0;
+  let pendingSel: { faces?: number[]; verts?: number[] } | null | undefined;
+  async function runEdit(args: Record<string, unknown>): Promise<boolean> {
+    busy++;
+    const seq = sceneSeq;
+    const res = await ctx.run("edit_mesh", { name, ...args });
+    busy--;
+    if (!res) return false;
+    const m = /Selecionado depois: (faces|vértices) \[([^\]]*)\]/.exec(res.content[0]?.text ?? "");
+    const nums = m ? m[2].split(",").map((x) => x.trim()).filter((x) => /^\d+$/.test(x)).map(Number) : [];
+    const parsed = m ? (m[1] === "faces" ? { faces: nums } : { verts: nums }) : null;
+    if (sceneSeq !== seq) applySel(parsed);
+    else pendingSel = parsed;
+    return true;
+  }
+
+  function applySel(p: { faces?: number[]; verts?: number[] } | null) {
+    if (!active || !topo) return;
+    if (!p) clearSel();
+    else if (p.faces) setFromFaces(p.faces.filter((f) => f < topo!.faces.length));
+    else setFromVerts(new Set(p.verts!.filter((v) => v < topo!.pos.length / 3)), true);
+    selectionChanged();
+  }
+
+  function selArgs(): Record<string, unknown> {
+    if (kind === "vert") return { vertices: [...sel.verts] };
+    if (kind === "edge") return { edges: [...sel.edges].map(unkey) };
+    return { faces: [...sel.faces] };
   }
 
   dom.ownerDocument.querySelectorAll<HTMLButtonElement>("[data-emode]").forEach((b) => b.addEventListener("click", () => setKind(b.dataset.emode as EditKind)));
@@ -422,6 +587,11 @@ export function createEditMode(ctx: EditCtx) {
     },
     enter,
     exit,
+    ownsGizmo,
+    syncGizmo,
+    dragStart,
+    dragMove,
+    dragEnd,
     setKind,
     sceneChanged,
     frame,
@@ -430,6 +600,7 @@ export function createEditMode(ctx: EditCtx) {
     countText,
     // Usado pelos testes: estado e posição de cada coisa na tela, pra clicar como uma pessoa.
     debug: {
+      pivot,
       state: () => ({ active, name, kind, verts: [...sel.verts], edges: [...sel.edges].map(unkey), faces: [...sel.faces], count: countText() }),
       screenOf(what: EditKind, id: number | [number, number]): [number, number] | null {
         const m = mesh();

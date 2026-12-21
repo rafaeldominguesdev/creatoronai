@@ -218,6 +218,7 @@ export function startEditor() {
     select(selected, true);
   }
   function editChanged() {
+    edit.syncGizmo();
     $("vp-sel").textContent = edit.active ? `${selected ?? ""} · ${edit.countText()}` : selected ?? "";
   }
   $("tool-edit").addEventListener("click", () => toggleEdit());
@@ -231,6 +232,11 @@ export function startEditor() {
 
   gizmo.addEventListener("dragging-changed", (e) => {
     orbit.enabled = !e.value;
+    if (edit.ownsGizmo()) {
+      if (e.value) edit.dragStart();
+      else void edit.dragEnd();
+      return;
+    }
     if (e.value) {
       stopAnimation();
       return;
@@ -238,7 +244,7 @@ export function startEditor() {
     const o = gizmo.object;
     if (o) void run("update_object", { name: o.name, position: vec(o.position), rotation: degs(o.rotation), scale: vec(o.scale) });
   });
-  gizmo.addEventListener("objectChange", () => renderPropsValues());
+  gizmo.addEventListener("objectChange", () => (edit.ownsGizmo() ? edit.dragMove() : renderPropsValues()));
 
   // Clique sem arrastar seleciona; clique no vazio desmarca.
   const ray = new THREE.Raycaster();
