@@ -1,8 +1,14 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
+  addAnimation,
+  addBone,
+  bindToBone,
+  deleteAnimation,
+  unbind,
   addGroup,
   addShape,
+  animations,
   clearScene,
   deleteObject,
   describeScene,
@@ -74,6 +80,9 @@ export interface RenderRequest {
   width: number;
   height: number;
   target?: string;
+  animation?: string;
+  time?: number;
+  bones?: boolean;
 }
 
 export interface Hooks {
@@ -90,7 +99,9 @@ const server = new McpServer(
     instructions:
       "Modelador 3D. Unidades em metros, Y pra cima, a frente olha pra +Z. " +
       "Monte objetos com add_shape (formas prontas, extrude pra contornos, lathe pra peças giradas) e agrupe com add_group. " +
-      "Confira medidas com describe_scene antes de exportar. Exporte com export_glb pra Godot e Unity.",
+      "Pra animar: crie ossos com add_bone (cada osso na junta, ex.: ombro), prenda as peças com bind_to_bone e crie add_animation com quadros-chave por osso. " +
+      "Sempre confira com render_view (fotos) e describe_scene (medidas). A pessoa pode mexer nos objetos pela janela, então releia a cena antes de mudar algo. " +
+      "Exporte com export_glb pra Godot e Unity.",
   },
 );
 
@@ -214,6 +225,87 @@ server.registerTool(
 );
 
 server.registerTool(
+  "add_bone",
+  {
+    description:
+      "Cria um osso do esqueleto. Ponha o osso na junta onde a peça gira (ombro, cotovelo, quadril, pescoço). " +
+      "O osso raiz costuma ser o quadril ('hips'), dentro de um grupo do personagem; os outros ficam dentro dele em cadeia. " +
+      "A posição é relativa ao pai. Nome só com letras sem acento, números, _ e -.",
+    inputSchema: {
+      name: z.string(),
+      parent: z.string().optional().describe("Osso pai, ou o grupo do personagem pro osso raiz"),
+      ...transform,
+    },
+  },
+  tool((args) => {
+    addBone(args);
+    return `Osso "${args.name}" criado.\n\n${describeScene()}`;
+  }),
+);
+
+server.registerTool(
+  "bind_to_bone",
+  {
+    description:
+      "Prende uma peça (ou todas as peças de um grupo) num osso: quando o osso gira, a peça vai junto. A peça não sai do lugar. " +
+      "Cada peça segue um osso só (peça rígida, bom pra low-poly).",
+    inputSchema: { target: z.string().describe("Peça ou grupo"), bone: z.string() },
+  },
+  tool(({ target, bone }) => {
+    const parts = bindToBone(target, bone);
+    return `Presas no osso "${bone}": ${parts.join(", ")}`;
+  }),
+);
+
+server.registerTool(
+  "unbind",
+  {
+    description: "Solta uma peça (ou as peças de um grupo) do osso.",
+    inputSchema: { target: z.string() },
+  },
+  tool(({ target }) => `${unbind(target)} peça(s) soltas.`),
+);
+
+const keyframe = z.object({
+  time: z.number().min(0).describe("Segundos"),
+  rotation: vec3.optional().describe("Rotação local do osso em graus (absoluta, não somada à de repouso)"),
+  position: vec3.optional().describe("Posição local do osso"),
+  scale: vec3.optional(),
+});
+
+server.registerTool(
+  "add_animation",
+  {
+    description:
+      "Cria uma animação com quadros-chave por osso. Pra repetir em loop sem pulo, o último quadro deve ser igual ao primeiro. " +
+      "Ex.: andar de 1s com pernas indo de +30° a -30° em X. Confira as poses com render_view usando animation e time.",
+    inputSchema: {
+      name: z.string().describe("Ex.: walk, idle, attack"),
+      duration: z.number().positive().describe("Duração em segundos"),
+      tracks: z
+        .array(z.object({ bone: z.string(), keyframes: z.array(keyframe).min(1) }))
+        .min(1),
+    },
+  },
+  tool((args) => {
+    const clip = addAnimation(args);
+    return `Animação "${clip.name}" criada: ${clip.duration}s, ${clip.tracks.length} trilha(s).`;
+  }),
+);
+
+server.registerTool(
+  "delete_animation",
+  {
+    description: "Apaga uma animação (use antes de recriar com o mesmo nome).",
+    inputSchema: { name: z.string() },
+  },
+  tool(({ name }) => {
+    deleteAnimation(name);
+    return `Animação "${name}" apagada.`;
+  }),
+);
+
+server.registerTool(
   "describe_scene",
   { description: "Lista a hierarquia da cena com posição, rotação, tamanho real, limites e material de cada objeto." },
   tool(() => describeScene(), false),
@@ -246,14 +338,19 @@ server.registerTool(
       target: z.string().optional().describe("Enquadrar só este objeto ou grupo"),
       width: z.number().int().min(64).max(1024).default(512),
       height: z.number().int().min(64).max(1024).default(512),
+      animation: z.string().optional().describe("Mostrar a pose desta animação"),
+      time: z.number().min(0).default(0).describe("Momento da animação, em segundos"),
+      bones: z.boolean().default(false).describe("Desenhar os ossos por cima"),
     },
   },
-  async ({ views, target, width, height }) => {
+  async ({ views, target, width, height, animation, time, bones }) => {
     try {
-      const pngs = await hooks.render({ views, target, width, height });
+      if (animation && !animations.has(animation)) throw new Error(`Não existe animação chamada "${animation}"`);
+      const pngs = await hooks.render({ views, target, width, height, animation, time, bones });
+      const pose = animation ? ` (animação ${animation} em ${time}s)` : "";
       return {
         content: [
-          { type: "text" as const, text: `Vistas: ${views.join(", ")}` },
+          { type: "text" as const, text: `Vistas: ${views.join(", ")}${pose}` },
           ...pngs.map((data) => ({ type: "image" as const, data, mimeType: "image/png" })),
         ],
       };
