@@ -34,10 +34,10 @@ export interface EditCtx {
   changed(): void;
 }
 
-const ACCENT = new THREE.Color("#f0883e");
+const ACCENT = new THREE.Color("#ff5b1f");
 // Cinza médio: aparece tanto sobre peça clara quanto sobre o fundo escuro.
-const LINE = new THREE.Color("#6e7682");
-const POINT = new THREE.Color("#5f6773");
+const LINE = new THREE.Color("#77777e");
+const POINT = new THREE.Color("#66666d");
 const ekey = (a: number, b: number) => (a < b ? `${a}_${b}` : `${b}_${a}`);
 const unkey = (k: string) => k.split("_").map(Number) as [number, number];
 
