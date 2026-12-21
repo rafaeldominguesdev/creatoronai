@@ -4,13 +4,13 @@
   "description": "Modelador 3D que o Claude Code opera sozinho via MCP",
   "main": "dist/main.js",
   "scripts": {
-    "test": "npm run build && tsx test/e2e.ts && tsx test/character.ts && tsx test/mesh.ts && tsx test/editmode.ts && tsx test/textures.ts && tsx test/smart.ts && tsx test/prefabs.ts && tsx test/project.ts && tsx test/ui.ts",
+    "test": "npm run build && node test/run.mjs",
     "build": "tsc --noEmit && tsc -p tsconfig.viewer.json && esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --external:electron --minify-syntax --outfile=dist/main.js --log-level=warning \"--banner:js=import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\" && esbuild src/viewer/viewer.ts --bundle --format=esm --minify --outfile=dist/viewer.js --log-level=warning",
     "start": "electron dist/main.js",
     "dev": "npm run build && electron dist/main.js",
     "test:godot": "sh test/godot.sh",
     "package": "npm run build && electron-packager . CreatorOnAI --platform=darwin --arch=arm64 --out=release --overwrite --icon=build/icon.icns --app-bundle-id=dev.creatoronai.app --extend-info=build/documento.plist --prune=false --ignore='^/(node_modules|src|test|out|release|tsconfig.*|scripts|build/icon.iconset|\\.mcp\\.json|NORTE\\.md)' && codesign --force --deep -s - release/CreatorOnAI-darwin-arm64/CreatorOnAI.app",
-    "test:app": "CREATORONAI_BIN=release/CreatorOnAI-darwin-arm64/CreatorOnAI.app/Contents/MacOS/CreatorOnAI sh -c 'tsx test/e2e.ts && tsx test/character.ts && tsx test/mesh.ts && tsx test/editmode.ts && tsx test/textures.ts && tsx test/smart.ts && tsx test/prefabs.ts && tsx test/project.ts && tsx test/ui.ts'",
+    "test:app": "CREATORONAI_BIN=release/CreatorOnAI-darwin-arm64/CreatorOnAI.app/Contents/MacOS/CreatorOnAI node test/run.mjs",
     "icon": "electron scripts/make-icon.mjs"
   },
   "keywords": [],
