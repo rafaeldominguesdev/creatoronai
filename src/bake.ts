@@ -207,8 +207,7 @@ class Grid {
   private start: Int32Array;
   private items: Int32Array;
   private mask: number;
-  // "skip" deixa pontos de fora da grade.
-  constructor(pts: Float32Array, private size: number, skip?: Uint8Array) {
+  constructor(pts: Float32Array, private size: number) {
     const n = pts.length / 3;
     let slots = 1024;
     while (slots < n) slots *= 2;
@@ -220,7 +219,6 @@ class Grid {
     this.items = new Int32Array(n);
     const slot = new Int32Array(n);
     for (let i = 0; i < n; i++) {
-      if (skip?.[i]) continue;
       for (let a = 0; a < 3; a++) cell[i * 3 + a] = Math.floor(pts[i * 3 + a] / size);
       slot[i] = this.slot(cell[i * 3], cell[i * 3 + 1], cell[i * 3 + 2]);
       this.start[slot[i] + 1]++;
@@ -228,7 +226,6 @@ class Grid {
     for (let k = 0; k < slots; k++) this.start[k + 1] += this.start[k];
     const at = this.start.slice(0, slots);
     for (let i = 0; i < n; i++) {
-      if (skip?.[i]) continue;
       const q = at[slot[i]]++;
       this.items[q] = i;
       for (let a = 0; a < 3; a++) {
@@ -433,7 +430,7 @@ export function bake(src: THREE.BufferGeometry, matrix: THREE.Matrix4, neighbors
   src.computeBoundingBox();
   const size = src.boundingBox!.clone().applyMatrix4(matrix).getSize(new THREE.Vector3()).length();
   const coarse = THREE.MathUtils.clamp(size / 24, 0.02, 0.15);
-  const fine = THREE.MathUtils.clamp(opts.edgeRadius / 3, 0.003, 0.015);
+  const fine = THREE.MathUtils.clamp(opts.edgeRadius / 2, 0.003, 0.022);
   const geometry = tessellate(src, matrix, coarse, fine, opts.edgeRadius * 1.1, opts.maxTriangles);
 
   // Solda por posição no mundo; normal de cada ponto = média das faces em volta, pesada pela área.
@@ -503,8 +500,7 @@ export function bake(src: THREE.BufferGeometry, matrix: THREE.Matrix4, neighbors
     return out;
   };
 
-  // Pontos salteados (nunca dois vizinhos): a oclusão é calculada nos outros e completada neles pela média,
-  // e o canto, que tem raio maior, é medido só com eles.
+  // Pontos salteados (nunca dois vizinhos): a oclusão é calculada nos outros e completada neles pela média.
   const cast = new Uint8Array(n).fill(1);
   for (let i = 0; i < n; i++) {
     let skip = adjStart[i + 1] > adjStart[i];
@@ -512,7 +508,7 @@ export function bake(src: THREE.BufferGeometry, matrix: THREE.Matrix4, neighbors
     if (skip) cast[i] = 0;
   }
   const edgeC = relax(curvature(points, normals, areas, new Grid(points, opts.edgeRadius / 2), opts.edgeRadius));
-  const cavC = relax(curvature(points, normals, areas, new Grid(points, opts.cavityRadius / 2, cast), opts.cavityRadius));
+  const cavC = relax(curvature(points, normals, areas, new Grid(points, opts.cavityRadius / 2), opts.cavityRadius));
   // Curva larga (esfera, cápsula) não é quina: só a curvatura acima de 0,2 conta.
   const edge = edgeC.map((c) => Math.min(1, Math.max(0, (c - 0.2) / 0.8)));
   const cavity = cavC.map((c) => Math.min(1, Math.max(0, (-c - 0.1) / 0.9)));
