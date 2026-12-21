@@ -16,6 +16,7 @@ import {
   dropCheckpoint,
   duplicateObject,
   setTexture,
+  setSmart,
   freeName,
   redo,
   scene,
@@ -34,6 +35,7 @@ import {
 import { addPrefab, prefabKinds, prefabLabels } from "./prefabs.js";
 import { editTopology, meshTopology } from "./scene.js";
 import * as topo from "./topology.js";
+import { smartKinds, smartPresets } from "./smart-presets.js";
 import * as THREE from "three";
 
 // Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
@@ -399,6 +401,40 @@ export function createToolbox(hooks: Hooks): Toolbox {
       const [c1, c2] = palette[kind];
       const parts = setTexture(name, { kind, color: color ?? c1, color2: color2 ?? c2, scale, bump, seed });
       return `Textura ${kind} em ${parts.length} peça(s) de "${name}".`;
+    },
+  );
+
+  const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "cor em hex, ex.: #8a3426");
+  define(
+    "set_smart_material",
+    "change",
+    "Material inteligente no estilo dos estúdios (Substance Painter): o app lê a forma da peça (quinas, cantos, oclusão, o que olha pra cima) " +
+      "e pinta sozinho desgaste nas quinas, sujeira nos cantos e poeira/musgo em cima, com rugosidade e metal certos em cada camada. Vai no .glb como cor de vértice + texturas. " +
+      "Presets: painted_metal (metal pintado gasto: a tinta sai nas quinas e mostra o metal), rusty_iron (ferro enferrujado: ferrugem nos cantos e em cima), " +
+      "old_wood (madeira velha: quinas claras gastas, cantos escuros), mossy_stone (pedra com musgo em cima e nos cantos), dirty_gold (ouro polido com sujeira nos cantos), " +
+      "scratched_plastic (plástico arranhado nas quinas), dirty_fabric (tecido sujo). preset 'none' tira. " +
+      "wear, dirt e top vão de 0 a 1 (desgaste, sujeira, poeira/musgo/ferrugem); sem eles, valem os do preset. color muda a cor de base (tinta, madeira, pedra), accent a da camada de cima. " +
+      "Funciona melhor em peça com quinas (caixa, cilindro, extrusão, malha editada); numa esfera lisa só sujeira e poeira aparecem. " +
+      "Substitui a textura comum (set_texture). Num grupo, vale pra todas as peças dentro, e a oclusão leva em conta as peças vizinhas.",
+    {
+      name: z.string(),
+      preset: z.enum(["none", ...smartKinds] as [string, ...string[]]),
+      color: hex.optional().describe("Cor da base (tinta, madeira, pedra, ouro...)"),
+      accent: hex.optional().describe("Cor da camada de cima (poeira, musgo, ferrugem)"),
+      wear: z.number().min(0).max(1).optional().describe("Desgaste nas quinas, 0 a 1"),
+      dirt: z.number().min(0).max(1).optional().describe("Sujeira nos cantos e embaixo, 0 a 1"),
+      top: z.number().min(0).max(1).optional().describe("Poeira/musgo/ferrugem no que olha pra cima, 0 a 1"),
+      seed: z.number().int().default(1).describe("Muda o desenho das manchas"),
+    },
+    ({ name, preset, color, accent, wear, dirt, top, seed }) => {
+      if (preset === "none") {
+        setSmart(name, null);
+        return `Material inteligente tirado de "${name}".`;
+      }
+      const p = smartPresets[preset];
+      const spec = { preset, ...(color ? { color } : {}), ...(accent ? { accent } : {}), wear: wear ?? p.defaults.wear, dirt: dirt ?? p.defaults.dirt, top: top ?? p.defaults.top, seed };
+      const parts = setSmart(name, spec);
+      return `${p.label} em ${parts.length} peça(s) de "${name}" (desgaste ${spec.wear}, sujeira ${spec.dirt}, ${p.topLabel.toLowerCase()} ${spec.top}). Confira com render_view.`;
     },
   );
 

@@ -5,6 +5,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as ops from "./meshops.js";
 import * as topo from "./topology.js";
+import { applySmart } from "./smart.js";
+import { smartPresets, type SmartSpec } from "./smart-presets.js";
 
 export type Vec3 = [number, number, number];
 export type Vec2 = [number, number];
@@ -221,12 +223,30 @@ export function setTexture(name: string, spec: TextureSpec | null): string[] {
     if (!(o instanceof THREE.Mesh)) return;
     const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
     for (const m of mats) {
-      if (spec) m.userData.texture = spec;
-      else delete m.userData.texture;
+      // Objeto novo: o histórico de desfazer guarda o userData antigo por referência.
+      // Textura comum e material inteligente não se misturam: o último pedido vale.
+      const { texture: _t, smart: _s, ...rest } = m.userData;
+      m.userData = spec ? { ...rest, texture: spec } : rest;
     }
     done.push(o.name);
   });
   if (done.length === 0) throw new Error(`"${name}" não tem peças pra texturizar`);
+  return done;
+}
+
+// Guarda a receita do material inteligente; a malha e as cores saem dela em compile().
+export function setSmart(name: string, spec: SmartSpec | null): string[] {
+  const done: string[] = [];
+  find(name).traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
+    for (const m of mats) {
+      const { texture: _t, smart: _s, ...rest } = m.userData;
+      m.userData = spec ? { ...rest, smart: spec } : m.userData.texture ? { ...rest, texture: m.userData.texture } : rest;
+    }
+    done.push(o.name);
+  });
+  if (done.length === 0) throw new Error(`"${name}" não tem peças pra pôr material`);
   return done;
 }
 
@@ -564,6 +584,7 @@ export function compile(forExport = false): THREE.Scene {
   scene.updateMatrixWorld(true);
   const out = scene.clone(true);
   out.updateMatrixWorld(true);
+  applySmart(out);
   const skeletons = new Map<THREE.Bone, THREE.Skeleton>();
   const bound: THREE.Mesh[] = [];
   out.traverse((o) => {
@@ -659,6 +680,8 @@ function mergeSkinned(out: THREE.Scene, skeleton: THREE.Skeleton) {
     if (o instanceof THREE.SkinnedMesh && o.skeleton === skeleton) parts.push(o);
   });
   if (parts.length < 2) return;
+  // Peça com vários materiais (material inteligente) ou atributos diferentes não junta: fica uma malha por peça.
+  if (parts.some((p) => Array.isArray(p.material))) return;
   const holder = parts[0].parent!;
   if (parts.some((p) => p.parent !== holder)) return;
   // mergeGeometries exige todas indexadas ou nenhuma, com os mesmos atributos.
@@ -696,6 +719,14 @@ function describeOne(obj: THREE.Object3D, depth: number): string[] {
     parts.push(`cor #${m.color.getHexString()} metal ${fmt(m.metalness)} rugosidade ${fmt(m.roughness)}`);
     const tex = m.userData?.texture as TextureSpec | undefined;
     if (tex) parts.push(`textura ${tex.kind} (${tex.color} e ${tex.color2}, ${tex.scale} m)`);
+    const smart = m.userData?.smart as SmartSpec | undefined;
+    const preset = smart && smartPresets[smart.preset];
+    if (smart && preset) {
+      const cores = [smart.color, smart.accent].filter(Boolean).join(" e ");
+      parts.push(
+        `material inteligente ${smart.preset} (${preset.label}${cores ? `, ${cores}` : ""}; desgaste ${fmt(smart.wear)}, sujeira ${fmt(smart.dirt)}, ${preset.topLabel.toLowerCase()} ${fmt(smart.top)})`,
+      );
+    }
     parts.push(`${Math.round(ops.triangleCount(obj.geometry)).toLocaleString("pt-BR")} triângulos`);
   }
   const lines = [parts.join(", ")];
