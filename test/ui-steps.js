@@ -303,6 +303,145 @@
   check("campo de posição em centímetros", px?.value === "200", px?.value);
   await setField("position.0", 250);
   check("digitar em cm guarda em metros", /bloco \(malha editada de box\) pos \[2\.5,/.test(await describe()));
+
+  // Unidade: em centímetros tudo que é comprimento converte só na janela; a prova é o valor que chega na cena.
+  const line = async (n) => (await describe()).split("\n").find((l) => l.includes(`- ${n} `)) ?? "";
+  const setUnit = async (u) => {
+    window.creatorSettings.open();
+    window.creatorSettings.show("general");
+    document.querySelector(`[data-pref="unit"][data-val="${u}"]`).click();
+    window.creatorSettings.close();
+    await wait(50);
+  };
+  const type = (sel, value) => {
+    $(sel).value = value;
+    $(sel).dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const labelOf = (sel) => $(sel).closest("label").textContent.trim();
+  // Arrasta a letra do campo; o evento sintético não tem ponteiro de verdade pra capturar.
+  const scrub = async (k, dx) => {
+    const h = $(`#props [data-scrub="${k}"]`);
+    h.setPointerCapture = () => {};
+    const at = (type, x) => h.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: 0, bubbles: true }));
+    at("pointerdown", 100);
+    at("pointermove", 100 + dx);
+    at("pointerup", 100 + dx);
+    await wait(250);
+  };
+  const newBox = async (n, x) => {
+    await window.creator.invoke("add_shape", { name: n, shape: { type: "box" }, position: [x, 0.5, 4] });
+    await wait(200);
+    $(`.row[data-name="${n}"]`).click();
+    await wait(100);
+  };
+
+  await setField("position.0", "1.5*100");
+  check("conta digitada em cm", / pos \[1\.5,/.test(await line("bloco")), await line("bloco"));
+  await setField("position.0", "12,5");
+  await scrub("position.0", 4);
+  check("vírgula e arrastar em cm não arredondam a fração", / pos \[0\.135,/.test(await line("bloco")), await line("bloco"));
+
+  check("escala da textura aparece em cm", $('#props input[data-key="tex.scale"]').value === "100", $('#props input[data-key="tex.scale"]').value);
+  await setField("tex.scale", "30/4");
+  check("escala da textura em cm grava em metros", /textura wood \([^)]*, 0\.075 m\)/.test(await line("bloco")), await line("bloco"));
+  await scrub("tex.scale", 4);
+  check("arrastar a escala da textura anda 5 cm", /textura wood \([^)]*, 0\.125 m\)/.test(await line("bloco")), await line("bloco"));
+  await setUnit("m");
+  check("escala da textura volta em metros", $('#props input[data-key="tex.scale"]').value === "0.125");
+  await setUnit("cm");
+
+  await newBox("cubo_cm", 0);
+  check("aba Malha em cm", labelOf("#m-ex-dist") === "Distância cm" && $("#m-ex-dist").value === "10" && $("#m-ex-dist").step === "1" && labelOf("#m-det-amount") === "Altura cm" && $("#m-det-amount").value === "4", `${labelOf("#m-ex-dist")} ${$("#m-ex-dist").value}`);
+  $("#m-ex").click();
+  await wait(400);
+  check("extrudar 10 cm na aba Malha move a face 0,1 m", /tamanho \[1, 1\.1, 1\]/.test(await line("cubo_cm")), await line("cubo_cm"));
+  $("#m-ex-dist").value = "12.345";
+  $("#m-ex-inset").value = "0.5";
+  $("#m-det-freq").value = "4";
+  await setUnit("m");
+  const inM = [$("#m-ex-dist").value, $("#m-ex-inset").value, $("#m-det-freq").value].join(" ");
+  await setUnit("cm");
+  const back = [$("#m-ex-dist").value, $("#m-ex-inset").value, $("#m-det-freq").value].join(" ");
+  check("trocar a unidade guarda o digitado na aba Malha", inM === "0.12345 0.5 4" && back === "12.345 0.5 4", `${inM} | ${back}`);
+
+  // Relevo: o mesmo resultado que a ferramenta da IA dá com o valor em metros.
+  await newBox("relevo_ia", 2);
+  await newBox("relevo_cm", 2);
+  for (const n of ["relevo_ia", "relevo_cm"]) await window.creator.invoke("subdivide", { name: n, levels: 2, smooth: false });
+  await window.creator.invoke("add_detail", { name: "relevo_ia", amount: 0.1, frequency: 3, seed: 1 });
+  await wait(300);
+  $("#m-det-amount").value = "10";
+  $("#m-det").click();
+  await wait(400);
+  const verts = async (n) => (await window.creator.invoke("get_mesh", { name: n, limit: 2000 })).content[0].text.match(/^v\d+ .*$/gm).join("\n");
+  const [vIa, vCm] = [await verts("relevo_ia"), await verts("relevo_cm")];
+  check("relevo de 10 cm é o mesmo que 0,1 m da IA", vCm === vIa && !/^v0 \(-?0\.5, -?0\.5, -?0\.5\)/.test(vCm), vCm.split("\n")[0]);
+
+  // Modo de edição em cm.
+  await newBox("edit_cm", 4);
+  key("Tab");
+  key("3");
+  const topFace = async () => Number((await window.creator.invoke("get_mesh", { name: "edit_cm", limit: 2000, direction: [0, 1, 0] })).content[0].text.match(/\nf(\d+) \[/)[1]);
+  key("f");
+  key("7");
+  await wait(1300);
+  click(...ed.debug.screenOf("face", await topFace()));
+  await wait(100);
+  check("painel de edição em cm", labelOf("#e-distance") === "Distância cm" && $("#e-distance").value === "10" && labelOf("#e-width") === "Largura cm" && $("#e-width").value === "5" && labelOf("#e-amount") === "Quanto encolhe (0 a 1)", `${labelOf("#e-distance")} ${$("#e-distance").value}`);
+  type("#e-distance", "10");
+  $("#e-extrude").click();
+  await wait(500);
+  check("extrudar 10 cm no modo de edição move a face 0,1 m", /tamanho \[1, 1\.1, 1\]/.test(await line("edit_cm")), await line("edit_cm"));
+  type("#e-width", "2");
+  $("#e-bevel").click();
+  await wait(500);
+  const bev = await verts("edit_cm");
+  check("chanfro de 2 cm grava 0,02 m", /\(0\.48, 0\.6, 0\.48\)/.test(bev), bev.replace(/\n/g, " "));
+  type("#e-width", "0.01");
+  check("mínimo do chanfro continua 1 mm", $("#e-width").value === "0.1", $("#e-width").value);
+  type("#e-width", "");
+  check("campo vazio volta ao valor anterior", $("#e-width").value === "0.1", $("#e-width").value);
+  type("#e-width", "2.5");
+  type("#e-distance", "-7.25");
+  const sceneBefore = await describe();
+  const seenM = [];
+  for (let i = 0; i < 3; i++) {
+    await setUnit("m");
+    seenM.push(`${$("#e-distance").value} ${$("#e-width").value} ${labelOf("#e-width")}`);
+    await setUnit("cm");
+  }
+  check("ida e volta de unidade no modo de edição", seenM.every((x) => x === "-0.0725 0.025 Largura m") && $("#e-distance").value === "-7.25" && $("#e-width").value === "2.5", seenM.join(" | "));
+  check("trocar de unidade não mexe na cena", (await describe()) === sceneBefore);
+  await setUnit("m");
+  type("#e-distance", "0.2");
+  const h0 = Number((await line("edit_cm")).match(/tamanho \[[^,]+, ([^,]+)/)[1]);
+  click(...ed.debug.screenOf("face", await topFace()));
+  $("#e-extrude").click();
+  await wait(500);
+  const h1 = Number((await line("edit_cm")).match(/tamanho \[[^,]+, ([^,]+)/)[1]);
+  check("em metros o modo de edição segue igual", Math.abs(h1 - h0 - 0.2) < 1e-6, `${h0} -> ${h1}`);
+  key("Tab");
+  await setUnit("cm");
+
+  // Passo de encaixe nos Ajustes.
+  window.creatorSettings.open();
+  window.creatorSettings.show("editing");
+  check("passo de encaixe em cm", $("#s-snapMove-step").value === "5" && $("#s-snapMove-step").nextElementSibling.textContent === "cm", $("#s-snapMove-step").value);
+  type("#s-snapMove-step", "2.5");
+  check("passo de 2,5 cm chega no gizmo como 0,025 m", window.creatorSettings.live().translationSnap === 0.025, String(window.creatorSettings.live().translationSnap));
+  type("#s-snapMove-step", "0.01");
+  check("passo abaixo de 1 mm é recusado", $("#s-snapMove-step").value === "2.5" && window.creatorSettings.live().translationSnap === 0.025, $("#s-snapMove-step").value);
+  window.creatorSettings.show("viewport");
+  check("texto da grade em cm", /10 cm e a cada 100 cm/.test($("#s-showGrid-h").textContent), $("#s-showGrid-h").textContent);
+  window.creatorSettings.close();
+  await setUnit("m");
+  window.creatorSettings.open();
+  window.creatorSettings.show("editing");
+  check("passo de encaixe volta em metros sem mudar", $("#s-snapMove-step").value === "0.025" && window.creatorSettings.live().translationSnap === 0.025, $("#s-snapMove-step").value);
+  window.creatorSettings.close();
+  await setUnit("cm");
+  $('.row[data-name="bloco"]').click();
+
   document.querySelector('[data-menu="file"]').click();
   await wait(50);
   [...document.querySelectorAll("#bar-pop button")].find((b) => b.textContent.includes("Ajustes")).click();
