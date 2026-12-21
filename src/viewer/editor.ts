@@ -504,12 +504,15 @@ export function startEditor() {
     if (o instanceof THREE.Mesh) {
       const m = realMats(o)[0];
       const hex = `#${m.color.getHexString()}`;
+      // Com material inteligente, cor, metal e rugosidade vêm da receita: estes campos não fariam nada.
+      const plain =
+        `<div class="prow"><span class="lbl">Cor</span><div class="color-row"><input type="color" id="p-color" value="${hex}" aria-label="Cor"><input class="hex" id="p-hex" value="${hex}" aria-label="Cor em hex"></div></div>` +
+        `<div class="prow"><span class="lbl">Metal</span><div class="slider"><input type="range" id="p-metal" min="0" max="1" step="0.01" value="${m.metalness}"><output>${m.metalness.toFixed(2)}</output></div></div>` +
+        `<div class="prow"><span class="lbl">Rugosidade</span><div class="slider"><input type="range" id="p-rough" min="0" max="1" step="0.01" value="${m.roughness}"><output>${m.roughness.toFixed(2)}</output></div></div>`;
       parts.push(
-        `<div data-ptab="material"><div class="sec"><div class="sec-title">Material</div>` +
-          `<div class="prow"><span class="lbl">Cor</span><div class="color-row"><input type="color" id="p-color" value="${hex}" aria-label="Cor"><input class="hex" id="p-hex" value="${hex}" aria-label="Cor em hex"></div></div>` +
-          `<div class="prow"><span class="lbl">Metal</span><div class="slider"><input type="range" id="p-metal" min="0" max="1" step="0.01" value="${m.metalness}"><output>${m.metalness.toFixed(2)}</output></div></div>` +
-          `<div class="prow"><span class="lbl">Rugosidade</span><div class="slider"><input type="range" id="p-rough" min="0" max="1" step="0.01" value="${m.roughness}"><output>${m.roughness.toFixed(2)}</output></div></div>` +
-          `</div><div class="sec"><div class="sec-title">Textura</div>` +
+        `<div data-ptab="material">` +
+          (m.userData?.smart ? "" : `<div class="sec"><div class="sec-title">Material</div>${plain}</div>`) +
+          `<div class="sec"><div class="sec-title">${m.userData?.smart ? "Material" : "Textura"}</div>` +
           textureRows(m) +
           `</div></div>`,
       );
@@ -670,6 +673,7 @@ export function startEditor() {
         slider("p-smart-dirt", "Sujeira", smart.dirt) +
         slider("p-smart-top", preset.topLabel, smart.top) +
         `<div class="prow"><span class="lbl">Semente</span><div class="single"><div class="num"><input type="number" id="p-smart-seed" value="${smart.seed}" step="1" aria-label="Semente das manchas"></div></div></div>` +
+        `<div class="prow"><span class="lbl">Imagem</span><select class="sel" id="p-smart-res">${[0, 512, 1024, 2048].map((r) => `<option value="${r}" ${(smart.resolution ?? 0) === r ? "selected" : ""}>${r ? `${r} px` : "Automática"}</option>`).join("")}</select></div>` +
         `<p class="note">Desgaste nas quinas, sujeira nos cantos e ${esc(preset.topLabel.toLowerCase())} no que olha pra cima, tirados da forma da peça.</p>`;
       return smartRows + `<div class="prow"><span class="lbl">Textura</span><select class="sel" id="p-tex"><option value="none" selected>Nenhuma</option>${textureKinds.map((k) => `<option value="${k}">${textureNames[k] ?? k}</option>`).join("")}</select></div>`;
     }
@@ -849,6 +853,9 @@ export function startEditor() {
       const v = Math.round(Number(seed.value));
       if (Number.isFinite(v)) void setSmartMat(o, { seed: v });
     });
+
+    const res = document.getElementById("p-smart-res") as HTMLSelectElement | null;
+    res?.addEventListener("change", () => void setSmartMat(o, { resolution: Number(res.value) || undefined }));
 
     const bone = document.getElementById("p-bone") as HTMLSelectElement | null;
     bone?.addEventListener("change", () => {
