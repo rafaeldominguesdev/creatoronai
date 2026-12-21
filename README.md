@@ -31,13 +31,14 @@ O app não depende do Blender nem de outro programa instalado. Não tem login, n
 | Recurso | O que você encontra |
 | :--- | :--- |
 | **Formas** | Caixa, esfera, cilindro, cone, rosca, cápsula, plano, contorno 2D com espessura e peça torneada. |
-| **Modo de edição** | Vértices, arestas e faces numerados, como no Blender: extrudar, inserir, chanfro, corte em loop, espelhar, juntar, preencher e mais. |
+| **Modo de edição** | Tab na janela, como no Blender: selecionar vértice, aresta e face com o mouse (ou por número, pela IA), extrudar (E), inserir (I), chanfro (Ctrl+B), corte em loop (Ctrl+R), espelhar, juntar, preencher e mais. |
 | **Malha da peça inteira** | Puxar faces, esculpir como argila, subdividir até 1,5 milhão de triângulos, relevo de pedra, alisar e simplificar. |
 | **Texturas** | 12 texturas geradas pelo próprio app (madeira, tábuas, pedra, tijolo, metal, grama, terra, areia, tecido, azulejo e outras), com relevo, que vão junto no `.glb`. |
+| **Materiais inteligentes** | Como no Substance: o app tira da malha as quinas e os cantos (curvatura e oclusão) e põe desgaste nas quinas, sujeira nos cantos e musgo ou poeira em cima. 7 prontos: metal pintado, ferro enferrujado, madeira velha, pedra com musgo, ouro sujo, plástico riscado e tecido sujo, com rugosidade e metal certos no `.glb`. |
 | **Biblioteca** | 15 modelos prontos e editáveis: árvore, pinheiro, arbusto, pedra, cogumelo, terreno, casa, cerca, tocha, caixote, barril, baú, espada, escudo e personagem. |
 | **Esqueleto e animação** | Ossos, peças presas nos ossos e animação por quadros-chave. O personagem sai com uma malha e um esqueleto só. |
 | **Olho da IA** | Fotos de várias vistas, de uma peça só ou numa pose da animação, e medidas reais de cada peça em cada pose. |
-| **Janela** | Menus, lista da cena, propriedades em abas, linha do tempo, modos material, sólido, arame e raio-X, e painéis redimensionáveis. |
+| **Janela** | Menus, lista da cena, propriedades em abas, linha do tempo, modos material, sólido, arame e raio-X, painéis redimensionáveis e Ajustes (⌘,): cor de destaque, unidade, encaixe, qualidade, câmera e setas da IA. |
 
 ### Um olhar pelo app
 
@@ -89,7 +90,7 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 | `add_prefab` | Modelos prontos da biblioteca |
 | `get_mesh`, `edit_mesh` | Modo de edição: ler a malha numerada e mover, girar, escalar, extrudar, inserir, chanfrar, corte em loop, subdividir, apagar, juntar, preencher, virar e espelhar |
 | `extrude_faces`, `deform_mesh`, `subdivide`, `add_detail`, `smooth_mesh`, `simplify_mesh` | Editar a malha da peça inteira |
-| `set_texture` | Texturas geradas pelo app |
+| `set_texture`, `set_smart_material` | Texturas geradas pelo app e materiais inteligentes |
 | `add_group`, `update_object`, `duplicate_object`, `delete_object`, `clear_scene` | Montar e organizar a cena |
 | `add_bone`, `bind_to_bone`, `unbind`, `add_animation`, `delete_animation` | Esqueleto e animação |
 | `render_view`, `describe_scene` | Fotos e medidas, pra IA conferir o que fez |
@@ -108,6 +109,9 @@ Toda ferramenta aceita um campo opcional `agent` com o nome da IA. Cada nome gan
 | Enquadrar a seleção | **F** |
 | Vistas de frente, lado, topo e diagonal | **1**, **3**, **7**, **0** |
 | Trocar o modo de visualização | **Z** |
+| Modo de edição; vértice, aresta, face | **Tab**; **1**, **2**, **3** |
+| Extrudar, inserir, chanfrar, corte em loop | **E**, **I**, **Ctrl+B**, **Ctrl+R** |
+| Ajustes | **⌘,** |
 | Mostrar os ossos | **B** |
 | Tocar a animação | **Espaço** |
 | Desfazer, refazer | **Cmd+Z**, **Shift+Cmd+Z** |
