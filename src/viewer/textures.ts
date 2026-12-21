@@ -146,7 +146,8 @@ const painters: Record<string, Painter> = {
 export const textureKinds = Object.keys(painters);
 
 // Cor e rugosidade/metal (RGBA, 0 a 255) e altura de uma receita, sem passar por canvas.
-export function paintPixels(spec: Pick<TextureSpec, "kind" | "color" | "color2" | "seed">) {
+// srgb grava a cor como a imagem espera. O material inteligente usa os tons crus como máscara de claro e escuro.
+export function paintPixels(spec: Pick<TextureSpec, "kind" | "color" | "color2" | "seed">, srgb = false) {
   const paint = painters[spec.kind] ?? painters.noise;
   const n = makeNoise(spec.seed);
   const c1 = new THREE.Color(spec.color);
@@ -161,6 +162,7 @@ export function paintPixels(spec: Pick<TextureSpec, "kind" | "color" | "color2" 
       const { t, h, tone, r, m } = paint(x / SIZE, y / SIZE, n);
       c.lerpColors(c1, c2, Math.min(1, Math.max(0, t)));
       if (tone !== undefined) c.multiplyScalar(0.88 + tone * 0.24);
+      if (srgb) c.convertLinearToSRGB();
       const i = (y * SIZE + x) * 4;
       color[i] = Math.min(255, c.r * 255);
       color[i + 1] = Math.min(255, c.g * 255);
@@ -182,7 +184,7 @@ function draw(spec: TextureSpec) {
   const key = JSON.stringify([spec.kind, spec.color, spec.color2, spec.seed]);
   const hit = cache.get(key);
   if (hit) return hit;
-  const { color, orm: ormPixels, height } = paintPixels(spec);
+  const { color, orm: ormPixels, height } = paintPixels(spec, true);
   const canvasOf = (pixels: Uint8ClampedArray<ArrayBuffer>) => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = SIZE;
