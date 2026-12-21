@@ -250,7 +250,10 @@ export function startEditor() {
   // Clique sem arrastar seleciona; clique no vazio desmarca.
   const ray = new THREE.Raycaster();
   let down: { x: number; y: number } | null = null;
-  renderer.domElement.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
+  renderer.domElement.addEventListener("pointerdown", (e) => {
+    down = { x: e.clientX, y: e.clientY };
+    edit.pointerDown(e);
+  });
   renderer.domElement.addEventListener("pointerup", (e) => {
     if (!down || gizmo.dragging) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);

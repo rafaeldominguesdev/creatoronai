@@ -386,6 +386,7 @@ export function createEditMode(ctx: EditCtx) {
     if (!active) return;
     if (ownsGizmo()) ctx.gizmo.detach();
     active = false;
+    ctx.orbit.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
     name = "";
     topo = null;
     clearSel();
@@ -448,6 +449,8 @@ export function createEditMode(ctx: EditCtx) {
   }
 
   function syncGizmo() {
+    // Com a ferramenta Selecionar, arrastar o botão esquerdo desenha o retângulo em vez de girar a câmera.
+    ctx.orbit.mouseButtons.LEFT = active && ctx.tool() === "select" ? null : THREE.MOUSE.ROTATE;
     if (drag) return;
     const m = mesh();
     const vs = selectedVerts();
@@ -582,6 +585,71 @@ export function createEditMode(ctx: EditCtx) {
     if (kind === "vert") return { vertices: [...sel.verts] };
     if (kind === "edge") return { edges: [...sel.edges].map(unkey) };
     return { faces: [...sel.faces] };
+  }
+
+  // Seleção por retângulo. Sem raio-X, só pega o que aparece (o que não está escondido atrás da própria peça).
+  const boxEl = document.getElementById("boxsel")!;
+  function pointerDown(e: PointerEvent) {
+    if (!active || e.button !== 0 || ctx.tool() !== "select" || ctx.gizmo.axis) return;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const host = dom.getBoundingClientRect();
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+      moved = true;
+      boxEl.hidden = false;
+      Object.assign(boxEl.style, {
+        left: `${Math.min(x0, ev.clientX) - host.left}px`,
+        top: `${Math.min(y0, ev.clientY) - host.top}px`,
+        width: `${Math.abs(ev.clientX - x0)}px`,
+        height: `${Math.abs(ev.clientY - y0)}px`,
+      });
+    };
+    const up = (ev: PointerEvent) => {
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", up);
+      boxEl.hidden = true;
+      if (moved) boxSelect(Math.min(x0, ev.clientX), Math.min(y0, ev.clientY), Math.max(x0, ev.clientX), Math.max(y0, ev.clientY), ev.shiftKey);
+    };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+  }
+
+  function boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean) {
+    const m = mesh();
+    if (!m || !topo) return;
+    m.updateWorldMatrix(true, false);
+    const rect = dom.getBoundingClientRect();
+    const inside = (p: THREE.Vector3) => {
+      const s = screen(p, rect, m);
+      return s.front && s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1;
+    };
+    const tris = topo.tris.length / 3;
+    const probe = new THREE.Raycaster();
+    const visible = (p: THREE.Vector3, count: number) => {
+      // Malha grande demais pra testar um raio por ponto: pega tudo, como no raio-X.
+      if (ctx.xray() || count * tris > 2e7) return true;
+      const w = p.clone().applyMatrix4(m.matrixWorld);
+      const dir = w.clone().sub(camera.position);
+      const dist = dir.length();
+      probe.set(camera.position, dir.normalize());
+      const hit = probe.intersectObject(m, false)[0];
+      return !hit || hit.distance > dist * 0.995 - 1e-4;
+    };
+    if (!add) clearSel();
+    const p = new THREE.Vector3();
+    if (kind === "face") {
+      const cands = topo.faces.map((_, f) => f).filter((f) => inside(faceCenter(f, p)));
+      for (const f of cands) if (visible(faceCenter(f, p), cands.length)) sel.faces.add(f);
+    } else {
+      const nv = topo.pos.length / 3;
+      const cands = Array.from({ length: nv }, (_, v) => v).filter((v) => inside(vpos(v, p)));
+      const vs = new Set(cands.filter((v) => visible(vpos(v, p), cands.length)));
+      if (kind === "vert") for (const v of vs) sel.verts.add(v);
+      else for (const [a, b] of topo.edges) if (vs.has(a) && vs.has(b)) sel.edges.add(ekey(a, b));
+    }
+    selectionChanged();
   }
 
   // Operações: os mesmos parâmetros do edit_mesh, com os valores do painel.
@@ -739,6 +807,8 @@ export function createEditMode(ctx: EditCtx) {
     sceneChanged,
     frame,
     clickAt,
+    pointerDown,
+    boxSelect,
     selectAll,
     countText,
     // Usado pelos testes: estado e posição de cada coisa na tela, pra clicar como uma pessoa.
