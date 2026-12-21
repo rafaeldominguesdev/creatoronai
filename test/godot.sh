@@ -4,7 +4,9 @@
 root="$(cd "$(dirname "$0")/.." && pwd)"
 [ $# -eq 0 ] && set -- "$root/out/espada.glb" "$root/out/boneco.glb"
 dest="$root/test/godot"
-rm -f "$dest"/*.glb "$dest"/*.glb.import
+# A Godot extrai as texturas de cada .glb como .png ao importar; tudo isso é descartável.
+clean() { rm -f "$dest"/*.glb "$dest"/*.glb.import "$dest"/*.png "$dest"/*.png.import; }
+clean
 names=""
 for f in "$@"; do
   cp "$f" "$dest/" || exit 1
@@ -15,4 +17,5 @@ godot --headless --import >/dev/null 2>&1
 out=$(godot --headless --script res://check.gd -- $names 2>&1)
 code=$?
 echo "$out" | grep -E "^(OK|FALHA|  )"
+clean
 if [ $code -ne 0 ] || echo "$out" | grep -q "^FALHA"; then exit 1; fi
