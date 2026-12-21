@@ -156,6 +156,7 @@ export interface Hooks {
   projectSaved?(path: string): void;
   // Cópia automática da última sessão que ficou sem salvar, se existir.
   recoveryPath?(): string | null;
+  recovered?(): Promise<void>;
 }
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -714,6 +715,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       const path = hooks.recoveryPath?.();
       if (!path) throw new Error("Não há cena pra recuperar");
       await openProject(path, { recovery: true });
+      await hooks.recovered?.();
       return `Cena recuperada (${countPieces()} peças). Salve com save_project pra não perder.`;
     },
   );
