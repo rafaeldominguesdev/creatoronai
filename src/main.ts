@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -220,6 +220,60 @@ ipcMain.handle("app-info", () => ({
 // Só abre o repositório do projeto: a janela não ganha um jeito de abrir qualquer endereço.
 ipcMain.handle("open-repo", () => shell.openExternal("https://github.com/rafaeldominguesdev/creatoronai"));
 
+// Menu nativo: o do app ganha Ajustes (⌘,), e Editar faz copiar e colar funcionar nos campos.
+function openSettings() {
+  if (!viewer || viewer.isDestroyed()) {
+    openViewer();
+    viewer?.webContents.once("did-finish-load", () => send("open-settings", null));
+  } else {
+    viewer.show();
+    viewer.focus();
+    send("open-settings", null);
+  }
+}
+
+function buildMenu() {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: "CreatorOnAI",
+        submenu: [
+          { role: "about", label: "Sobre o CreatorOnAI" },
+          { type: "separator" },
+          { label: "Ajustes…", accelerator: "CommandOrControl+,", click: openSettings },
+          { type: "separator" },
+          { role: "services", label: "Serviços" },
+          { type: "separator" },
+          { role: "hide", label: "Ocultar CreatorOnAI" },
+          { role: "hideOthers", label: "Ocultar outros" },
+          { role: "unhide", label: "Mostrar tudo" },
+          { type: "separator" },
+          { role: "quit", label: "Encerrar CreatorOnAI" },
+        ],
+      },
+      {
+        label: "Editar",
+        submenu: [
+          { role: "cut", label: "Recortar" },
+          { role: "copy", label: "Copiar" },
+          { role: "paste", label: "Colar" },
+          { role: "selectAll", label: "Selecionar tudo" },
+        ],
+      },
+      {
+        label: "Janela",
+        submenu: [
+          { role: "minimize", label: "Minimizar" },
+          { role: "zoom", label: "Zoom" },
+          { role: "close", label: "Fechar" },
+          { type: "separator" },
+          { role: "front", label: "Trazer tudo pra frente" },
+        ],
+      },
+    ]),
+  );
+}
+
 // Sem isto o app sai quando a pessoa fecha a janela, e o Claude perde a cena.
 app.on("window-all-closed", () => {
   if (standalone) app.quit();
@@ -228,6 +282,7 @@ app.on("activate", openViewer);
 
 // Sem await no topo: no ESM do Electron o "ready" só dispara depois que este arquivo termina de carregar.
 app.whenReady().then(async () => {
+  buildMenu();
   if (process.platform === "darwin" && headless) app.dock?.hide();
   else if (!app.isPackaged) app.dock?.setIcon(join(staticDir, "icon.png"));
   if (standalone) {
