@@ -1,0 +1,449 @@
+import * as THREE from "three";
+import type { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { topology, type Topology } from "../topology.js";
+import type { ToolResult } from "./viewer.js";
+
+// Modo de edição da janela: vértices, arestas e faces da peça, com os mesmos números do get_mesh.
+// Tudo que muda a malha passa pelo edit_mesh, a mesma ferramenta da IA.
+
+export type EditKind = "vert" | "edge" | "face";
+
+export interface EditCtx {
+  world: THREE.Scene;
+  content: THREE.Group;
+  camera: THREE.PerspectiveCamera;
+  dom: HTMLCanvasElement;
+  gizmo: TransformControls;
+  orbit: OrbitControls;
+  run(tool: string, args: Record<string, unknown>): Promise<ToolResult | null>;
+  toast(text: string, err?: boolean): void;
+  tool(): string;
+  xray(): boolean;
+  changed(): void;
+}
+
+const ACCENT = new THREE.Color("#f0883e");
+// Cinza médio: aparece tanto sobre peça clara quanto sobre o fundo escuro.
+const LINE = new THREE.Color("#6e7682");
+const POINT = new THREE.Color("#5f6773");
+const ekey = (a: number, b: number) => (a < b ? `${a}_${b}` : `${b}_${a}`);
+const unkey = (k: string) => k.split("_").map(Number) as [number, number];
+
+// Puxa o desenho um pouco na direção da câmera, pra linhas e pontos não brigarem com a superfície.
+function overlayMat<T extends THREE.Material>(m: T): T {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\n  gl_Position = projectionMatrix * vec4(mvPosition.xyz * 0.996, 1.0);");
+  };
+  return m;
+}
+
+export function createEditMode(ctx: EditCtx) {
+  const { world, content, camera, dom } = ctx;
+  let active = false;
+  let name = "";
+  let kind: EditKind = "face";
+  let topo: Topology | null = null;
+  let rawTri: number[] = []; // triângulo da geometria -> triângulo da topologia
+  let rawOf: number[][] = []; // vértice soldado -> vértices da geometria
+  let wpos: Float32Array = new Float32Array(); // posições soldadas (mexidas durante a prévia)
+  const sel = { verts: new Set<number>(), edges: new Set<string>(), faces: new Set<number>() };
+
+  // Desenho por cima da peça
+  const overlay = new THREE.Group();
+  overlay.matrixAutoUpdate = false;
+  overlay.visible = false;
+  world.add(overlay);
+  const pointMat = overlayMat(new THREE.PointsMaterial({ size: 6, sizeAttenuation: false, vertexColors: true }));
+  const dotMat = overlayMat(new THREE.PointsMaterial({ size: 5, sizeAttenuation: false, vertexColors: true }));
+  const lineMat = overlayMat(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 }));
+  const fillMat = overlayMat(new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }));
+  const points = new THREE.Points(new THREE.BufferGeometry(), pointMat);
+  const dots = new THREE.Points(new THREE.BufferGeometry(), dotMat);
+  const lines = new THREE.LineSegments(new THREE.BufferGeometry(), lineMat);
+  const fillMesh = new THREE.Mesh(new THREE.BufferGeometry(), fillMat);
+  fillMesh.renderOrder = 10;
+  lines.renderOrder = 11;
+  points.renderOrder = 12;
+  dots.renderOrder = 12;
+  overlay.add(fillMesh, lines, points, dots);
+  for (const o of [points, dots, lines, fillMesh]) o.frustumCulled = false;
+
+  function mesh(): THREE.Mesh | null {
+    const o = name ? content.getObjectByName(name) : null;
+    return o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) ? o : null;
+  }
+
+  const vpos = (v: number, out = new THREE.Vector3()) => out.set(wpos[v * 3], wpos[v * 3 + 1], wpos[v * 3 + 2]);
+  function faceCenter(f: number, out = new THREE.Vector3()) {
+    out.set(0, 0, 0);
+    const l = topo!.loops[f];
+    const p = new THREE.Vector3();
+    for (const v of l) out.add(vpos(v, p));
+    return out.divideScalar(l.length);
+  }
+  function faceEdges(f: number): [number, number][] {
+    const l = topo!.loops[f];
+    return l.map((v, i) => [v, l[(i + 1) % l.length]] as [number, number]);
+  }
+
+  // Lê a malha exibida e monta a topologia; o mesmo cálculo que o app faz no get_mesh.
+  function rebuild(m: THREE.Mesh) {
+    const geo = m.geometry as THREE.BufferGeometry;
+    topo = topology(geo);
+    wpos = new Float32Array(topo.pos);
+    rawOf = Array.from({ length: topo.pos.length / 3 }, () => [] as number[]);
+    topo.map.forEach((w, raw) => rawOf[w].push(raw));
+    // Mesma regra da solda: triângulo que vira ponto ou linha não entra na topologia.
+    rawTri = [];
+    const n = (geo.index ? geo.index.count : geo.getAttribute("position").count) / 3;
+    let k = 0;
+    for (let t = 0; t < n; t++) {
+      const id = (i: number) => topo!.map[geo.index ? geo.index.getX(t * 3 + i) : t * 3 + i];
+      const a = id(0);
+      const b = id(1);
+      const c = id(2);
+      rawTri.push(a !== b && b !== c && a !== c ? k++ : -1);
+    }
+    const nv = topo.pos.length / 3;
+    const nf = topo.faces.length;
+    const known = new Set(topo.edges.map(([a, b]) => ekey(a, b)));
+    for (const v of [...sel.verts]) if (v >= nv) sel.verts.delete(v);
+    for (const f of [...sel.faces]) if (f >= nf) sel.faces.delete(f);
+    for (const e of [...sel.edges]) if (!known.has(e)) sel.edges.delete(e);
+    points.geometry.dispose();
+    points.geometry = new THREE.BufferGeometry();
+    points.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
+    points.geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(nv * 3), 3));
+    dots.geometry.dispose();
+    dots.geometry = new THREE.BufferGeometry();
+    dots.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(nf * 3), 3));
+    dots.geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(nf * 3), 3));
+    lines.geometry.dispose();
+    lines.geometry = new THREE.BufferGeometry();
+    lines.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(topo.edges.length * 6), 3));
+    lines.geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(topo.edges.length * 6), 3));
+    updatePositions();
+    recolor();
+  }
+
+  function updatePositions() {
+    if (!topo) return;
+    (points.geometry.getAttribute("position") as THREE.BufferAttribute).copyArray(wpos).needsUpdate = true;
+    const lp = lines.geometry.getAttribute("position") as THREE.BufferAttribute;
+    topo.edges.forEach(([a, b], i) => {
+      for (let c = 0; c < 3; c++) {
+        lp.array[i * 6 + c] = wpos[a * 3 + c];
+        lp.array[i * 6 + 3 + c] = wpos[b * 3 + c];
+      }
+    });
+    lp.needsUpdate = true;
+    const dp = dots.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const c = new THREE.Vector3();
+    for (let f = 0; f < topo.faces.length; f++) faceCenter(f, c).toArray(dp.array, f * 3);
+    dp.needsUpdate = true;
+    rebuildFill();
+  }
+
+  // Faces com preenchimento: as escolhidas no modo face, ou as que têm todos os vértices escolhidos.
+  function filledFaces(): number[] {
+    if (!topo) return [];
+    if (kind === "face") return [...sel.faces];
+    const vs = selectedVerts();
+    if (!vs.size) return [];
+    return topo.loops.map((l, f) => (l.every((v) => vs.has(v)) ? f : -1)).filter((f) => f >= 0);
+  }
+
+  function rebuildFill() {
+    if (!topo) return;
+    const out: number[] = [];
+    for (const f of filledFaces()) for (const t of topo.faces[f]) for (let i = 0; i < 3; i++) {
+      const v = topo.tris[t * 3 + i];
+      out.push(wpos[v * 3], wpos[v * 3 + 1], wpos[v * 3 + 2]);
+    }
+    fillMesh.geometry.dispose();
+    fillMesh.geometry = new THREE.BufferGeometry();
+    fillMesh.geometry.setAttribute("position", new THREE.Float32BufferAttribute(out, 3));
+  }
+
+  function recolor() {
+    if (!topo) return;
+    const vs = selectedVerts();
+    const pc = points.geometry.getAttribute("color") as THREE.BufferAttribute;
+    for (let v = 0; v < topo.pos.length / 3; v++) (vs.has(v) ? ACCENT : POINT).toArray(pc.array, v * 3);
+    pc.needsUpdate = true;
+    const lc = lines.geometry.getAttribute("color") as THREE.BufferAttribute;
+    const fe = kind === "face" ? new Set([...sel.faces].flatMap((f) => faceEdges(f).map(([a, b]) => ekey(a, b)))) : null;
+    topo.edges.forEach(([a, b], i) => {
+      const on = kind === "edge" ? sel.edges.has(ekey(a, b)) : kind === "face" ? fe!.has(ekey(a, b)) : vs.has(a) && vs.has(b);
+      const c = on ? ACCENT : LINE;
+      c.toArray(lc.array, i * 6);
+      c.toArray(lc.array, i * 6 + 3);
+    });
+    lc.needsUpdate = true;
+    const dc = dots.geometry.getAttribute("color") as THREE.BufferAttribute;
+    for (let f = 0; f < topo.faces.length; f++) (sel.faces.has(f) ? ACCENT : POINT).toArray(dc.array, f * 3);
+    dc.needsUpdate = true;
+    points.visible = kind === "vert";
+    dots.visible = kind === "face";
+    rebuildFill();
+  }
+
+  // Vértices tocados pela seleção, em qualquer modo.
+  function selectedVerts(): Set<number> {
+    const out = new Set<number>();
+    if (!topo) return out;
+    if (kind === "vert") for (const v of sel.verts) out.add(v);
+    else if (kind === "edge") for (const e of sel.edges) for (const v of unkey(e)) out.add(v);
+    else for (const f of sel.faces) for (const v of topo.loops[f]) out.add(v);
+    return out;
+  }
+
+  function clearSel() {
+    sel.verts.clear();
+    sel.edges.clear();
+    sel.faces.clear();
+  }
+
+  function setFromFaces(fs: Iterable<number>) {
+    clearSel();
+    for (const f of fs) {
+      if (kind === "face") sel.faces.add(f);
+      else if (kind === "vert") for (const v of topo!.loops[f]) sel.verts.add(v);
+      else for (const [a, b] of faceEdges(f)) sel.edges.add(ekey(a, b));
+    }
+  }
+
+  // fallback: se nenhuma face/aresta fica inteira, cai pro modo vértice pra não perder a seleção.
+  function setFromVerts(vs: Set<number>, fallback: boolean) {
+    clearSel();
+    if (kind === "vert") for (const v of vs) sel.verts.add(v);
+    else if (kind === "edge") for (const [a, b] of topo!.edges) if (vs.has(a) && vs.has(b)) sel.edges.add(ekey(a, b));
+    else topo!.loops.forEach((l, f) => l.every((v) => vs.has(v)) && sel.faces.add(f));
+    if (fallback && vs.size && !sel.verts.size && !sel.edges.size && !sel.faces.size) {
+      kind = "vert";
+      for (const v of vs) sel.verts.add(v);
+    }
+  }
+
+  function setKind(k: EditKind) {
+    if (!topo || k === kind) return;
+    if (kind === "face" && k === "edge") {
+      const fs = [...sel.faces];
+      kind = k;
+      setFromFaces(fs);
+    } else {
+      const vs = selectedVerts();
+      kind = k;
+      setFromVerts(vs, false);
+    }
+    selectionChanged();
+  }
+
+  function selectionChanged() {
+    recolor();
+    renderChrome();
+    ctx.changed();
+  }
+
+  function renderChrome() {
+    document.querySelectorAll<HTMLElement>("[data-emode]").forEach((b) => b.setAttribute("aria-checked", String(active && b.dataset.emode === kind)));
+    const counter = document.getElementById("e-count");
+    if (counter) counter.textContent = countText();
+  }
+
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  function countText() {
+    const nv = selectedVerts().size;
+    if (!nv) return "Nada selecionado";
+    if (kind === "face") return `${plural(sel.faces.size, "face", "faces")}, ${plural(nv, "vértice", "vértices")}`;
+    if (kind === "edge") return `${plural(sel.edges.size, "aresta", "arestas")}, ${plural(nv, "vértice", "vértices")}`;
+    return plural(nv, "vértice", "vértices");
+  }
+
+  // Projeção na tela (coordenadas de clientX/clientY).
+  const tmp = new THREE.Vector3();
+  function screen(p: THREE.Vector3, rect: DOMRect, m: THREE.Mesh) {
+    tmp.copy(p).applyMatrix4(m.matrixWorld).project(camera);
+    return { x: rect.left + ((tmp.x + 1) / 2) * rect.width, y: rect.top + ((1 - tmp.y) / 2) * rect.height, front: tmp.z < 1 && tmp.z > -1 };
+  }
+
+  function segDist(px: number, py: number, a: { x: number; y: number }, b: { x: number; y: number }) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.min(Math.max(((px - a.x) * dx + (py - a.y) * dy) / l2, 0), 1) : 0;
+    return Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy));
+  }
+
+  const ray = new THREE.Raycaster();
+  function hitFace(x: number, y: number, m: THREE.Mesh): number {
+    const r = dom.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+    const hit = ray.intersectObject(m, false)[0];
+    if (!hit || hit.faceIndex == null) return -1;
+    const t = rawTri[hit.faceIndex];
+    return t >= 0 ? topo!.triFace[t] : -1;
+  }
+
+  const RADIUS = 12;
+  // O que está embaixo do mouse no modo pedido: número do vértice/face ou chave da aresta.
+  function pick(x: number, y: number, as: EditKind = kind): number | string | null {
+    const m = mesh();
+    if (!m || !topo) return null;
+    const rect = dom.getBoundingClientRect();
+    const f = hitFace(x, y, m);
+    const p = new THREE.Vector3();
+    if (as === "face") return f >= 0 ? f : null;
+    if (as === "vert") {
+      const cands = f >= 0 ? topo.loops[f] : Array.from({ length: topo.pos.length / 3 }, (_, i) => i);
+      let best: number | null = null;
+      let bestD = f >= 0 ? Infinity : RADIUS;
+      for (const v of cands) {
+        const s = screen(vpos(v, p), rect, m);
+        const d = Math.hypot(s.x - x, s.y - y);
+        if (s.front && d < bestD) [best, bestD] = [v, d];
+      }
+      return best;
+    }
+    const cands = f >= 0 ? faceEdges(f) : topo.edges;
+    let best: string | null = null;
+    let bestD = f >= 0 ? Infinity : RADIUS;
+    for (const [a, b] of cands) {
+      const sa = screen(vpos(a, p), rect, m);
+      const sb = screen(vpos(b, p), rect, m);
+      const d = segDist(x, y, sa, sb);
+      if (sa.front && sb.front && d < bestD) [best, bestD] = [ekey(a, b), d];
+    }
+    return best;
+  }
+
+  function clickAt(x: number, y: number, shift: boolean) {
+    const hit = pick(x, y);
+    if (hit === null) {
+      if (!shift) clearSel();
+    } else {
+      const set: Set<number | string> = kind === "vert" ? sel.verts : kind === "edge" ? sel.edges : sel.faces;
+      if (shift) set.has(hit) ? set.delete(hit) : set.add(hit);
+      else {
+        clearSel();
+        set.add(hit);
+      }
+    }
+    selectionChanged();
+  }
+
+  function selectAll() {
+    if (!topo) return;
+    const total = kind === "vert" ? topo.pos.length / 3 : kind === "edge" ? topo.edges.length : topo.faces.length;
+    const cur = kind === "vert" ? sel.verts.size : kind === "edge" ? sel.edges.size : sel.faces.size;
+    clearSel();
+    if (cur < total) {
+      if (kind === "vert") for (let v = 0; v < total; v++) sel.verts.add(v);
+      else if (kind === "edge") for (const [a, b] of topo.edges) sel.edges.add(ekey(a, b));
+      else for (let f = 0; f < total; f++) sel.faces.add(f);
+    }
+    selectionChanged();
+  }
+
+  function enter(target: THREE.Object3D | null): boolean {
+    if (target instanceof THREE.SkinnedMesh) {
+      ctx.toast("Solte do osso pra editar a malha");
+      return false;
+    }
+    if (!(target instanceof THREE.Mesh)) {
+      ctx.toast("Selecione uma peça pra editar a malha");
+      return false;
+    }
+    active = true;
+    name = target.name;
+    clearSel();
+    rebuild(target);
+    overlay.visible = true;
+    document.getElementById("vp-mode")!.hidden = false;
+    document.getElementById("edit-modes")!.hidden = false;
+    document.getElementById("tool-edit")?.setAttribute("aria-pressed", "true");
+    renderChrome();
+    return true;
+  }
+
+  function exit() {
+    if (!active) return;
+    active = false;
+    name = "";
+    topo = null;
+    clearSel();
+    overlay.visible = false;
+    document.getElementById("vp-mode")!.hidden = true;
+    document.getElementById("edit-modes")!.hidden = true;
+    document.getElementById("tool-edit")?.setAttribute("aria-pressed", "false");
+  }
+
+  // A cena chegou de novo (depois de qualquer mudança): refaz a topologia da peça.
+  function sceneChanged() {
+    if (!active) return;
+    const m = mesh();
+    if (!m) {
+      const o = content.getObjectByName(name);
+      exit();
+      ctx.toast(o instanceof THREE.SkinnedMesh ? "Solte do osso pra editar a malha" : "A peça em edição sumiu da cena");
+      return;
+    }
+    const before = topo ? topo.pos.length / 3 : -1;
+    rebuild(m);
+    // Outra fonte (a IA, desfazer) mudou a contagem: os números antigos não valem mais.
+    if (before !== topo!.pos.length / 3) clearSel();
+    recolor();
+    renderChrome();
+  }
+
+  // Todo quadro: o desenho segue a peça e enxerga através dela no arame e no raio-X.
+  function frame() {
+    if (!active) return;
+    const m = mesh();
+    if (!m) return;
+    m.updateWorldMatrix(true, false);
+    overlay.matrix.copy(m.matrixWorld);
+    const see = ctx.xray();
+    for (const mat of [pointMat, dotMat, lineMat, fillMat]) mat.depthTest = !see;
+  }
+
+  dom.ownerDocument.querySelectorAll<HTMLButtonElement>("[data-emode]").forEach((b) => b.addEventListener("click", () => setKind(b.dataset.emode as EditKind)));
+
+  return {
+    get active() {
+      return active;
+    },
+    get name() {
+      return name;
+    },
+    get kind() {
+      return kind;
+    },
+    enter,
+    exit,
+    setKind,
+    sceneChanged,
+    frame,
+    clickAt,
+    selectAll,
+    countText,
+    // Usado pelos testes: estado e posição de cada coisa na tela, pra clicar como uma pessoa.
+    debug: {
+      state: () => ({ active, name, kind, verts: [...sel.verts], edges: [...sel.edges].map(unkey), faces: [...sel.faces], count: countText() }),
+      screenOf(what: EditKind, id: number | [number, number]): [number, number] | null {
+        const m = mesh();
+        if (!m || !topo) return null;
+        const p = new THREE.Vector3();
+        if (what === "face") faceCenter(id as number, p);
+        else if (what === "vert") vpos(id as number, p);
+        else {
+          const [a, b] = id as [number, number];
+          vpos(a, p).add(vpos(b, new THREE.Vector3())).multiplyScalar(0.5);
+        }
+        const s = screen(p, dom.getBoundingClientRect(), m);
+        return [s.x, s.y];
+      },
+    },
+  };
+}
