@@ -1,8 +1,10 @@
 {
   "mcpServers": {
     "creatoronai": {
-      "command": "node",
-      "args": ["dist/server.js"]
+      "command": "node_modules/.bin/electron",
+      "args": [
+        "dist/main.js"
+      ]
     }
   }
 }

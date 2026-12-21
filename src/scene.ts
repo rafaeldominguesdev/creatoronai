@@ -91,7 +91,7 @@ function applyTransform(obj: THREE.Object3D, t: Transform) {
   if (t.scale) obj.scale.set(...t.scale);
 }
 
-function find(name: string): THREE.Object3D {
+export function find(name: string): THREE.Object3D {
   const obj = scene.getObjectByName(name);
   if (!obj) throw new Error(`Não existe objeto chamado "${name}". Use describe_scene pra ver os nomes.`);
   return obj;
@@ -196,6 +196,11 @@ export function duplicateObject(opts: { name: string; newName: string } & Transf
   applyTransform(copy, opts);
   src.parent!.add(copy);
   return copy;
+}
+
+// Formato que a janela usa pra reconstruir a cena com o ObjectLoader do three.js.
+export function snapshot(): unknown {
+  return scene.toJSON();
 }
 
 export function clearScene() {

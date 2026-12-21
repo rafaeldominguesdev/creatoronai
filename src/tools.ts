@@ -1,5 +1,4 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import {
   addGroup,
@@ -70,6 +69,21 @@ const shape = z.discriminatedUnion("type", [
   }),
 ]);
 
+export interface RenderRequest {
+  views: string[];
+  width: number;
+  height: number;
+  target?: string;
+}
+
+export interface Hooks {
+  // Chamado depois de toda ferramenta que muda a cena, pra janela redesenhar.
+  changed(): void;
+  // Devolve um PNG em base64 por vista pedida.
+  render(req: RenderRequest): Promise<string[]>;
+}
+
+export function createServer(hooks: Hooks): McpServer {
 const server = new McpServer(
   { name: "creatoronai", version: "0.1.0" },
   {
@@ -89,10 +103,12 @@ function fail(err: unknown) {
   return { content: [{ type: "text" as const, text }], isError: true };
 }
 
-function tool<A>(run: (args: A) => string | Promise<string>) {
+function tool<A>(run: (args: A) => string | Promise<string>, mutates = true) {
   return async (args: A) => {
     try {
-      return ok(await run(args));
+      const text = await run(args);
+      if (mutates) hooks.changed();
+      return ok(text);
     } catch (err) {
       return fail(err);
     }
@@ -200,7 +216,7 @@ server.registerTool(
 server.registerTool(
   "describe_scene",
   { description: "Lista a hierarquia da cena com posição, rotação, tamanho real, limites e material de cada objeto." },
-  tool(() => describeScene()),
+  tool(() => describeScene(), false),
 );
 
 server.registerTool(
@@ -212,7 +228,40 @@ server.registerTool(
   tool(async ({ path }) => {
     const out = await exportGlb(path);
     return `Exportado: ${out.path} (${out.bytes} bytes)`;
-  }),
+  }, false),
 );
 
-await server.connect(new StdioServerTransport());
+server.registerTool(
+  "render_view",
+  {
+    description:
+      "Tira fotos da cena (ou de um objeto) pra você conferir como ficou. Use depois de montar ou mudar algo. " +
+      "Vistas: front (de +Z), back, left, right, top, bottom, iso (diagonal de cima). A câmera enquadra sozinha.",
+    inputSchema: {
+      views: z
+        .array(z.enum(["front", "back", "left", "right", "top", "bottom", "iso"]))
+        .min(1)
+        .max(6)
+        .default(["iso", "front"]),
+      target: z.string().optional().describe("Enquadrar só este objeto ou grupo"),
+      width: z.number().int().min(64).max(1024).default(512),
+      height: z.number().int().min(64).max(1024).default(512),
+    },
+  },
+  async ({ views, target, width, height }) => {
+    try {
+      const pngs = await hooks.render({ views, target, width, height });
+      return {
+        content: [
+          { type: "text" as const, text: `Vistas: ${views.join(", ")}` },
+          ...pngs.map((data) => ({ type: "image" as const, data, mimeType: "image/png" })),
+        ],
+      };
+    } catch (err) {
+      return fail(err);
+    }
+  },
+);
+
+return server;
+}
