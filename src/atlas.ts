@@ -74,14 +74,18 @@ export function unwrap(geo: THREE.BufferGeometry, scale: THREE.Vector3, resoluti
     normal.set([nx / l, ny / l, nz / l], t * 3);
   }
 
-  // Vizinho por cada aresta. Aresta com mais de duas faces liga aos pares.
+  // Vizinho por cada aresta. Aresta com mais de duas faces liga aos pares. Triângulo sem área não conta:
+  // no bico de um cone ele fica no meio de duas faces que são vizinhas de verdade.
+  const edgeKey = (e: number) => {
+    const a = weld[vert(e)], b = weld[vert(Math.floor(e / 3) * 3 + ((e + 1) % 3))];
+    return a === b ? -1 : Math.min(a, b) * seen.size + Math.max(a, b);
+  };
   const link = new Int32Array(count * 3).fill(-1);
   const open = new Map<number, number>();
   for (let e = 0; e < count * 3; e++) {
     const t = Math.floor(e / 3);
-    const a = weld[vert(e)], b = weld[vert(t * 3 + ((e + 1) % 3))];
-    if (a === b) continue;
-    const k = Math.min(a, b) * seen.size + Math.max(a, b);
+    const k = edgeKey(e);
+    if (area[t] === 0 || k < 0) continue;
     const other = open.get(k);
     if (other === undefined) open.set(k, e);
     else {
@@ -176,13 +180,17 @@ export function unwrap(geo: THREE.BufferGeometry, scale: THREE.Vector3, resoluti
     }
   }
   for (const t of loose) if (island[t] < 0) grow(t, wide);
-  for (let t = 0; t < count; t++) {
-    if (area[t] > 0) continue;
-    const near = [0, 1, 2].map((e) => link[t * 3 + e]).find((o) => o >= 0 && island[o] >= 0);
+  // Os sem área vão pra ilha de quem divide uma aresta com eles.
+  const flats = Array.from({ length: count }, (_, t) => t).filter((t) => area[t] === 0);
+  const beside = new Map<number, number>();
+  for (const t of flats) for (let e = t * 3; e < t * 3 + 3; e++) beside.set(edgeKey(e), -1);
+  if (flats.length) for (let e = 0; e < count * 3; e++) if (island[Math.floor(e / 3)] >= 0 && beside.has(edgeKey(e))) beside.set(edgeKey(e), island[Math.floor(e / 3)]);
+  for (const t of flats) {
+    const near = [0, 1, 2].map((e) => (edgeKey(t * 3 + e) < 0 ? -1 : beside.get(edgeKey(t * 3 + e))!)).find((id) => id >= 0);
     if (near === undefined) continue;
-    island[t] = island[near];
-    project(list[island[t]], t);
-    list[island[t]].tris.push(t);
+    island[t] = near;
+    project(list[near], t);
+    list[near].tris.push(t);
   }
 
   // Gira cada ilha pro menor retângulo e guarda a posição dentro dele.

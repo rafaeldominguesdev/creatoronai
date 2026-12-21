@@ -1,9 +1,9 @@
 import * as THREE from "three";
 
-// Mapas tirados da própria malha, como o "bake" do Substance Painter, só que por vértice:
+// Mapas tirados da própria malha, como o "bake" do Substance Painter:
 // curvatura (quina convexa > 0, canto côncavo < 0) e oclusão de ambiente (1 = aberto, 0 = fechado).
-// Como as coordenadas de textura se repetem, não dá pra assar uma imagem única por peça; por isso
-// a malha de saída ganha vértices onde precisa (perto das quinas) e os mapas moram nos vértices.
+// São medidos nos vértices de uma cópia refinada perto das quinas, que serve só de fonte pras imagens
+// (src/smart.ts) e nunca vai pra cena nem pro .glb.
 
 export interface BakeOptions {
   // Raio da curvatura (largura da faixa de desgaste) e do canto (faixa de sujeira), em metros.
@@ -16,9 +16,9 @@ export interface BakeOptions {
 }
 
 export interface Baked {
-  // Geometria de saída (sem índice), no espaço da peça, com os atributos originais interpolados.
-  geometry: THREE.BufferGeometry;
-  // Vértice soldado de cada vértice da geometria.
+  // Lugar no atlas de cada canto dos triângulos refinados (2 números por canto).
+  atlas: Float32Array;
+  // Vértice soldado de cada canto.
   weld: Uint32Array;
   // Por vértice soldado, no espaço do mundo.
   points: Float32Array;
@@ -39,14 +39,15 @@ export interface Baked {
 const tmp = new THREE.Vector3();
 
 // Triângulos no mundo de uma peça (pra oclusão com as vizinhas).
-export function worldTriangles(mesh: THREE.Mesh): Float32Array {
-  const geo = mesh.geometry as THREE.BufferGeometry;
+export const worldTriangles = (mesh: THREE.Mesh) => trianglesOf(mesh.geometry as THREE.BufferGeometry, mesh.matrixWorld);
+
+function trianglesOf(geo: THREE.BufferGeometry, matrix: THREE.Matrix4): Float32Array {
   const pos = geo.getAttribute("position");
   const idx = geo.index;
   const count = idx ? idx.count : pos.count;
   const out = new Float32Array(count * 3);
   for (let i = 0; i < count; i++) {
-    tmp.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(mesh.matrixWorld);
+    tmp.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(matrix);
     out[i * 3] = tmp.x;
     out[i * 3 + 1] = tmp.y;
     out[i * 3 + 2] = tmp.z;
@@ -56,12 +57,12 @@ export function worldTriangles(mesh: THREE.Mesh): Float32Array {
 
 const key3 = (x: number, y: number, z: number) => `${Math.round(x * 1e5)},${Math.round(y * 1e5)},${Math.round(z * 1e5)}`;
 
-// Divide os triângulos até as arestas ficarem curtas: finas perto das quinas, grossas no meio das faces.
+// Recebe a geometria sem índice, com "position" e "atlas". Divide os triângulos até as arestas ficarem curtas: finas perto das quinas, grossas no meio das faces.
 // As arestas são marcadas pela posição dos pontos, então os vizinhos dividem no mesmo lugar e não abre fresta.
 function tessellate(src: THREE.BufferGeometry, matrix: THREE.Matrix4, coarse: number, fine: number, near: number, maxTriangles: number): THREE.BufferGeometry {
-  let geo = src.index ? src.toNonIndexed() : src.clone();
-  const names: string[] = Object.keys(geo.attributes).filter((n) => n === "position" || n === "normal" || n === "uv");
-  for (const n of Object.keys(geo.attributes)) if (!names.includes(n)) geo.deleteAttribute(n);
+  const geo = src;
+  // A posição tem que ser a primeira.
+  const names = ["position", "atlas"];
 
   // Quinas da malha original (ângulo entre faces > 20°): onde vale a pena ter vértice fino.
   const feats = featureEdges(geo, matrix);
@@ -142,13 +143,6 @@ function tessellate(src: THREE.BufferGeometry, matrix: THREE.Matrix4, coarse: nu
 
   const out = new THREE.BufferGeometry();
   names.forEach((n, k) => out.setAttribute(n, new THREE.Float32BufferAttribute(data[k], sizes[k])));
-  const nor = out.getAttribute("normal");
-  if (nor) {
-    for (let i = 0; i < nor.count; i++) {
-      tmp.fromBufferAttribute(nor, i).normalize();
-      nor.setXYZ(i, tmp.x, tmp.y, tmp.z);
-    }
-  } else out.computeVertexNormals();
   return out;
 }
 
@@ -205,38 +199,73 @@ function distanceToSegments(p: THREE.Vector3, segs: number[], limit: number): nu
   return best;
 }
 
-// Grade espacial simples pra achar vizinhos dentro de um raio.
+// Grade espacial simples pra achar vizinhos dentro de um raio: pontos agrupados por célula, numa tabela de espalhamento.
 class Grid {
-  private cells = new Map<number, number[]>();
-  constructor(private pts: Float32Array, private size: number) {
-    for (let i = 0; i < pts.length / 3; i++) {
-      const k = this.key(Math.floor(pts[i * 3] / size), Math.floor(pts[i * 3 + 1] / size), Math.floor(pts[i * 3 + 2] / size));
-      const list = this.cells.get(k);
-      if (list) list.push(i);
-      else this.cells.set(k, [i]);
+  // Pontos e células na ordem da tabela: a busca lê a memória em sequência.
+  private sorted: Float32Array;
+  private cell: Int32Array;
+  private start: Int32Array;
+  private items: Int32Array;
+  private mask: number;
+  // "skip" deixa pontos de fora da grade.
+  constructor(pts: Float32Array, private size: number, skip?: Uint8Array) {
+    const n = pts.length / 3;
+    let slots = 1024;
+    while (slots < n) slots *= 2;
+    this.mask = slots - 1;
+    this.cell = new Int32Array(n * 3);
+    this.sorted = new Float32Array(n * 3);
+    const cell = new Int32Array(n * 3);
+    this.start = new Int32Array(slots + 1);
+    this.items = new Int32Array(n);
+    const slot = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      if (skip?.[i]) continue;
+      for (let a = 0; a < 3; a++) cell[i * 3 + a] = Math.floor(pts[i * 3 + a] / size);
+      slot[i] = this.slot(cell[i * 3], cell[i * 3 + 1], cell[i * 3 + 2]);
+      this.start[slot[i] + 1]++;
+    }
+    for (let k = 0; k < slots; k++) this.start[k + 1] += this.start[k];
+    const at = this.start.slice(0, slots);
+    for (let i = 0; i < n; i++) {
+      if (skip?.[i]) continue;
+      const q = at[slot[i]]++;
+      this.items[q] = i;
+      for (let a = 0; a < 3; a++) {
+        this.cell[q * 3 + a] = cell[i * 3 + a];
+        this.sorted[q * 3 + a] = pts[i * 3 + a];
+      }
     }
   }
-  private key(x: number, y: number, z: number) {
-    return ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) | 0;
+  private slot(x: number, y: number, z: number) {
+    const h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791);
+    return (h ^ (h >>> 15)) & this.mask;
   }
-  near(x: number, y: number, z: number, r: number, visit: (j: number, d2: number) => void) {
-    const s = this.size;
+  // Preenche "found" com os pontos no raio e devolve quantos são.
+  found = new Int32Array(1024);
+  near(x: number, y: number, z: number, r: number): number {
+    const { size, sorted, cell, start, items } = this;
     const r2 = r * r;
-    const seen = new Set<number>();
-    for (let ix = Math.floor((x - r) / s); ix <= Math.floor((x + r) / s); ix++)
-      for (let iy = Math.floor((y - r) / s); iy <= Math.floor((y + r) / s); iy++)
-        for (let iz = Math.floor((z - r) / s); iz <= Math.floor((z + r) / s); iz++) {
-          const k = this.key(ix, iy, iz);
-          if (seen.has(k)) continue;
-          seen.add(k);
-          const list = this.cells.get(k);
-          if (!list) continue;
-          for (const j of list) {
-            const dx = this.pts[j * 3] - x, dy = this.pts[j * 3 + 1] - y, dz = this.pts[j * 3 + 2] - z;
-            const d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 <= r2) visit(j, d2);
+    const x1 = Math.floor((x + r) / size), y1 = Math.floor((y + r) / size), z1 = Math.floor((z + r) / size);
+    let count = 0;
+    for (let ix = Math.floor((x - r) / size); ix <= x1; ix++)
+      for (let iy = Math.floor((y - r) / size); iy <= y1; iy++)
+        for (let iz = Math.floor((z - r) / size); iz <= z1; iz++) {
+          const k = this.slot(ix, iy, iz);
+          for (let q = start[k]; q < start[k + 1]; q++) {
+            const dx = sorted[q * 3] - x, dy = sorted[q * 3 + 1] - y, dz = sorted[q * 3 + 2] - z;
+            if (dx * dx + dy * dy + dz * dz > r2) continue;
+            // Células diferentes podem cair no mesmo lugar da tabela.
+            if (cell[q * 3] !== ix || cell[q * 3 + 1] !== iy || cell[q * 3 + 2] !== iz) continue;
+            if (count === this.found.length) {
+              const more = new Int32Array(count * 2);
+              more.set(this.found);
+              this.found = more;
+            }
+            this.found[count++] = items[q];
           }
         }
+    return count;
   }
 }
 
@@ -245,22 +274,23 @@ class Grid {
 function curvature(points: Float32Array, normals: Float32Array, areas: Float32Array, grid: Grid, radius: number): Float32Array {
   const n = points.length / 3;
   const out = new Float32Array(n);
+  const r2 = radius * radius;
   for (let i = 0; i < n; i++) {
     const px = points[i * 3], py = points[i * 3 + 1], pz = points[i * 3 + 2];
     const nx = normals[i * 3], ny = normals[i * 3 + 1], nz = normals[i * 3 + 2];
-    let w = 0, cx = 0, cy = 0, cz = 0;
-    grid.near(px, py, pz, radius, (j, d2) => {
+    const count = grid.near(px, py, pz, radius);
+    const found = grid.found;
+    let w = 0, h = 0;
+    for (let q = 0; q < count; q++) {
+      const j = found[q];
       // O outro lado de uma peça fina não conta.
-      if (nx * normals[j * 3] + ny * normals[j * 3 + 1] + nz * normals[j * 3 + 2] < -0.2) return;
-      const k = areas[j] * (1 - d2 / (radius * radius));
+      if (nx * normals[j * 3] + ny * normals[j * 3 + 1] + nz * normals[j * 3 + 2] < -0.2) continue;
+      const dx = px - points[j * 3], dy = py - points[j * 3 + 1], dz = pz - points[j * 3 + 2];
+      const k = areas[j] * (1 - (dx * dx + dy * dy + dz * dz) / r2);
       w += k;
-      cx += points[j * 3] * k;
-      cy += points[j * 3 + 1] * k;
-      cz += points[j * 3 + 2] * k;
-    });
-    if (w <= 0) continue;
-    const h = nx * (px - cx / w) + ny * (py - cy / w) + nz * (pz - cz / w);
-    out[i] = h / (radius * 0.22);
+      h += (nx * dx + ny * dy + nz * dz) * k;
+    }
+    if (w > 0) out[i] = h / w / (radius * 0.22);
   }
   return out;
 }
@@ -268,6 +298,8 @@ function curvature(points: Float32Array, normals: Float32Array, areas: Float32Ar
 // BVH de triângulos pra os raios de oclusão.
 class BVH {
   private nodes: number[] = [];
+  private flat = new Float64Array();
+  private stack = new Int32Array(128);
   private order: Uint32Array;
   private bounds: Float32Array;
   constructor(private tris: Float32Array) {
@@ -282,6 +314,7 @@ class BVH {
       }
     }
     if (count) this.build(0, count);
+    this.flat = Float64Array.from(this.nodes);
   }
   // Nó: [minx miny minz maxx maxy maxz, esquerda (ou -início-1 se folha), direita (ou quantidade)]
   private build(start: number, end: number): number {
@@ -313,14 +346,16 @@ class BVH {
   }
   // Distância até o primeiro triângulo na direção, ou Infinity.
   hit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, far: number): number {
-    if (this.nodes.length === 0) return Infinity;
-    const N = this.nodes;
+    if (this.flat.length === 0) return Infinity;
+    const N = this.flat;
     const T = this.tris;
     const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
     let best = far;
-    const stack = [0];
-    while (stack.length) {
-      const id = stack.pop()! * 8;
+    const stack = this.stack;
+    stack[0] = 0;
+    let depth = 1;
+    while (depth) {
+      const id = stack[--depth] * 8;
       let t0 = 0, t1 = best;
       let a = (N[id] - ox) * ix, b = (N[id + 3] - ox) * ix;
       t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
@@ -350,18 +385,22 @@ class BVH {
           const d = (e2x * qx + e2y * qy + e2z * qz) * inv;
           if (d > 1e-5 && d < best) best = d;
         }
-      } else stack.push(l, N[id + 7]);
+      } else {
+        stack[depth++] = l;
+        stack[depth++] = N[id + 7];
+      }
     }
     return best;
   }
 }
 
 // Oclusão de ambiente: raios num hemisfério (mais perto da normal pesa mais), contra a peça e as vizinhas.
-function occlusion(points: Float32Array, normals: Float32Array, bvh: BVH, rays: number, far: number, eps: number): Float32Array {
+function occlusion(points: Float32Array, normals: Float32Array, bvh: BVH, rays: number, far: number, eps: number, only: Uint8Array): Float32Array {
   const n = points.length / 3;
   const out = new Float32Array(n);
   const golden = Math.PI * (3 - Math.sqrt(5));
   for (let i = 0; i < n; i++) {
+    if (!only[i]) continue;
     const nx = normals[i * 3], ny = normals[i * 3 + 1], nz = normals[i * 3 + 2];
     // Base ortonormal em volta da normal.
     let tx = Math.abs(nx) < 0.9 ? 1 : 0, ty = Math.abs(nx) < 0.9 ? 0 : 1, tz = 0;
@@ -390,13 +429,11 @@ function occlusion(points: Float32Array, normals: Float32Array, bvh: BVH, rays: 
   return out;
 }
 
-export function bake(mesh: THREE.Mesh, neighbors: Float32Array[], opts: BakeOptions): Baked {
-  const matrix = mesh.matrixWorld;
-  const src = mesh.geometry as THREE.BufferGeometry;
+export function bake(src: THREE.BufferGeometry, matrix: THREE.Matrix4, neighbors: Float32Array[], opts: BakeOptions): Baked {
   src.computeBoundingBox();
   const size = src.boundingBox!.clone().applyMatrix4(matrix).getSize(new THREE.Vector3()).length();
   const coarse = THREE.MathUtils.clamp(size / 24, 0.02, 0.15);
-  const fine = THREE.MathUtils.clamp(opts.edgeRadius / 3.5, 0.003, 0.015);
+  const fine = THREE.MathUtils.clamp(opts.edgeRadius / 3, 0.003, 0.015);
   const geometry = tessellate(src, matrix, coarse, fine, opts.edgeRadius * 1.1, opts.maxTriangles);
 
   // Solda por posição no mundo; normal de cada ponto = média das faces em volta, pesada pela área.
@@ -422,7 +459,6 @@ export function bake(mesh: THREE.Mesh, neighbors: Float32Array[], opts: BakeOpti
   const n = points.length / 3;
   const normals = new Float32Array(n * 3);
   const areas = new Float32Array(n);
-  const tris = new Float32Array(pos.count * 3);
   for (let t = 0; t < pos.count / 3; t++) {
     const [a, b, c] = [weld[t * 3], weld[t * 3 + 1], weld[t * 3 + 2]];
     const ax = points[a * 3], ay = points[a * 3 + 1], az = points[a * 3 + 2];
@@ -436,7 +472,6 @@ export function bake(mesh: THREE.Mesh, neighbors: Float32Array[], opts: BakeOpti
       normals[v * 3 + 2] += cz;
       areas[v] += area / 3;
     }
-    for (const [k, v] of [a, b, c].entries()) tris.set(points.subarray(v * 3, v * 3 + 3), t * 9 + k * 3);
   }
   for (let i = 0; i < n; i++) {
     const l = Math.hypot(normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]) || 1;
@@ -468,14 +503,22 @@ export function bake(mesh: THREE.Mesh, neighbors: Float32Array[], opts: BakeOpti
     return out;
   };
 
-  const grid = new Grid(points, Math.max(opts.edgeRadius, opts.cavityRadius));
-  const edgeC = relax(curvature(points, normals, areas, grid, opts.edgeRadius));
-  const cavC = relax(curvature(points, normals, areas, grid, opts.cavityRadius));
+  // Pontos salteados (nunca dois vizinhos): a oclusão é calculada nos outros e completada neles pela média,
+  // e o canto, que tem raio maior, é medido só com eles.
+  const cast = new Uint8Array(n).fill(1);
+  for (let i = 0; i < n; i++) {
+    let skip = adjStart[i + 1] > adjStart[i];
+    for (let k = adjStart[i]; skip && k < adjStart[i + 1]; k++) skip = cast[adj[k]] === 1;
+    if (skip) cast[i] = 0;
+  }
+  const edgeC = relax(curvature(points, normals, areas, new Grid(points, opts.edgeRadius / 2), opts.edgeRadius));
+  const cavC = relax(curvature(points, normals, areas, new Grid(points, opts.cavityRadius / 2, cast), opts.cavityRadius));
   // Curva larga (esfera, cápsula) não é quina: só a curvatura acima de 0,2 conta.
   const edge = edgeC.map((c) => Math.min(1, Math.max(0, (c - 0.2) / 0.8)));
   const cavity = cavC.map((c) => Math.min(1, Math.max(0, (-c - 0.1) / 0.9)));
 
-  const all = [tris, ...neighbors];
+  // Raios contra a malha original: é a mesma superfície, com muito menos triângulos.
+  const all = [trianglesOf(src, matrix), ...neighbors];
   const merged = new Float32Array(all.reduce((s, a) => s + a.length, 0));
   let off = 0;
   for (const a of all) {
@@ -483,19 +526,13 @@ export function bake(mesh: THREE.Mesh, neighbors: Float32Array[], opts: BakeOpti
     off += a.length;
   }
   const bvh = new BVH(merged);
-  const raw = occlusion(points, normals, bvh, opts.aoRays, opts.aoDistance, Math.max(size * 1e-4, 1e-4));
-  // Uma passada de média com os vizinhos tira o granulado dos poucos raios.
-  const ao = new Float32Array(n);
-  const aoGrid = grid;
+  const raw = occlusion(points, normals, bvh, opts.aoRays, opts.aoDistance, Math.max(size * 1e-4, 1e-4), cast);
   for (let i = 0; i < n; i++) {
-    let s = 0, w = 0;
-    aoGrid.near(points[i * 3], points[i * 3 + 1], points[i * 3 + 2], opts.edgeRadius * 0.6, (j) => {
-      if (normals[i * 3] * normals[j * 3] + normals[i * 3 + 1] * normals[j * 3 + 1] + normals[i * 3 + 2] * normals[j * 3 + 2] < 0.5) return;
-      s += raw[j];
-      w++;
-    });
-    ao[i] = w ? s / w : raw[i];
+    if (cast[i]) continue;
+    for (let k = adjStart[i]; k < adjStart[i + 1]; k++) raw[i] += raw[adj[k]] / (adjStart[i + 1] - adjStart[i]);
   }
+  // A média com os vizinhos tira o granulado dos poucos raios.
+  const ao = relax(relax(raw));
 
   let minY = Infinity;
   let maxY = -Infinity;
@@ -503,5 +540,5 @@ export function bake(mesh: THREE.Mesh, neighbors: Float32Array[], opts: BakeOpti
     minY = Math.min(minY, points[i * 3 + 1]);
     maxY = Math.max(maxY, points[i * 3 + 1]);
   }
-  return { geometry, weld, points, normals, local: new Float32Array(loc), edge, cavity, ao, adjStart, adj, minY, maxY };
+  return { atlas: geometry.getAttribute("atlas").array as Float32Array, weld, points, normals, local: new Float32Array(loc), edge, cavity, ao, adjStart, adj, minY, maxY };
 }
