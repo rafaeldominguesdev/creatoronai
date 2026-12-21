@@ -112,10 +112,16 @@ function rasterize(geo: THREE.BufferGeometry, detail: Float32Array, N: number) {
   return { owner, coord, slope, texel: area > 0 ? Math.sqrt(metres / area) : 0.003 };
 }
 
-const crust = (m: number) => {
-  const t = Math.min(1, Math.max(0, (m - 0.4) / 0.45));
+const ramp = (a: number, b: number, m: number) => {
+  const t = Math.min(1, Math.max(0, (m - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+// Película fina de sujeira escurece a cor, mas o brilho ainda é o de baixo; só a crosta grossa troca o acabamento.
+const crust = (m: number) => ramp(0.4, 0.85, m);
+// Na borda de uma camada dura entre metal e não metal, o pixel do meio com cor de metal e brilho de tinta vira um
+// contorno branco. Por isso a cor clara do metal só aparece onde ele já é metal: um dos dois sai na frente.
+const early = (m: number) => ramp(0, 0.6, m);
+const late = (m: number) => ramp(0.4, 1, m);
 
 function compose(geo: THREE.BufferGeometry, maps: SmartMaps, spec: SmartSpec): Maps {
   const N = maps.size;
@@ -130,11 +136,14 @@ function compose(geo: THREE.BufferGeometry, maps: SmartMaps, spec: SmartSpec): M
     const c = new THREE.Color(layer.color);
     return { ...mip, k: mip.n / layer.detail.scale, bump: layer.detail.bump, r: c.r, g: c.g, b: c.b, rough: layer.roughness, metal: layer.metalness, soft: layer.soft };
   });
-  const [base, , dirt, top] = layers;
+  const [base, wear, dirt, top] = layers;
+  const wearLeads = wear.metal - base.metal > 0.5;
+  const dirtLeads = !dirt.soft && base.metal - dirt.metal > 0.5;
+  const topLeads = !top.soft && base.metal - top.metal > 0.5;
   const tone = smartPresets[spec.preset].tone;
   // Degrau nas bordas das camadas duras: a tinta tem espessura e a ferrugem e o musgo crescem por cima.
   // Em cima de metal o degrau é bem menor: no brilho, qualquer um vira faísca.
-  const step = [-0.4, dirt.soft ? 0 : 0.35, top.soft ? 0 : 0.4].map((v) => (base.metal > 0.5 ? v * 0.2 : v));
+  const step = [-0.35, dirt.soft ? 0 : 0.35, top.soft ? 0 : 0.4].map((v) => (base.metal > 0.5 ? v * 0.2 : v));
 
   const color = new Uint8Array(N * N * 4);
   const orm = new Uint8Array(N * N * 4);
@@ -148,12 +157,14 @@ function compose(geo: THREE.BufferGeometry, maps: SmartMaps, spec: SmartSpec): M
       const i = y * N + x;
       const t = owner[i];
       if (t < 0) continue;
-      const mWear = px[i * 4] / 255, mDirt = px[i * 4 + 1] / 255, mTop = px[i * 4 + 2] / 255;
+      const pWear = px[i * 4] / 255, pDirt = px[i * 4 + 1] / 255, pTop = px[i * 4 + 2] / 255;
+      const mWear = wearLeads ? late(pWear) : pWear, mDirt = dirtLeads ? early(pDirt) : pDirt, mTop = topLeads ? early(pTop) : pTop;
       const tn = (px[i * 4 + 3] - 127.5) / 127.5;
       const wTop = mTop, wDirt = mDirt * (1 - wTop), wWear = mWear * (1 - wTop - wDirt);
       const w = [1 - wTop - wDirt - wWear, wWear, wDirt, wTop];
-      // Película fina de sujeira escurece a cor, mas o brilho ainda é o de baixo; só a crosta grossa troca o acabamento.
-      const fTop = top.soft ? crust(mTop) : mTop, fDirt = (dirt.soft ? crust(mDirt) : mDirt) * (1 - fTop), fWear = mWear * (1 - fTop - fDirt);
+      const fTop = top.soft ? crust(pTop) : topLeads ? late(pTop) : pTop;
+      const fDirt = (dirt.soft ? crust(pDirt) : dirtLeads ? late(pDirt) : pDirt) * (1 - fTop);
+      const fWear = (wearLeads ? early(pWear) : pWear) * (1 - fTop - fDirt);
       const f = [1 - fTop - fDirt - fWear, fWear, fDirt, fTop];
       const cu = coord[i * 2], cv = coord[i * 2 + 1];
       let r = 0, g = 0, b = 0, rough = 0, metal = 0, hu = 0, hv = 0;
@@ -231,8 +242,10 @@ function compose(geo: THREE.BufferGeometry, maps: SmartMaps, spec: SmartSpec): M
   };
   const out = { map: texture(color), orm: texture(orm), normal: texture(normal) };
   out.map.colorSpace = THREE.SRGBColorSpace;
-  // No .glb, cor e rugosidade/metal vão em JPEG; o relevo fica em PNG, onde a compressão apareceria no brilho.
-  out.map.userData.mimeType = out.orm.userData.mimeType = "image/jpeg";
+  // No .glb a cor vai em JPEG, e o relevo em PNG, onde a compressão apareceria no brilho. Rugosidade/metal só vai em
+  // JPEG se o metal for igual na peça toda: ele borra a troca de metal pra tinta e deixa um contorno claro.
+  out.map.userData.mimeType = "image/jpeg";
+  if (layers.every((l) => l.metal === base.metal)) out.orm.userData.mimeType = "image/jpeg";
   return out;
 }
 
