@@ -10,7 +10,7 @@ import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
 import { applyTextures, textureKinds } from "./textures.js";
 import { createEditMode } from "./editmode.js";
-import { fieldStep, openSettings, prefs, shown, startSettings, stored, unitTag } from "./settings.js";
+import { fieldStep, isLength, openSettings, prefs, shown, startSettings, stored, unitTag } from "./settings.js";
 import { smartKinds, smartPresets, type SmartSpec } from "../smart-presets.js";
 import type { Activity, ProjectInfo, ToolResult } from "./viewer.js";
 
@@ -659,7 +659,7 @@ export function startEditor() {
     if (tex) {
       rows +=
         `<div class="prow"><span class="lbl">Cores</span><div class="color-row"><input type="color" id="p-tex-c1" value="${tex.color}" aria-label="Cor clara"><input type="color" id="p-tex-c2" value="${tex.color2}" aria-label="Cor escura"></div></div>` +
-        `<div class="prow"><span class="lbl">Escala (m)</span><div class="single">${numField("tex.scale", "", tex.scale, 0.05)}</div></div>` +
+        `<div class="prow"><span class="lbl">Escala${unitTag("tex.scale")}</span><div class="single">${numField("tex.scale", "", tex.scale, 0.05)}</div></div>` +
         `<div class="prow"><span class="lbl">Relevo</span><div class="slider"><input type="range" id="p-tex-bump" min="0" max="3" step="0.05" value="${tex.bump}"><output>${tex.bump.toFixed(2)}</output></div></div>`;
     }
     return smartRows + rows;
@@ -764,7 +764,7 @@ export function startEditor() {
         const move = (ev: PointerEvent) => {
           const fine = ev.shiftKey ? 0.1 : 1;
           const v = start + Math.round(((ev.clientX - x0) / 4) * fine) * step;
-          inp.value = String(r3(step >= 1 ? Math.round(v) : v));
+          inp.value = String(r3(step >= 1 && !isLength(inp.dataset.key!) ? Math.round(v) : v));
         };
         const up = () => {
           handle.removeEventListener("pointermove", move);
