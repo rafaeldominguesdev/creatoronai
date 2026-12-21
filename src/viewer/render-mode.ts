@@ -61,7 +61,7 @@ export function startRenderMode() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   const stage = makeStage(renderer);
   const { world, content, grid } = stage;
-  world.background = new THREE.Color("#1c1f24");
+  world.background = new THREE.Color("#141416");
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
 
   window.creator.onRender((job: RenderJob) => {

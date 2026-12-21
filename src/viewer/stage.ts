@@ -13,8 +13,8 @@ function makeGrid(): THREE.Mesh {
     depthWrite: false,
     extensions: { derivatives: true } as any,
     uniforms: {
-      minor: { value: new THREE.Color("#30353d") },
-      major: { value: new THREE.Color("#474d58") },
+      minor: { value: new THREE.Color("#262629") },
+      major: { value: new THREE.Color("#3a3a3f") },
       axisX: { value: new THREE.Color("#b5524c") },
       axisZ: { value: new THREE.Color("#4c76b5") },
       fade: { value: 30 },

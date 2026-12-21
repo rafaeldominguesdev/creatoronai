@@ -94,9 +94,9 @@ export function startEditor() {
   bg.height = 256;
   const g = bg.getContext("2d")!;
   const grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, "#2b2f36");
-  grad.addColorStop(0.6, "#1e2126");
-  grad.addColorStop(1, "#17191d");
+  grad.addColorStop(0, "#1f1f22");
+  grad.addColorStop(0.6, "#141416");
+  grad.addColorStop(1, "#0e0e0f");
   g.fillStyle = grad;
   g.fillRect(0, 0, 2, 256);
   const bgTex = new THREE.CanvasTexture(bg);
@@ -113,8 +113,8 @@ export function startEditor() {
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(world, camera));
   const outline = new OutlinePass(new THREE.Vector2(1, 1), world, camera);
-  outline.visibleEdgeColor.set("#f0883e");
-  outline.hiddenEdgeColor.set("#7a4a24");
+  outline.visibleEdgeColor.set("#ff5b1f");
+  outline.hiddenEdgeColor.set("#7a2a10");
   outline.edgeStrength = 4;
   outline.edgeThickness = 1;
   outline.edgeGlow = 0;
@@ -357,9 +357,9 @@ export function startEditor() {
   let shading: Shading = "material";
   const realMaterial = new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>();
   const shadingMats = {
-    solid: new THREE.MeshStandardMaterial({ color: "#b4bac4", roughness: 0.75, metalness: 0 }),
-    wire: new THREE.MeshBasicMaterial({ color: "#c5cbd4", wireframe: true }),
-    xray: new THREE.MeshStandardMaterial({ color: "#9db3cc", roughness: 0.5, transparent: true, opacity: 0.3, depthWrite: false }),
+    solid: new THREE.MeshStandardMaterial({ color: "#b8b8bd", roughness: 0.75, metalness: 0 }),
+    wire: new THREE.MeshBasicMaterial({ color: "#c9c9ce", wireframe: true }),
+    xray: new THREE.MeshStandardMaterial({ color: "#a9a9b0", roughness: 0.5, transparent: true, opacity: 0.3, depthWrite: false }),
   };
   function applyShading() {
     content.traverse((o) => {
@@ -804,7 +804,7 @@ export function startEditor() {
     const parent = selectedGroupOrBone();
     const res = await run("add_shape", {
       shape: s.shape,
-      color: "#b9bfc9",
+      color: "#bdbdc2",
       roughness: 0.6,
       position: [0, s.lift, 0],
       rotation: s.rotation,
