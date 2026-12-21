@@ -1,11 +1,84 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { addBox, describeScene, exportGlb } from "./scene.js";
+import {
+  addGroup,
+  addShape,
+  clearScene,
+  deleteObject,
+  describeScene,
+  duplicateObject,
+  exportGlb,
+  updateObject,
+} from "./scene.js";
 
 const vec3 = z.tuple([z.number(), z.number(), z.number()]);
+const vec2 = z.tuple([z.number(), z.number()]);
 
-const server = new McpServer({ name: "creatoronai", version: "0.1.0" });
+const transform = {
+  position: vec3.optional().describe("Posição em metros, relativa ao pai. Y aponta pra cima."),
+  rotation: vec3.optional().describe("Rotação em graus nos eixos X, Y, Z"),
+  scale: vec3.optional().describe("Escala em X, Y, Z (1 = tamanho original)"),
+};
+
+const segments = (def: number) => z.number().int().min(3).max(128).default(def);
+
+const shape = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("box"),
+    width: z.number().positive().default(1),
+    height: z.number().positive().default(1),
+    depth: z.number().positive().default(1),
+  }),
+  z.object({ type: z.literal("sphere"), radius: z.number().positive().default(0.5), segments: segments(16) }),
+  z.object({
+    type: z.literal("cylinder"),
+    radiusTop: z.number().min(0).default(0.5),
+    radiusBottom: z.number().min(0).default(0.5),
+    height: z.number().positive().default(1),
+    segments: segments(16),
+  }),
+  z.object({
+    type: z.literal("cone"),
+    radius: z.number().positive().default(0.5),
+    height: z.number().positive().default(1),
+    segments: segments(16),
+  }),
+  z.object({
+    type: z.literal("torus"),
+    radius: z.number().positive().default(0.5).describe("Raio do anel até o meio do tubo"),
+    tube: z.number().positive().default(0.15).describe("Raio do tubo"),
+    radialSegments: segments(8),
+    tubularSegments: segments(24),
+  }),
+  z.object({
+    type: z.literal("capsule"),
+    radius: z.number().positive().default(0.25),
+    length: z.number().min(0).default(0.5).describe("Comprimento da parte reta, sem as pontas"),
+    segments: segments(12),
+  }),
+  z.object({
+    type: z.literal("extrude"),
+    points: z.array(vec2).min(3).describe("Contorno 2D fechado no plano XY, em metros"),
+    depth: z.number().positive().default(0.1).describe("Espessura no eixo Z, centrada em zero"),
+    bevel: z.number().min(0).default(0).describe("Chanfro nas bordas (0 = sem)"),
+  }),
+  z.object({
+    type: z.literal("lathe"),
+    points: z.array(vec2).min(2).describe("Perfil [raio, altura] girado em volta do eixo Y"),
+    segments: segments(16),
+  }),
+]);
+
+const server = new McpServer(
+  { name: "creatoronai", version: "0.1.0" },
+  {
+    instructions:
+      "Modelador 3D. Unidades em metros, Y pra cima, a frente olha pra +Z. " +
+      "Monte objetos com add_shape (formas prontas, extrude pra contornos, lathe pra peças giradas) e agrupe com add_group. " +
+      "Confira medidas com describe_scene antes de exportar. Exporte com export_glb pra Godot e Unity.",
+  },
+);
 
 function ok(text: string) {
   return { content: [{ type: "text" as const, text }] };
@@ -16,49 +89,130 @@ function fail(err: unknown) {
   return { content: [{ type: "text" as const, text }], isError: true };
 }
 
-server.registerTool(
-  "add_box",
-  {
-    description: "Cria uma caixa (cubo ou paralelepípedo) na cena. Unidades em metros; Y aponta pra cima.",
-    inputSchema: {
-      name: z.string().describe("Nome único do objeto"),
-      size: vec3.default([1, 1, 1]).describe("Largura, altura e profundidade"),
-      position: vec3.default([0, 0, 0]).describe("Centro da caixa"),
-      color: z.string().default("#cccccc").describe("Cor em hex, ex.: #ff0000"),
-    },
-  },
-  async (args) => {
+function tool<A>(run: (args: A) => string | Promise<string>) {
+  return async (args: A) => {
     try {
-      addBox(args);
-      return ok(`Caixa "${args.name}" criada.\n\nCena:\n${describeScene()}`);
+      return ok(await run(args));
     } catch (err) {
       return fail(err);
     }
+  };
+}
+
+server.registerTool(
+  "add_shape",
+  {
+    description:
+      "Cria um objeto 3D. Tipos: box, sphere, cylinder, cone, torus, capsule, " +
+      "extrude (contorno 2D com espessura, bom pra lâminas e placas) e lathe (perfil girado, bom pra cabos, vasos, garrafas).",
+    inputSchema: {
+      name: z.string().describe("Nome único do objeto"),
+      shape,
+      color: z.string().default("#cccccc").describe("Cor em hex, ex.: #ff0000"),
+      metalness: z.number().min(0).max(1).default(0),
+      roughness: z.number().min(0).max(1).default(0.8),
+      flat: z.boolean().default(false).describe("Visual facetado (low-poly)"),
+      parent: z.string().optional().describe("Nome do grupo ou objeto pai"),
+      ...transform,
+    },
   },
+  tool(({ name, shape, color, metalness, roughness, flat, parent, position, rotation, scale }) => {
+    addShape({ name, shape, material: { color, metalness, roughness, flat }, parent, position, rotation, scale });
+    return `"${name}" criado.\n\n${describeScene()}`;
+  }),
+);
+
+server.registerTool(
+  "add_group",
+  {
+    description: "Cria um grupo vazio pra juntar peças e mover tudo junto (ex.: 'espada' com lâmina, guarda e cabo).",
+    inputSchema: {
+      name: z.string(),
+      parent: z.string().optional(),
+      ...transform,
+    },
+  },
+  tool((args) => {
+    addGroup(args);
+    return `Grupo "${args.name}" criado.`;
+  }),
+);
+
+server.registerTool(
+  "update_object",
+  {
+    description:
+      "Muda um objeto ou grupo: posição, rotação, escala, nome, pai ou material. Só os campos enviados mudam. " +
+      "parent vazio (\"\") tira o objeto do grupo; trocar de pai mantém a posição no mundo.",
+    inputSchema: {
+      name: z.string(),
+      newName: z.string().optional(),
+      parent: z.string().optional(),
+      color: z.string().optional(),
+      metalness: z.number().min(0).max(1).optional(),
+      roughness: z.number().min(0).max(1).optional(),
+      ...transform,
+    },
+  },
+  tool((args) => {
+    updateObject(args);
+    return `"${args.newName ?? args.name}" atualizado.\n\n${describeScene()}`;
+  }),
+);
+
+server.registerTool(
+  "duplicate_object",
+  {
+    description: "Copia um objeto ou grupo (com tudo dentro). A cópia fica no mesmo pai; a transformação enviada substitui a da original.",
+    inputSchema: {
+      name: z.string(),
+      newName: z.string(),
+      ...transform,
+    },
+  },
+  tool((args) => {
+    duplicateObject(args);
+    return `"${args.newName}" criado a partir de "${args.name}".\n\n${describeScene()}`;
+  }),
+);
+
+server.registerTool(
+  "delete_object",
+  {
+    description: "Apaga um objeto ou grupo, com tudo que estiver dentro.",
+    inputSchema: { name: z.string() },
+  },
+  tool(({ name }) => {
+    const n = deleteObject(name);
+    return `"${name}" apagado (${n} objeto${n > 1 ? "s" : ""}).\n\n${describeScene()}`;
+  }),
+);
+
+server.registerTool(
+  "clear_scene",
+  { description: "Apaga tudo e começa uma cena nova." },
+  tool(() => {
+    clearScene();
+    return "Cena limpa.";
+  }),
 );
 
 server.registerTool(
   "describe_scene",
-  { description: "Lista os objetos da cena com nome, tipo e posição." },
-  async () => ok(describeScene()),
+  { description: "Lista a hierarquia da cena com posição, rotação, tamanho real, limites e material de cada objeto." },
+  tool(() => describeScene()),
 );
 
 server.registerTool(
   "export_glb",
   {
     description: "Exporta a cena inteira como .glb, que abre na Godot e na Unity.",
-    inputSchema: {
-      path: z.string().describe("Caminho do arquivo .glb a gravar"),
-    },
+    inputSchema: { path: z.string().describe("Caminho do arquivo .glb a gravar") },
   },
-  async ({ path }) => {
-    try {
-      const out = await exportGlb(path);
-      return ok(`Exportado: ${out.path} (${out.bytes} bytes)`);
-    } catch (err) {
-      return fail(err);
-    }
-  },
+  tool(async ({ path }) => {
+    const out = await exportGlb(path);
+    return `Exportado: ${out.path} (${out.bytes} bytes)`;
+  }),
 );
 
 await server.connect(new StdioServerTransport());
