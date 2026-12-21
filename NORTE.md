@@ -45,6 +45,8 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - 2026-12-21 — peças rígidas presas em ossos (peso 1), viram uma malha e um esqueleto só na exportação — mais fácil pra IA e é o padrão de personagem de jogo
 - 2026-12-21 — janela vira editor no estilo Blender, bonito, onde a pessoa também modela na mão — pedido do usuário
 - 2026-12-21 — a IA continua com 100% do controle: a janela só chama as mesmas ferramentas do MCP, nada é exclusivo da pessoa — pedido do usuário
+- 2026-12-21 — linguagens: TypeScript (app, MCP, interface) + GLSL (desenho) agora; Rust→WebAssembly quando entrar geometria pesada (terreno grande, booleanas); fica no Electron em vez de Tauri porque a janela escondida das fotos da IA é o ponto fraco do Tauri no macOS — usuário pediu "melhores linguagens pro negócio"
+- 2026-12-21 — setas laranja por IA (campo opcional agent) — pra pessoa ver quando e onde o Claude está mexendo
 - 2026-12-21 — describe_scene dá medidas por pose — o Claude real reclamou que a foto de lado não mostra se o pé encosta no chão
 
 ## Depois (backlog fora do v1)
