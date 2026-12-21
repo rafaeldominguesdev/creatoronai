@@ -1,47 +1,10 @@
-// Sobe o servidor como o Claude Code sobe, monta uma espada e valida o .glb.
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { readFile, writeFile } from "node:fs/promises";
+// Sobe o app como o Claude Code sobe, monta uma espada e valida o .glb.
+import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
-import validator from "gltf-validator";
+import { connect, validate } from "./helpers.js";
 
-const client = new Client({ name: "teste", version: "0.0.0" });
-await client.connect(
-  new StdioClientTransport({
-    command: "node_modules/.bin/electron",
-    args: ["dist/main.js"],
-    env: { ...(process.env as Record<string, string>), CREATORONAI_HEADLESS: "1" },
-    stderr: "ignore",
-  }),
-);
-
-async function call(name: string, args: Record<string, unknown> = {}) {
-  const res = await client.callTool({ name, arguments: args });
-  const text = (res.content as { text: string }[])[0].text;
-  return { text, isError: Boolean(res.isError) };
-}
-
-async function must(name: string, args: Record<string, unknown> = {}) {
-  const r = await call(name, args);
-  assert.equal(r.isError, false, `${name} falhou: ${r.text}`);
-  return r.text;
-}
-
-async function mustFail(name: string, args: Record<string, unknown>, contains: string) {
-  const r = await call(name, args);
-  assert.equal(r.isError, true, `${name} deveria falhar`);
-  assert.match(r.text, new RegExp(contains), r.text);
-}
-
-async function validate(path: string) {
-  const report = await validator.validateBytes(new Uint8Array(await readFile(path)));
-  const { numErrors, numWarnings } = report.issues;
-  if (numErrors > 0) console.log(JSON.stringify(report.issues.messages, null, 2));
-  assert.equal(numErrors, 0, `${path}: ${numErrors} erros no validador glTF`);
-  return { numWarnings, info: report.info };
-}
-
+const { client, must, mustFail } = await connect();
 const tools = (await client.listTools()).tools.map((t) => t.name);
 for (const t of ["add_shape", "add_group", "update_object", "duplicate_object", "delete_object", "clear_scene", "describe_scene", "export_glb", "render_view"]) {
   assert.ok(tools.includes(t), `falta a ferramenta ${t}`);
