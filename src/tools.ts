@@ -143,7 +143,7 @@ export interface Activity {
 
 export interface Hooks {
   // Depois de toda ação que muda a cena, pra janela redesenhar.
-  changed(): void;
+  changed(source: Source): void;
   // Devolve um PNG em base64 por vista pedida.
   render(req: RenderRequest): Promise<string[]>;
   // Cada ação feita, por quem e com que resultado.
@@ -215,7 +215,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     if (entry.kind === "change") checkpoint(summarize(name, args));
     try {
       const out = await entry.run(args);
-      if (entry.kind !== "read") hooks.changed();
+      if (entry.kind !== "read") hooks.changed(source);
       hooks.activity({ source, agent: args.agent, tool: name, summary: summarize(name, args, out), ok: true, at: Date.now() });
       return { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
     } catch (err) {

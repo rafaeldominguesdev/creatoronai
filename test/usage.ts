@@ -34,6 +34,12 @@ await mustFail("describe_scene", { target: "nada" }, "Não existe objeto");
 // Modelo da biblioteca já responde com o tamanho.
 assert.match(await must("add_prefab", { kind: "pine", position: [3, 0, 0] }), /^Criado "pinheiro" \(Pinheiro\)\.\n- pinheiro \(grupo\).*tamanho \[/);
 
+// Sem janela aberta, pôr material inteligente não monta a cena: responde na hora.
+const t0 = Date.now();
+await must("set_smart_material", { name: "bau", preset: "old_wood" });
+const ms = Date.now() - t0;
+assert.ok(ms < 500, `set_smart_material sem janela levou ${ms} ms`);
+
 await client.close();
 await rm(dir, { recursive: true, force: true });
 console.log("ok: tropeços de uso real");

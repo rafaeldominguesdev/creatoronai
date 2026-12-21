@@ -116,7 +116,18 @@ function send(channel: string, data: unknown) {
 
 function pushScene() {
   if (selection && !scene.getObjectByName(selection)) selection = null;
+  // Montar a cena é caro (material inteligente); sem janela aberta não há pra quem mandar.
+  if (!viewer || viewer.isDestroyed()) return;
   send("scene", { data: snapshot(), history: historyState(), selection });
+}
+
+// A IA manda várias mudanças de uma vez: a janela recebe a cena uma vez só por leva.
+let pushTimer: ReturnType<typeof setTimeout> | null = null;
+function pushSceneSoon() {
+  pushTimer ??= setTimeout(() => {
+    pushTimer = null;
+    pushScene();
+  }, 80);
 }
 
 function pushStatus() {
@@ -167,15 +178,17 @@ async function render(req: RenderRequest): Promise<string[]> {
   if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
   await ready(renderer);
   const id = ++renderSeq;
+  // Montar a cena trava o processo: vem antes do relógio, senão o prazo estoura sem a foto nem ter começado.
+  const data = snapshot();
   const result = new Promise<string[]>((res, rej) => {
-    const timer = setTimeout(() => rej(new Error("O render demorou demais")), 20000);
+    const timer = setTimeout(() => rej(new Error("A foto passou de 60 segundos. Tente com target (uma peça ou grupo) e menos vistas, ou simplifique as malhas pesadas (describe_scene mostra os triângulos).")), 60000);
     ipcMain.once(`rendered:${id}`, (_e, pngs: string[] | { error: string }) => {
       clearTimeout(timer);
       if (Array.isArray(pngs)) res(pngs);
       else rej(new Error(pngs.error));
     });
   });
-  renderer.webContents.send("render", { id, scene: snapshot(), ...req });
+  renderer.webContents.send("render", { id, scene: data, ...req });
   return result;
 }
 
@@ -184,6 +197,7 @@ async function exportGlb(path: string) {
   if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
   await ready(renderer);
   const id = ++renderSeq;
+  const compiled = exportSnapshot();
   const data = new Promise<ArrayBuffer>((res, rej) => {
     const timer = setTimeout(() => rej(new Error("A exportação demorou demais")), 60000);
     ipcMain.once(`exported:${id}`, (_e, out: ArrayBuffer | { error: string }) => {
@@ -193,18 +207,19 @@ async function exportGlb(path: string) {
       else rej(new Error(out.error));
     });
   });
-  renderer.webContents.send("export", { id, scene: exportSnapshot() });
+  renderer.webContents.send("export", { id, scene: compiled });
   return writeGlb(path, await data);
 }
 
 const toolbox = createToolbox({
   exportGlb,
-  changed: () => {
+  changed: (source) => {
     // A janela só aparece quando alguém começa a modelar, não a cada sessão nova do Claude Code.
     if (pref("autoOpen", true)) openViewer();
     markDirty();
     scheduleRecovery();
-    pushScene();
+    if (source === "voce") pushScene();
+    else pushSceneSoon();
   },
   projectSaved: addRecent,
   recoveryPath: () => (recoveryInfo && existsSync(previousRecovery) ? previousRecovery : null),
