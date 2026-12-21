@@ -10,7 +10,7 @@ import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
 import { applyTextures, textureKinds } from "./textures.js";
 import { createEditMode } from "./editmode.js";
-import { fieldStep, isLength, openSettings, prefs, shown, startSettings, stored, unitTag } from "./settings.js";
+import { fieldStep, isLength, openSettings, prefs, shown, startSettings, stored, unitTag, type Unit } from "./settings.js";
 import { smartKinds, smartPresets, type SmartSpec } from "../smart-presets.js";
 import type { Activity, ProjectInfo, ToolResult } from "./viewer.js";
 
@@ -576,6 +576,9 @@ export function startEditor() {
     const edited = o.userData.shape === "mesh";
     const field = (id: string, label: string, value: number, step: number, min = "") =>
       `<label>${label}<input type="number" id="${id}" value="${value}" step="${step}" ${min ? `min="${min}"` : ""}></label>`;
+    // Comprimento: o campo lembra em que unidade foi desenhado, porque ela pode mudar com ele aberto.
+    const lenField = (id: string, key: string, label: string, value: number, step: number) =>
+      `<label><span>${label}${unitTag(key)}</span><input type="number" id="${id}" data-len="${key}" data-unit="${prefs.unit}" value="${shown(key, value)}" step="${shown(key, step)}"></label>`;
     return (
       `<div data-ptab="mesh"><div class="sec"><div class="sec-title">Polígonos</div>` +
       `<div class="stat-line"><span>${edited ? "Malha editada" : "Forma original"}</span><b>${tris.toLocaleString("pt-BR")} triângulos</b></div>` +
@@ -589,11 +592,11 @@ export function startEditor() {
       [["0,1,0", "De cima"], ["0,-1,0", "De baixo"], ["0,0,1", "Da frente"], ["0,0,-1", "De trás"], ["1,0,0", "Da direita"], ["-1,0,0", "Da esquerda"]]
         .map(([v, l]) => `<option value="${v}">${l}</option>`)
         .join("") +
-      `</select></label>${field("m-ex-dist", "Distância (m)", 0.1, 0.01)}${field("m-ex-inset", "Tampa", 1, 0.05, "0.01")}</div>` +
+      `</select></label>${lenField("m-ex-dist", "mesh.distance", "Distância", 0.1, 0.01)}${field("m-ex-inset", "Tampa", 1, 0.05, "0.01")}</div>` +
       `<button class="btn" id="m-ex">${icon("extrudeUp", 14)}Aplicar</button></div>` +
       `<p class="note">Distância negativa afunda. Tampa menor que 1 encolhe antes (botão, janela, buraco).</p>` +
       `</div><div class="sec"><div class="sec-title">Relevo</div>` +
-      `<div class="op"><div class="fields">${field("m-det-amount", "Altura (m)", 0.04, 0.01)}${field("m-det-freq", "Ondas/m", 3, 0.5)}${field("m-det-seed", "Semente", 1, 1)}</div>` +
+      `<div class="op"><div class="fields">${lenField("m-det-amount", "mesh.amount", "Altura", 0.04, 0.01)}${field("m-det-freq", "Ondas/m", 3, 0.5)}${field("m-det-seed", "Semente", 1, 1)}</div>` +
       `<button class="btn" id="m-det">${icon("wave", 14)}Aplicar</button></div>` +
       `<p class="note">Precisa de polígonos: subdivida antes.</p>` +
       `</div><div class="sec"><div class="sec-title">Ajustes</div>` +
@@ -603,8 +606,25 @@ export function startEditor() {
     );
   }
 
+  const meters = (el: HTMLInputElement) => stored(el.dataset.len!, Number(el.value || el.defaultValue), el.dataset.unit as Unit);
+
+  // Trocar a unidade redesenha o painel sem perder o que já foi digitado na aba Malha.
+  function unitChanged() {
+    const typed = [...document.querySelectorAll<HTMLInputElement | HTMLSelectElement>("#props .op [id^='m-']")]
+      .filter((el) => el.value !== "")
+      .map((el) => ({ id: el.id, value: el instanceof HTMLInputElement && el.dataset.len ? meters(el) : el.value }));
+    renderProps();
+    for (const { id, value } of typed) {
+      const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
+      if (el) el.value = String(typeof value === "number" ? shown(el.dataset.len!, value) : value);
+    }
+  }
+
   function wireMesh(o: THREE.Object3D) {
-    const val = (id: string) => Number(($(id) as HTMLInputElement | null)?.value);
+    const val = (id: string) => {
+      const el = $(id) as HTMLInputElement;
+      return el.dataset.len ? meters(el) : Number(el.value);
+    };
     const on = (id: string, fn: () => Promise<unknown>) => document.getElementById(id)?.addEventListener("click", () => void fn());
     on("m-sub", () => run("subdivide", { name: o.name, levels: val("m-sub-levels"), smooth: $<HTMLSelectElement>("m-sub-smooth").value === "1" }));
     on("m-ex", () =>
@@ -1688,7 +1708,7 @@ export function startEditor() {
     viewHelper.render(renderer);
   });
 
-  startSettings({ renderer, composer, outline, camera, orbit, gizmo, grid, shadow: stage.shadow, setShading, resize, refresh: renderProps, toast });
+  startSettings({ renderer, composer, outline, camera, orbit, gizmo, grid, shadow: stage.shadow, setShading, resize, refresh: unitChanged, toast });
   setTool("translate");
   renderOutliner();
   renderProps();
