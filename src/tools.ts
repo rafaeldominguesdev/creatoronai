@@ -31,6 +31,7 @@ import {
   subdivideMesh,
   triangles,
 } from "./scene.js";
+import { addPrefab, prefabKinds, prefabLabels } from "./prefabs.js";
 
 // Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
 // é o mesmo código, então tudo que a pessoa faz na mão a IA também consegue fazer.
@@ -87,6 +88,12 @@ const shape = z.discriminatedUnion("type", [
     bevel: z.number().min(0).default(0).describe("Chanfro nas bordas (0 = sem)"),
   }),
   z.object({
+    type: z.literal("plane"),
+    width: z.number().positive().default(2),
+    depth: z.number().positive().default(2),
+    segments: z.number().int().min(1).max(512).default(1).describe("Divisões por lado (mais = mais polígonos pra deformar)"),
+  }),
+  z.object({
     type: z.literal("lathe"),
     points: z.array(vec2).min(2).describe("Perfil [raio, altura] girado em volta do eixo Y"),
     segments: segments(16),
@@ -102,6 +109,7 @@ const shapeNames: Record<string, string> = {
   capsule: "capsula",
   extrude: "contorno",
   lathe: "torno",
+  plane: "plano",
 };
 
 export interface RenderRequest {
@@ -222,7 +230,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "add_shape",
     "change",
     "Cria um objeto 3D. Tipos: box, sphere, cylinder, cone, torus, capsule, " +
-      "extrude (contorno 2D com espessura, bom pra lâminas e placas) e lathe (perfil girado, bom pra cabos, vasos, garrafas). " +
+      "extrude (contorno 2D com espessura, bom pra lâminas e placas), lathe (perfil girado, bom pra cabos, vasos, garrafas) " +
+      "e plane (chão deitado com divisões, bom pra terreno e piso). " +
       "Sem name, ganha um nome livre tipo 'caixa.001'.",
     {
       name: z.string().optional().describe("Nome único do objeto"),
@@ -387,6 +396,27 @@ export function createToolbox(hooks: Hooks): Toolbox {
       const [c1, c2] = palette[kind];
       const parts = setTexture(name, { kind, color: color ?? c1, color2: color2 ?? c2, scale, bump, seed });
       return `Textura ${kind} em ${parts.length} peça(s) de "${name}".`;
+    },
+  );
+
+  define(
+    "add_prefab",
+    "change",
+    "Cria um modelo pronto da biblioteca, montado com peças normais (dá pra editar cada peça depois): " +
+      prefabKinds.map((k) => `${k} (${prefabLabels[k]})`).join(", ") +
+      ". O baú vem com a animação 'open' e o personagem com 'walk' e 'idle'. seed muda a variação (árvores, pedras e terreno ficam diferentes).",
+    {
+      kind: z.enum(prefabKinds as [string, ...string[]]),
+      name: z.string().optional(),
+      parent: z.string().optional(),
+      position: vec3.optional(),
+      rotation: vec3.optional(),
+      scale: vec3.optional(),
+      seed: z.number().int().default(1),
+    },
+    async (args) => {
+      const name = await addPrefab(args);
+      return `Criado "${name}" (${prefabLabels[args.kind]}).`;
     },
   );
 

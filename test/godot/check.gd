@@ -9,10 +9,12 @@ func find_all(node: Node, type: String, acc: Array) -> Array:
 		find_all(child, type, acc)
 	return acc
 
-func pose(skel: Skeleton3D) -> Array:
+# Pose de todos os esqueletos: uma cena pode ter vários (baú, personagens), e cada animação mexe só o seu.
+func pose(skels: Array) -> Array:
 	var out := []
-	for i in skel.get_bone_count():
-		out.append(skel.get_bone_pose(i))
+	for skel in skels:
+		for i in skel.get_bone_count():
+			out.append(skel.get_bone_pose(i))
 	return out
 
 func check(path: String) -> bool:
@@ -41,9 +43,9 @@ func check(path: String) -> bool:
 			var anim: Animation = p.get_animation(a)
 			p.play(a)
 			p.seek(0.0, true)
-			var start = pose(skeletons[0])
+			var start = pose(skeletons)
 			p.seek(anim.length / 4.0, true)
-			var moved = pose(skeletons[0]) != start
+			var moved = pose(skeletons) != start
 			print("  ", a, ": ", snappedf(anim.length, 0.01), "s, ", anim.get_track_count(), " trilhas, mexe os ossos: ", moved)
 			ok = ok and moved
 	print("  ", meshes.size(), " malha(s), ", skeletons.size(), " esqueleto(s) com ", bones, " ossos")
