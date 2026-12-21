@@ -1,5 +1,7 @@
 import * as THREE from "three";
+import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { boneHelper, frame, loadInto, makeStage, type View } from "./stage.js";
+import { applyTextures } from "./textures.js";
 
 export interface RenderJob {
   id: number;
@@ -15,6 +17,47 @@ export interface RenderJob {
 
 // Janela escondida que tira as fotos que a IA pede.
 export function startRenderMode() {
+  // Exportação: monta a cena pronta, desenha as texturas e gera o .glb aqui, onde existe canvas.
+  const loader = new THREE.ObjectLoader();
+  window.creator.onExport(async ({ id, scene }) => {
+    try {
+      const root = loader.parse(scene as any);
+      applyTextures(root);
+      // Mapa de relevo precisa de tangentes; calculadas aqui, a Godot e a Unity mostram o mesmo relevo.
+      root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.MeshStandardMaterial[];
+        const geo = o.geometry as THREE.BufferGeometry;
+        if (!mats.some((m) => m.normalMap) || !geo.getAttribute("uv") || !geo.getAttribute("normal")) return;
+        if (!geo.index) geo.setIndex(Array.from({ length: geo.getAttribute("position").count }, (_, i) => i));
+        geo.computeTangents();
+        // Em polos e cantos a textura não varia e a tangente sai zerada: usa qualquer direção perpendicular à normal.
+        const tan = geo.getAttribute("tangent");
+        const nor = geo.getAttribute("normal");
+        const t = new THREE.Vector3();
+        const n = new THREE.Vector3();
+        for (let i = 0; i < tan.count; i++) {
+          t.fromBufferAttribute(tan, i);
+          const w = tan.getW(i);
+          if (t.lengthSq() > 1e-10 && (w === 1 || w === -1)) {
+            t.normalize();
+            tan.setXYZW(i, t.x, t.y, t.z, w);
+            continue;
+          }
+          n.fromBufferAttribute(nor, i);
+          t.set(1, 0, 0);
+          if (Math.abs(n.x) > 0.9) t.set(0, 0, 1);
+          t.sub(n.clone().multiplyScalar(t.dot(n))).normalize();
+          tan.setXYZW(i, t.x, t.y, t.z, 1);
+        }
+      });
+      const out = await new GLTFExporter().parseAsync(root, { binary: true, animations: root.animations });
+      window.creator.exported(id, out as ArrayBuffer);
+    } catch (err) {
+      window.creator.exported(id, { error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   const stage = makeStage(renderer);
   const { world, content, grid } = stage;
@@ -25,6 +68,7 @@ export function startRenderMode() {
     let helper: THREE.SkeletonHelper | null = null;
     try {
       const clips = loadInto(content, job.scene);
+      applyTextures(content);
       if (job.animation) {
         const clip = clips.find((c) => c.name === job.animation);
         if (!clip) throw new Error(`Não existe animação chamada "${job.animation}"`);

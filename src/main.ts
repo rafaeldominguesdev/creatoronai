@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
 import { fstatSync } from "node:fs";
 import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
-import { find, historyState, scene, snapshot } from "./scene.js";
+import { exportSnapshot, find, historyState, scene, snapshot, writeGlb } from "./scene.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const staticDir = join(here, "..", "static");
@@ -123,7 +123,26 @@ async function render(req: RenderRequest): Promise<string[]> {
   return result;
 }
 
+// O .glb é montado na janela escondida, que desenha as texturas; aqui só grava o arquivo.
+async function exportGlb(path: string) {
+  if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
+  await ready(renderer);
+  const id = ++renderSeq;
+  const data = new Promise<ArrayBuffer>((res, rej) => {
+    const timer = setTimeout(() => rej(new Error("A exportação demorou demais")), 60000);
+    ipcMain.once(`exported:${id}`, (_e, out: ArrayBuffer | { error: string }) => {
+      clearTimeout(timer);
+      if (out instanceof ArrayBuffer) res(out);
+      else if (ArrayBuffer.isView(out)) res(new Uint8Array(out.buffer, out.byteOffset, out.byteLength).slice().buffer);
+      else rej(new Error(out.error));
+    });
+  });
+  renderer.webContents.send("export", { id, scene: exportSnapshot() });
+  return writeGlb(path, await data);
+}
+
 const toolbox = createToolbox({
+  exportGlb,
   changed: () => {
     // A janela só aparece quando alguém começa a modelar, não a cada sessão nova do Claude Code.
     openViewer();

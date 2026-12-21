@@ -15,7 +15,7 @@ import {
   describeScene,
   dropCheckpoint,
   duplicateObject,
-  exportGlb,
+  setTexture,
   freeName,
   redo,
   scene,
@@ -133,6 +133,8 @@ export interface Hooks {
   render(req: RenderRequest): Promise<string[]>;
   // Cada ação feita, por quem e com que resultado.
   activity(a: Activity): void;
+  // Monta o .glb na janela escondida (que desenha as texturas) e grava no caminho.
+  exportGlb(path: string): Promise<{ path: string; bytes: number }>;
   // O que a pessoa selecionou na janela, e pedir pra janela selecionar algo.
   getSelection(): string | null;
   setSelection(name: string | null): void;
@@ -348,6 +350,47 @@ export function createToolbox(hooks: Hooks): Toolbox {
   );
 
   define(
+    "set_texture",
+    "change",
+    "Põe uma textura gerada pelo app (vai junto no .glb, com relevo). Tipos: wood (madeira), planks (tábuas), stone (pedra), brick (tijolo), " +
+      "metal, grass (grama), dirt (terra), sand (areia), fabric (tecido), tiles (azulejo), checker (xadrez), noise. " +
+      "color e color2 são as duas cores da textura; scale = tamanho de uma repetição em metros; bump = força do relevo. kind 'none' tira a textura. " +
+      "Num grupo, vale pra todas as peças dentro.",
+    {
+      name: z.string(),
+      kind: z.enum(["wood", "planks", "stone", "brick", "metal", "grass", "dirt", "sand", "fabric", "tiles", "checker", "noise", "none"]),
+      color: z.string().optional().describe("Cor clara (hex)"),
+      color2: z.string().optional().describe("Cor escura ou do rejunte (hex)"),
+      scale: z.number().positive().default(1),
+      bump: z.number().min(0).max(5).default(1),
+      seed: z.number().int().default(1),
+    },
+    ({ name, kind, color, color2, scale, bump, seed }) => {
+      if (kind === "none") {
+        setTexture(name, null);
+        return `Textura tirada de "${name}".`;
+      }
+      const palette: Record<string, [string, string]> = {
+        wood: ["#b07a45", "#5e3a1c"],
+        planks: ["#a8743f", "#3b2412"],
+        stone: ["#9a9a96", "#55565a"],
+        brick: ["#a5493a", "#cfc6b6"],
+        metal: ["#b9bec6", "#6b7078"],
+        grass: ["#6e9a3e", "#3b5e22"],
+        dirt: ["#8a6a48", "#4e3a28"],
+        sand: ["#e0c992", "#b89d64"],
+        fabric: ["#8a3b3b", "#5a2323"],
+        tiles: ["#e9e6df", "#8f8a80"],
+        checker: ["#e8e8e8", "#2a2a2a"],
+        noise: ["#cccccc", "#555555"],
+      };
+      const [c1, c2] = palette[kind];
+      const parts = setTexture(name, { kind, color: color ?? c1, color2: color2 ?? c2, scale, bump, seed });
+      return `Textura ${kind} em ${parts.length} peça(s) de "${name}".`;
+    },
+  );
+
+  define(
     "add_group",
     "change",
     "Cria um grupo vazio pra juntar peças e mover tudo junto (ex.: 'espada' com lâmina, guarda e cabo).",
@@ -494,7 +537,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "Exporta a cena inteira como .glb, que abre na Godot e na Unity.",
     { path: z.string().describe("Caminho do arquivo .glb a gravar") },
     async ({ path }) => {
-      const out = await exportGlb(path);
+      const out = await hooks.exportGlb(path);
       return `Exportado: ${out.path} (${out.bytes} bytes)`;
     },
   );

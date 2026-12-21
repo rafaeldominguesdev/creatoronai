@@ -2,7 +2,6 @@ import "./polyfills.js";
 import { writeFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import * as THREE from "three";
-import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as ops from "./meshops.js";
 
@@ -120,6 +119,7 @@ export async function updateShape(name: string, changes: Record<string, unknown>
   const useFlat = flat ?? Boolean(obj.userData.flat);
   let geo = buildGeometry(spec);
   if (useFlat) geo = facet(geo);
+  ops.boxUV(geo);
   obj.geometry.dispose();
   obj.geometry = geo;
   obj.userData.spec = spec;
@@ -179,6 +179,31 @@ export async function smoothMesh(name: string, iterations: number, strength: num
 
 export async function simplifyMesh(name: string, ratio: number) {
   await editMesh(name, (geo) => ops.simplify(geo, ratio));
+}
+
+export interface TextureSpec {
+  kind: string;
+  color: string;
+  color2: string;
+  scale: number;
+  bump: number;
+  seed: number;
+}
+
+// Guarda a receita da textura no material; quem desenha a imagem são as janelas.
+export function setTexture(name: string, spec: TextureSpec | null): string[] {
+  const done: string[] = [];
+  find(name).traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
+    for (const m of mats) {
+      if (spec) m.userData.texture = spec;
+      else delete m.userData.texture;
+    }
+    done.push(o.name);
+  });
+  if (done.length === 0) throw new Error(`"${name}" não tem peças pra texturizar`);
+  return done;
 }
 
 export function triangles(name: string): number {
@@ -268,6 +293,8 @@ export function addShape(opts: {
   assertFreeName(opts.name);
   let geo = buildGeometry(opts.shape);
   if (opts.material.flat) geo = facet(geo);
+  // Coordenadas de textura em metros: a mesma textura tem o mesmo tamanho em toda peça.
+  ops.boxUV(geo);
   const mesh = new THREE.Mesh(geo, buildMaterial(opts.material));
   mesh.name = opts.name;
   mesh.userData.shape = opts.shape.type;
@@ -570,7 +597,9 @@ export function compile(forExport = false): THREE.Scene {
     for (const skeleton of skeletons.values()) mergeSkinned(out, skeleton);
     // Sem textura, as coordenadas de textura só pesam no arquivo.
     out.traverse((o) => {
-      if (o instanceof THREE.Mesh && !(o.material as THREE.MeshStandardMaterial).map) o.geometry.deleteAttribute("uv");
+      if (!(o instanceof THREE.Mesh)) return;
+      const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
+      if (!mats.some((m) => m.userData?.texture)) o.geometry.deleteAttribute("uv");
     });
   }
   out.animations = [...animations.values()];
@@ -641,6 +670,8 @@ function describeOne(obj: THREE.Object3D, depth: number): string[] {
   if (obj instanceof THREE.Mesh) {
     const m = obj.material as THREE.MeshStandardMaterial;
     parts.push(`cor #${m.color.getHexString()} metal ${fmt(m.metalness)} rugosidade ${fmt(m.roughness)}`);
+    const tex = m.userData?.texture as TextureSpec | undefined;
+    if (tex) parts.push(`textura ${tex.kind} (${tex.color} e ${tex.color2}, ${tex.scale} m)`);
     parts.push(`${Math.round(ops.triangleCount(obj.geometry)).toLocaleString("pt-BR")} triângulos`);
   }
   const lines = [parts.join(", ")];
@@ -665,11 +696,13 @@ export function describeScene(): string {
   return lines.join("\n");
 }
 
-export async function exportGlb(path: string): Promise<{ path: string; bytes: number }> {
-  const exporter = new GLTFExporter();
-  const compiled = compile(true);
-  const result = await exporter.parseAsync(compiled, { binary: true, animations: compiled.animations });
-  const buffer = Buffer.from(result as ArrayBuffer);
+// A exportação acontece na janela escondida (que sabe desenhar as texturas); aqui só sai a cena pronta e o arquivo é gravado.
+export function exportSnapshot(): unknown {
+  return compile(true).toJSON();
+}
+
+export async function writeGlb(path: string, data: ArrayBuffer): Promise<{ path: string; bytes: number }> {
+  const buffer = Buffer.from(data);
   const full = resolve(path);
   await mkdir(dirname(full), { recursive: true });
   await writeFile(full, buffer);

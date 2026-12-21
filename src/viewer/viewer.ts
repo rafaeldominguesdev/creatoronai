@@ -24,6 +24,8 @@ declare global {
       onStatus(fn: (s: { standalone: boolean; client: string | null; connectCmd: string }) => void): void;
       onSelect(fn: (name: string | null) => void): void;
       rendered(id: number, result: string[] | { error: string }): void;
+      onExport(fn: (req: { id: number; scene: unknown }) => void): void;
+      exported(id: number, result: ArrayBuffer | { error: string }): void;
       invoke(tool: string, args: Record<string, unknown>): Promise<ToolResult>;
       setSelection(name: string | null): void;
       exportDialog(): Promise<ToolResult | null>;
