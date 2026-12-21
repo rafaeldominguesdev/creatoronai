@@ -52,6 +52,10 @@ const transform = {
   scale: vec3.optional().describe("Escala em X, Y, Z (1 = tamanho original)"),
 };
 
+const look = {
+  emissive: z.string().optional().describe("Luz própria em hex (fogo, lampião, olho, painel); #000000 = sem"),
+  opacity: z.number().min(0).max(1).optional().describe("1 = sólido; menos que isso é transparente (vidro, água, fumaça)"),
+};
 const segments = (def: number) => z.number().int().min(3).max(128).default(def);
 
 const shape = z.discriminatedUnion("type", [
@@ -212,14 +216,14 @@ export function createToolbox(hooks: Hooks): Toolbox {
       const text = err instanceof z.ZodError ? err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") : String(err);
       return { content: [{ type: "text", text: `Argumentos inválidos: ${text}` }], isError: true };
     }
-    if (entry.kind === "change") checkpoint(summarize(name, args));
+    const point = entry.kind === "change" ? checkpoint(summarize(name, args)) : null;
     try {
       const out = await entry.run(args);
       if (entry.kind !== "read") hooks.changed(source);
       hooks.activity({ source, agent: args.agent, tool: name, summary: summarize(name, args, out), ok: true, at: Date.now() });
       return { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
     } catch (err) {
-      if (entry.kind === "change") dropCheckpoint();
+      if (point) dropCheckpoint(point);
       const text = err instanceof Error ? err.message : String(err);
       hooks.activity({ source, agent: args.agent, tool: name, summary: summarize(name, args), ok: false, at: Date.now() });
       return { content: [{ type: "text", text }], isError: true };
@@ -253,11 +257,12 @@ export function createToolbox(hooks: Hooks): Toolbox {
       roughness: z.number().min(0).max(1).default(0.8),
       flat: z.boolean().default(false).describe("Visual facetado (low-poly)"),
       parent: z.string().optional().describe("Nome do grupo ou objeto pai"),
+      ...look,
       ...transform,
     },
-    ({ name, shape, color, metalness, roughness, flat, parent, position, rotation, scale }) => {
+    ({ name, shape, color, metalness, roughness, flat, parent, position, rotation, scale, emissive, opacity }) => {
       const finalName = name ?? freeName(shapeNames[shape.type]);
-      addShape({ name: finalName, shape, material: { color, metalness, roughness, flat }, parent, position, rotation, scale });
+      addShape({ name: finalName, shape, material: { color, metalness, roughness, flat, emissive, opacity }, parent, position, rotation, scale });
       return `"${finalName}" criado.\n${describeChange(finalName)}`;
     },
   );
@@ -376,6 +381,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "Põe uma textura gerada pelo app (vai junto no .glb, com relevo). Tipos: wood (madeira), planks (tábuas), stone (pedra), brick (tijolo), " +
       "metal, grass (grama), dirt (terra), sand (areia), fabric (tecido), tiles (azulejo), checker (xadrez), noise. " +
       "color e color2 são as duas cores da textura; scale = tamanho de uma repetição em metros; bump = força do relevo. kind 'none' tira a textura. " +
+      "Quem colore é a textura: a cor da peça (color do update_object) fica sem efeito enquanto houver textura. " +
       "Num grupo, vale pra todas as peças dentro.",
     {
       name: z.string(),
@@ -636,6 +642,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       color: z.string().optional(),
       metalness: z.number().min(0).max(1).optional(),
       roughness: z.number().min(0).max(1).optional(),
+      ...look,
       ...transform,
     },
     (args) => {
@@ -648,7 +655,11 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "duplicate_object",
     "change",
     "Copia um objeto ou grupo (com tudo dentro). A cópia fica no mesmo pai; a transformação enviada substitui a da original.",
-    { name: z.string(), newName: z.string().optional(), ...transform },
+    {
+      name: z.string(),
+      newName: z.string().optional(),
+      ...transform,
+    },
     (args) => {
       const newName = args.newName ?? freeName(args.name.replace(/\.\d{3}$/, ""));
       duplicateObject({ ...args, newName });
@@ -828,7 +839,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       "Vistas: front (de +Z), back, left, right, top, bottom, iso (diagonal de cima). A câmera enquadra sozinha.",
     {
       views: z.array(z.enum(["front", "back", "left", "right", "top", "bottom", "iso"])).min(1).max(6).default(["iso", "front"]),
-      target: z.string().optional().describe("Enquadrar só este objeto ou grupo"),
+      target: z.string().optional().describe("Fotografar só este objeto ou grupo, de perto; o resto da cena some da foto"),
       width: z.number().int().min(64).max(1024).default(512),
       height: z.number().int().min(64).max(1024).default(512),
       animation: z.string().optional().describe("Mostrar a pose desta animação"),

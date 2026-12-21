@@ -27,6 +27,8 @@ export interface MaterialSpec {
   metalness: number;
   roughness: number;
   flat: boolean;
+  emissive?: string;
+  opacity?: number;
 }
 
 export interface Transform {
@@ -79,11 +81,19 @@ function buildGeometry(shape: ShapeSpec): THREE.BufferGeometry {
 }
 
 function buildMaterial(spec: MaterialSpec): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(spec.color),
     metalness: spec.metalness,
     roughness: spec.roughness,
   });
+  if (spec.emissive !== undefined) mat.emissive.set(spec.emissive);
+  if (spec.opacity !== undefined) setOpacity(mat, spec.opacity);
+  return mat;
+}
+
+function setOpacity(mat: THREE.MeshStandardMaterial, opacity: number) {
+  mat.opacity = opacity;
+  mat.transparent = opacity < 1;
 }
 
 // glTF não guarda "flat shading"; o jeito de o visual facetado chegar na engine é separar os vértices por face.
@@ -303,15 +313,21 @@ export function loadProjectState(data: { scene: unknown; animations: unknown[] }
   }
 }
 
-export function checkpoint(label: string) {
-  undoStack.push(capture(label));
+export function checkpoint(label: string): object {
+  const snap = capture(label);
+  undoStack.push(snap);
   if (undoStack.length > HISTORY) undoStack.shift();
   redoStack.length = 0;
+  return snap;
 }
 
-// Desfaz a última mudança; se a mudança deu erro, o ponto salvo é descartado.
-export function dropCheckpoint() {
-  undoStack.pop();
+// A mudança deu erro: tira o ponto salvo e volta a cena, pra não sobrar mudança pela metade.
+export function dropCheckpoint(snap: object) {
+  const i = undoStack.indexOf(snap as Snapshot);
+  if (i < 0) return;
+  // Se outra mudança já entrou depois desta, voltar apagaria a dela.
+  if (i === undoStack.length - 1) restore(snap as Snapshot);
+  undoStack.splice(i, 1);
 }
 
 export function undo(): string {
@@ -383,6 +399,8 @@ export function updateObject(opts: {
   color?: string;
   metalness?: number;
   roughness?: number;
+  emissive?: string;
+  opacity?: number;
 } & Transform) {
   const obj = find(opts.name);
   if (opts.newName && opts.newName !== opts.name) {
@@ -404,13 +422,15 @@ export function updateObject(opts: {
     // attach mantém a posição no mundo ao trocar de pai.
     target.attach(obj);
   }
-  const wantsMaterial = opts.color !== undefined || opts.metalness !== undefined || opts.roughness !== undefined;
+  const wantsMaterial = [opts.color, opts.metalness, opts.roughness, opts.emissive, opts.opacity].some((v) => v !== undefined);
   if (wantsMaterial) {
     if (!(obj instanceof THREE.Mesh)) throw new Error(`"${obj.name}" é um grupo e não tem material`);
     const mat = obj.material as THREE.MeshStandardMaterial;
     if (opts.color !== undefined) mat.color.set(opts.color);
     if (opts.metalness !== undefined) mat.metalness = opts.metalness;
     if (opts.roughness !== undefined) mat.roughness = opts.roughness;
+    if (opts.emissive !== undefined) mat.emissive.set(opts.emissive);
+    if (opts.opacity !== undefined) setOpacity(mat, opts.opacity);
   }
 }
 
@@ -724,7 +744,7 @@ function describeOne(obj: THREE.Object3D, depth: number, deep = true): string[] 
   const kind = obj instanceof THREE.Bone ? "osso" : obj instanceof THREE.Mesh ? (obj.userData.shape === "mesh" ? `malha editada de ${obj.userData.base ?? "forma"}` : obj.userData.shape ?? "mesh") : "grupo";
   const parts = [`${pad}- ${obj.name} (${kind}) pos ${v3(obj.position)}`];
   if (obj.rotation.x || obj.rotation.y || obj.rotation.z) parts.push(`rot ${v3(obj.rotation, rad)}°`);
-  if (obj.scale.x !== 1 || obj.scale.y !== 1 || obj.scale.z !== 1) parts.push(`escala ${v3(obj.scale)}`);
+  if ([obj.scale.x, obj.scale.y, obj.scale.z].some((n) => fmt(n) !== 1)) parts.push(`escala ${v3(obj.scale)}`);
   const box = new THREE.Box3().setFromObject(obj);
   if (!box.isEmpty()) {
     const size = box.getSize(new THREE.Vector3());
@@ -737,6 +757,8 @@ function describeOne(obj: THREE.Object3D, depth: number, deep = true): string[] 
   if (obj instanceof THREE.Mesh) {
     const m = obj.material as THREE.MeshStandardMaterial;
     parts.push(`cor #${m.color.getHexString()} metal ${fmt(m.metalness)} rugosidade ${fmt(m.roughness)}`);
+    if (m.emissive.getHex()) parts.push(`luz própria #${m.emissive.getHexString()}`);
+    if (m.opacity < 1) parts.push(`opacidade ${fmt(m.opacity)}`);
     const tex = m.userData?.texture as TextureSpec | undefined;
     if (tex) parts.push(`textura ${tex.kind} (${tex.color} e ${tex.color2}, ${tex.scale} m)`);
     const smart = m.userData?.smart as SmartSpec | undefined;

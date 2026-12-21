@@ -4,10 +4,11 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { connect } from "./helpers.js";
+import { inflateSync } from "node:zlib";
+import { connect, validate } from "./helpers.js";
 
 const dir = await mkdtemp(join(tmpdir(), "creatoronai-uso-"));
-const { client, must, mustFail } = await connect();
+const { client, call, must, mustFail } = await connect();
 
 // A resposta de cada mudança fala só da peça mexida e do total, não da cena inteira.
 await must("add_group", { name: "bau" });
@@ -45,6 +46,42 @@ const file = join(dir, "nova", "pasta", "bau.creator");
 await must("save_project", { path: file });
 assert.ok(existsSync(file));
 
+// Luz própria e transparência vão no .glb.
+await must("clear_scene");
+assert.match(await must("add_shape", { name: "chama", shape: { type: "cone" }, color: "#ff8800", emissive: "#ff6600" }), /luz própria #ff6600/);
+await must("add_shape", { name: "vidro", shape: { type: "box" }, position: [2, 0, 0] });
+assert.match(await must("update_object", { name: "vidro", opacity: 0.4 }), /opacidade 0\.4/);
+const glb = join(dir, "luz.glb");
+await must("export_glb", { path: glb });
+const { json } = await validate(glb);
+assert.ok(json.materials.some((m: any) => m.emissiveFactor?.[0] === 1), "emissiveFactor no .glb");
+assert.ok(json.materials.some((m: any) => m.alphaMode === "BLEND"), "transparência no .glb");
+
 await client.close();
 await rm(dir, { recursive: true, force: true });
 console.log("ok: tropeços de uso real");
+
+// Lê um PNG de 8 bits (RGB ou RGBA) e devolve o verde de cada pixel.
+function pixels(png: Buffer) {
+  const width = png.readUInt32BE(16);
+  const bpp = png[25] === 6 ? 4 : 3;
+  const parts: Buffer[] = [];
+  for (let p = 8; p < png.length; p += 12 + png.readUInt32BE(p)) {
+    if (png.toString("latin1", p + 4, p + 8) === "IDAT") parts.push(png.subarray(p + 8, p + 8 + png.readUInt32BE(p)));
+  }
+  const raw = inflateSync(Buffer.concat(parts));
+  const line = width * bpp;
+  const out = Buffer.alloc((raw.length / (line + 1)) * line);
+  for (let y = 0; y * (line + 1) < raw.length; y++) {
+    const filter = raw[y * (line + 1)];
+    for (let i = 0; i < line; i++) {
+      const a = i >= bpp ? out[y * line + i - bpp] : 0;
+      const b = y ? out[(y - 1) * line + i] : 0;
+      const c = y && i >= bpp ? out[(y - 1) * line + i - bpp] : 0;
+      const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c);
+      const paeth = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      out[y * line + i] = raw[y * (line + 1) + 1 + i] + [0, a, b, (a + b) >> 1, paeth][filter];
+    }
+  }
+  return (x: number, y: number) => out[y * line + x * bpp + 1];
+}
