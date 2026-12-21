@@ -1,13 +1,20 @@
 // Sobe o servidor como o Claude Code sobe, monta uma espada e valida o .glb.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
 import validator from "gltf-validator";
 
 const client = new Client({ name: "teste", version: "0.0.0" });
-await client.connect(new StdioClientTransport({ command: "node", args: ["dist/server.js"] }));
+await client.connect(
+  new StdioClientTransport({
+    command: "node_modules/.bin/electron",
+    args: ["dist/main.js"],
+    env: { ...(process.env as Record<string, string>), CREATORONAI_HEADLESS: "1" },
+    stderr: "ignore",
+  }),
+);
 
 async function call(name: string, args: Record<string, unknown> = {}) {
   const res = await client.callTool({ name, arguments: args });
@@ -36,7 +43,7 @@ async function validate(path: string) {
 }
 
 const tools = (await client.listTools()).tools.map((t) => t.name);
-for (const t of ["add_shape", "add_group", "update_object", "duplicate_object", "delete_object", "clear_scene", "describe_scene", "export_glb"]) {
+for (const t of ["add_shape", "add_group", "update_object", "duplicate_object", "delete_object", "clear_scene", "describe_scene", "export_glb", "render_view"]) {
   assert.ok(tools.includes(t), `falta a ferramenta ${t}`);
 }
 
@@ -96,6 +103,23 @@ console.log(`formas: ${r1.info?.totalVertexCount} vértices, ${r1.info?.material
 await must("delete_object", { name: "espada-2" });
 for (const n of ["cone-deitado", "rosca", "capsula"]) await must("delete_object", { name: n });
 const soEspada = await must("describe_scene");
+
+// Olho da IA: fotos da espada inteira e só da lâmina.
+const shot = await client.callTool({ name: "render_view", arguments: { views: ["iso", "front", "top"], width: 384, height: 384 } });
+assert.equal(shot.isError, undefined, JSON.stringify(shot.content));
+const images = (shot.content as { type: string; data?: string }[]).filter((c) => c.type === "image");
+assert.equal(images.length, 3, "deveria vir uma imagem por vista");
+for (const [i, img] of images.entries()) {
+  const png = Buffer.from(img.data!, "base64");
+  assert.equal(png.subarray(1, 4).toString(), "PNG");
+  assert.equal(png.readUInt32BE(16), 384, "largura do PNG");
+  await writeFile(resolve(`out/render-${["iso", "front", "top"][i]}.png`), png);
+}
+const lamina = await client.callTool({ name: "render_view", arguments: { views: ["front"], target: "lamina" } });
+assert.equal(lamina.isError, undefined, JSON.stringify(lamina.content));
+await writeFile(resolve("out/render-lamina.png"), Buffer.from((lamina.content as any)[1].data, "base64"));
+await mustFail("render_view", { target: "fantasma" }, "Não existe");
+console.log("renders gravados em out/render-*.png");
 assert.doesNotMatch(soEspada, /espada-2|cilindro/);
 const espada = resolve("out/espada.glb");
 await must("export_glb", { path: espada });
@@ -105,6 +129,7 @@ console.log(soEspada);
 
 await must("clear_scene");
 assert.equal(await must("describe_scene"), "A cena está vazia.");
+await mustFail("render_view", {}, "vazia");
 
 await client.close();
 console.log("\nok: todos os testes passaram");
