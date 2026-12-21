@@ -11,7 +11,7 @@ const paths: Record<string, string> = {
   sphere: '<circle cx="12" cy="12" r="9"/><path d="M3 12c0 2.2 4 4 9 4s9-1.8 9-4"/>',
   cylinder: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5"/>',
   cone: '<path d="M12 3 4 18M12 3l8 15"/><path d="M4 18a8 3 0 0 0 16 0"/>',
-  torus: '<ellipse cx="12" cy="12" rx="9" ry="6"/><ellipse cx="12" cy="11.5" rx="3.5" ry="1.8"/>',
+  torus: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/>',
   capsule: '<rect x="7" y="2.5" width="10" height="19" rx="5"/>',
   group: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   extrude: '<path d="M4 18 9 4h6l5 14z"/><path d="M9 4v14M15 4v14"/>',

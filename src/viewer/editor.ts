@@ -223,7 +223,31 @@ export function startEditor() {
     const hit = ray.intersectObjects(content.children, true).find((h) => h.object.visible);
     select(hit ? hit.object.name : null);
   });
-  orbit.addEventListener("start", () => (userCamera = true));
+  // Câmera desliza até o enquadramento novo em vez de pular; mexer com o mouse cancela.
+  const camGoal = { pos: new THREE.Vector3(), target: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), active: false };
+  function glideTo(build: (cam: THREE.PerspectiveCamera) => THREE.Vector3) {
+    const probe = camera.clone();
+    const target = build(probe);
+    camGoal.pos.copy(probe.position);
+    camGoal.target.copy(target);
+    camGoal.up.copy(probe.up);
+    camera.near = probe.near;
+    camera.far = probe.far;
+    camera.updateProjectionMatrix();
+    camGoal.active = true;
+  }
+  function stepCamera(dt: number) {
+    if (!camGoal.active) return;
+    const k = 1 - Math.exp(-dt * 7);
+    camera.position.lerp(camGoal.pos, k);
+    orbit.target.lerp(camGoal.target, k);
+    camera.up.lerp(camGoal.up, k).normalize();
+    if (camera.position.distanceTo(camGoal.pos) < 1e-4 && orbit.target.distanceTo(camGoal.target) < 1e-4) camGoal.active = false;
+  }
+  orbit.addEventListener("start", () => {
+    userCamera = true;
+    camGoal.active = false;
+  });
 
   // Cena vinda do app
   window.creator.onScene(({ data, history: h, selection }) => {
@@ -245,7 +269,7 @@ export function startEditor() {
     stage.fitShadow(box);
     if (box.isEmpty()) userCamera = false;
     else if (!userCamera) {
-      orbit.target.copy(frame(camera, box, "iso", 1.35));
+      glideTo((cam) => frame(cam, box, "iso", 1.35));
     }
     renderTimeline(playingClip, t);
     select(selection ?? (selected && obj(selected) ? selected : null), true);
@@ -704,11 +728,12 @@ export function startEditor() {
     const dir = camera.position.clone().sub(orbit.target).normalize();
     const sphere = box.getBoundingSphere(new THREE.Sphere());
     const dist = Math.max(sphere.radius, 0.05) / Math.sin(THREE.MathUtils.degToRad(camera.fov) / 2) * 1.3;
-    orbit.target.copy(sphere.center);
-    camera.position.copy(sphere.center).addScaledVector(dir, dist);
-    camera.near = dist / 1000;
-    camera.far = dist * 200;
-    camera.updateProjectionMatrix();
+    glideTo((cam) => {
+      cam.position.copy(sphere.center).addScaledVector(dir, dist);
+      cam.near = dist / 1000;
+      cam.far = dist * 200;
+      return sphere.center.clone();
+    });
     userCamera = true;
   }
   $("tool-frame").addEventListener("click", () => focusOn(selected));
@@ -728,8 +753,11 @@ export function startEditor() {
     world.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(obj(selected) ?? content);
     if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(0, 0.5, 0), new THREE.Vector3(1, 1, 1));
-    orbit.target.copy(frame(camera, box, view, 1.35));
-    camera.up.set(0, 1, 0);
+    glideTo((cam) => {
+      const t = frame(cam, box, view, 1.35);
+      cam.up.set(0, 1, 0);
+      return t;
+    });
     userCamera = true;
     $("vp-view").textContent = { front: "Frente", right: "Direita", top: "Cima", iso: "Perspectiva" }[view];
   }
@@ -803,6 +831,94 @@ export function startEditor() {
     track.onpointerup = () => (track.onpointermove = null);
   });
 
+  // Setas das IAs: cada IA que mexe na cena tem a sua, que voa até a peça que ela está criando ou mudando.
+  const cursorVerbs: Record<string, string> = {
+    add_shape: "criando",
+    add_group: "criando grupo",
+    add_bone: "criando osso",
+    update_object: "ajustando",
+    update_shape: "mudando medidas de",
+    duplicate_object: "duplicando",
+    delete_object: "apagando",
+    bind_to_bone: "prendendo",
+    unbind: "soltando",
+    add_animation: "animando",
+    undo: "desfazendo",
+    redo: "refazendo",
+    render_view: "conferindo nas fotos",
+    describe_scene: "medindo",
+    export_glb: "exportando",
+    select_object: "mostrando",
+  };
+
+  interface Cursor {
+    el: HTMLElement;
+    text: HTMLElement;
+    pulse: HTMLElement;
+    target: string | null;
+    at: THREE.Vector2;
+    seen: number;
+    offset: THREE.Vector2;
+  }
+  const cursors = new Map<string, Cursor>();
+
+  function cursorFor(agent: string): Cursor {
+    let c = cursors.get(agent);
+    if (c) return c;
+    const el = document.createElement("div");
+    el.className = "ai-cursor";
+    el.setAttribute("aria-hidden", "true");
+    el.innerHTML =
+      '<svg width="20" height="22" viewBox="0 0 20 22"><path d="M2 2 L17 10.2 L10.3 11.9 L7.2 18.6 Z" fill="var(--accent)" stroke="#fff6ee" stroke-width="1.6" stroke-linejoin="round"/></svg>' +
+      `<span class="pulse"></span><span class="tag"><b>${esc(agent)}</b><span></span></span>`;
+    $("viewport").appendChild(el);
+    // Várias setas no mesmo alvo ficam lado a lado, não uma em cima da outra.
+    const n = cursors.size;
+    const offset = new THREE.Vector2((n % 3) * 26 - 0, Math.floor(n / 3) * 30 + (n % 3) * 8);
+    c = { el, text: el.querySelector(".tag span")!, pulse: el.querySelector(".pulse")!, target: null, at: new THREE.Vector2(-1, -1), seen: 0, offset };
+    cursors.set(agent, c);
+    return c;
+  }
+
+  function pointCursor(a: Activity) {
+    const verb = cursorVerbs[a.tool];
+    if (!verb) return;
+    const c = cursorFor(a.agent?.trim() || "Claude");
+    const target = a.summary.slice(a.tool.length).trim() || null;
+    const label = a.tool === "export_glb" || !target ? "" : ` ${target}`;
+    c.text.textContent = `${verb}${label}`;
+    if (target && obj(target)) c.target = target;
+    else if (a.tool === "render_view" || a.tool === "describe_scene") c.target = null;
+    c.seen = performance.now();
+    c.el.classList.add("on");
+    c.pulse.classList.remove("go");
+    void c.pulse.offsetWidth;
+    c.pulse.classList.add("go");
+  }
+
+  function updateCursors(dt: number) {
+    const w = host.clientWidth;
+    const h = host.clientHeight;
+    for (const c of cursors.values()) {
+      if (!c.el.classList.contains("on")) continue;
+      if (performance.now() - c.seen > 3500) {
+        c.el.classList.remove("on");
+        continue;
+      }
+      const box = new THREE.Box3().setFromObject(obj(c.target) ?? content);
+      const goal = new THREE.Vector2(w / 2, h / 2);
+      if (!box.isEmpty()) {
+        const p = box.getCenter(new THREE.Vector3()).project(camera);
+        goal.set(((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h);
+      }
+      goal.add(c.offset);
+      if (c.at.x < 0) c.at.copy(goal).add(new THREE.Vector2(90, 70));
+      // Aproxima com amortecimento: rápido no começo, suave na chegada.
+      c.at.lerp(goal, 1 - Math.exp(-dt * 9));
+      c.el.style.transform = `translate(${c.at.x}px, ${c.at.y}px)`;
+    }
+  }
+
   // Atividade
   const log = $("activity");
   let entries = 0;
@@ -837,7 +953,7 @@ export function startEditor() {
     entries++;
     $("act-count").textContent = String(entries);
     const time = new Date(a.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    const who = a.source === "ia" ? "Claude" : "Você";
+    const who = a.source === "ia" ? esc(a.agent?.trim() || "Claude") : "Você";
     const row = document.createElement("div");
     row.className = `entry ${a.source}${a.ok ? "" : " fail"}`;
     row.innerHTML = `<span class="who">${icon(a.source === "ia" ? "terminal" : "user", 14)}</span><span>${who} ${describe(a)}${a.ok ? "" : " (falhou)"}</span><span class="t">${time}</span>`;
@@ -846,6 +962,7 @@ export function startEditor() {
     $("st-last").innerHTML = `<span class="who ${a.source}">${icon(a.source === "ia" ? "terminal" : "user", 13)}</span>${who} ${describe(a)}`;
     if (a.source === "ia") {
       lastIa = performance.now();
+      if (a.ok) pointCursor(a);
       renderConn();
     }
   });
@@ -966,6 +1083,8 @@ export function startEditor() {
       $("tl-time").textContent = `${action.time.toFixed(2)} s`;
     }
     if (viewHelper.animating) viewHelper.update(dt);
+    stepCamera(dt);
+    updateCursors(dt);
     orbit.update();
     renderer.clear();
     composer.render();
