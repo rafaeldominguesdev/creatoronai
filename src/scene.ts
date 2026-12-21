@@ -420,7 +420,8 @@ export function describePose(animation: string, time: number): string {
   if (!clip) throw new Error(`Não existe animação chamada "${animation}"`);
   const posed = compile();
   const mixer = new THREE.AnimationMixer(posed);
-  mixer.clipAction(clip).play();
+  // Sem LoopOnce, pedir o último instante dá a volta e mostra a pose do começo.
+  mixer.clipAction(clip).setLoop(THREE.LoopOnce, 1).play().clampWhenFinished = true;
   mixer.setTime(Math.min(time, clip.duration));
   posed.updateMatrixWorld(true);
   const lines = [`Pose de "${animation}" em ${fmt(Math.min(time, clip.duration))}s (limites no mundo, em metros):`];

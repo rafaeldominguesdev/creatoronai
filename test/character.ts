@@ -78,6 +78,11 @@ const step = await must("describe_scene", { animation: "walk", time: 0.25 });
 const legMin = Number(step.match(/- perna_e: de \[[^,]+, ([-\d.]+),/)![1]);
 assert.ok(legMin > 0.1, `o pé da perna esquerda deveria subir no passo (y mínimo ${legMin})`);
 await mustFail("describe_scene", { animation: "voar" }, "Não existe animação");
+// O último instante da animação mostra a pose final, não volta pro começo.
+await must("add_animation", { name: "kick", duration: 0.5, tracks: [{ bone: "leg_l", keyframes: [{ time: 0, rotation: [0, 0, 0] }, { time: 0.5, rotation: [80, 0, 0] }] }] });
+const kickEnd = await must("describe_scene", { animation: "kick", time: 0.5 });
+assert.ok(Number(kickEnd.match(/- perna_e: de \[[^,]+, ([-\d.]+),/)![1]) > 0.5, "no fim do chute a perna deveria estar levantada");
+await must("delete_animation", { name: "kick" });
 
 // Fotos: repouso com ossos, e o meio do passo de lado.
 await shoot("boneco-repouso", { views: ["front", "iso"], bones: true });

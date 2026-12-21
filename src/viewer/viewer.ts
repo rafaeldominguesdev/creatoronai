@@ -119,7 +119,8 @@ function startRenderMode() {
         const clip = clips.find((c) => c.name === job.animation);
         if (!clip) throw new Error(`Não existe animação chamada "${job.animation}"`);
         const mixer = new THREE.AnimationMixer(content);
-        mixer.clipAction(clip).play();
+        // Sem LoopOnce, pedir o último instante dá a volta e mostra a pose do começo.
+        mixer.clipAction(clip).setLoop(THREE.LoopOnce, 1).play().clampWhenFinished = true;
         mixer.setTime(Math.min(job.time ?? 0, clip.duration));
       }
       if (job.bones) {
