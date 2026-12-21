@@ -87,6 +87,18 @@ kbd { font: 10.5px var(--mono); color: var(--text-3); padding: 1px 5px; border: 
 .empty p { margin: 0; }
 .empty-title { color: var(--text-2); font-size: 14px; font-weight: 500; }
 
+/* Cursor da IA: mostra onde o Claude está mexendo, como o cursor de outra pessoa num editor compartilhado. */
+.ai-cursor { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity 0.35s var(--ease); will-change: transform; }
+.ai-cursor.on { opacity: 1; }
+.ai-cursor svg { display: block; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45)); }
+.ai-cursor .tag { position: absolute; left: 16px; top: 18px; display: inline-flex; gap: 6px; align-items: baseline; padding: 3px 8px; border-radius: 4px 10px 10px 10px; background: var(--accent); color: var(--accent-ink); font-size: 11.5px; white-space: nowrap; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); }
+.ai-cursor .tag b { font-weight: 650; }
+.ai-cursor .tag span { opacity: 0.85; }
+.ai-cursor .pulse { position: absolute; left: -8px; top: -8px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; }
+.ai-cursor .pulse.go { animation: ai-pulse 0.7s var(--ease); }
+@keyframes ai-pulse { from { transform: scale(0.3); opacity: 0.9; } to { transform: scale(2.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ai-cursor .pulse.go { animation: none; } }
+
 /* Lateral */
 #side { display: grid; grid-template-rows: minmax(160px, 42%) 1fr; min-height: 0; background: var(--bg-1); border-left: 1px solid var(--line); }
 .panel { display: flex; flex-direction: column; min-height: 0; }

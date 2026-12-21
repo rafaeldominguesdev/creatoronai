@@ -111,6 +111,8 @@ export type Source = "ia" | "voce";
 
 export interface Activity {
   source: Source;
+  // Nome da IA que agiu, quando várias modelam juntas (cada uma ganha a sua seta na janela).
+  agent?: string;
   tool: string;
   summary: string;
   ok: boolean;
@@ -159,9 +161,15 @@ export function createToolbox(hooks: Hooks): Toolbox {
   );
 
   const entries = new Map<string, Entry>();
+  const agentField = z
+    .string()
+    .max(24)
+    .optional()
+    .describe("Seu nome, só se várias IAs estão modelando juntas (ex.: 'Claude 2'). Cada nome ganha a sua seta na janela.");
 
-  function summarize(name: string, args: any): string {
-    const target = args?.name ?? args?.target ?? args?.newName ?? args?.path ?? "";
+  function summarize(name: string, args: any, out?: unknown): string {
+    const created = typeof out === "string" ? /^(?:Grupo |Osso )?"([^"]+)"/.exec(out)?.[1] : undefined;
+    const target = (name.startsWith("add_") || name === "duplicate_object" ? created : undefined) ?? args?.name ?? args?.target ?? args?.newName ?? args?.path ?? "";
     return target ? `${name} ${target}` : name;
   }
 
@@ -179,12 +187,12 @@ export function createToolbox(hooks: Hooks): Toolbox {
     try {
       const out = await entry.run(args);
       if (entry.kind !== "read") hooks.changed();
-      hooks.activity({ source, tool: name, summary: summarize(name, args), ok: true, at: Date.now() });
+      hooks.activity({ source, agent: args.agent, tool: name, summary: summarize(name, args, out), ok: true, at: Date.now() });
       return { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
     } catch (err) {
       if (entry.kind === "change") dropCheckpoint();
       const text = err instanceof Error ? err.message : String(err);
-      hooks.activity({ source, tool: name, summary: summarize(name, args), ok: false, at: Date.now() });
+      hooks.activity({ source, agent: args.agent, tool: name, summary: summarize(name, args), ok: false, at: Date.now() });
       return { content: [{ type: "text", text }], isError: true };
     }
   }
@@ -196,8 +204,9 @@ export function createToolbox(hooks: Hooks): Toolbox {
     input: S,
     run: (args: z.infer<z.ZodObject<S>>) => string | Content[] | Promise<string | Content[]>,
   ) {
-    entries.set(name, { schema: z.object(input), kind, run: async (a) => run(a) });
-    server.registerTool(name, { description, inputSchema: input }, (async (args: unknown) => invoke(name, args, "ia")) as any);
+    const withAgent = { ...input, agent: agentField };
+    entries.set(name, { schema: z.object(withAgent), kind, run: async (a) => run(a) });
+    server.registerTool(name, { description, inputSchema: withAgent }, (async (args: unknown) => invoke(name, args, "ia")) as any);
   }
 
   define(

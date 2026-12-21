@@ -8,6 +8,7 @@ export interface ToolResult {
 
 export interface Activity {
   source: "ia" | "voce";
+  agent?: string;
   tool: string;
   summary: string;
   ok: boolean;
