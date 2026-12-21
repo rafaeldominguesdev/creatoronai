@@ -10,8 +10,8 @@ import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
 import { applyTextures, textureKinds } from "./textures.js";
 import { createEditMode } from "./editmode.js";
-
 import { fieldStep, openSettings, prefs, shown, startSettings, stored, unitTag } from "./settings.js";
+import { smartKinds, smartPresets, type SmartSpec } from "../smart-presets.js";
 import type { Activity, ToolResult } from "./viewer.js";
 
 type Tool = "select" | "translate" | "rotate" | "scale";
@@ -636,6 +636,23 @@ export function startEditor() {
   };
 
   function textureRows(m: THREE.MeshStandardMaterial) {
+    // Material inteligente: as camadas trazem uma textura de detalhe que não é escolha da pessoa.
+    const smart = m.userData?.smart as SmartSpec | undefined;
+    const preset = smart && smartPresets[smart.preset];
+    const smartOptions = `<option value="none">Nenhum</option>${smartKinds.map((k) => `<option value="${k}" ${smart?.preset === k ? "selected" : ""}>${smartPresets[k].label}</option>`).join("")}`;
+    let smartRows = `<div class="prow"><span class="lbl">Inteligente</span><select class="sel" id="p-smart">${smartOptions}</select></div>`;
+    if (smart && preset) {
+      const slider = (id: string, label: string, v: number) =>
+        `<div class="prow"><span class="lbl">${label}</span><div class="slider"><input type="range" id="${id}" min="0" max="1" step="0.05" value="${v}"><output>${v.toFixed(2)}</output></div></div>`;
+      smartRows +=
+        `<div class="prow"><span class="lbl">Cores</span><div class="color-row"><input type="color" id="p-smart-c1" value="${smart.color ?? preset.base.color}" aria-label="Cor da base"><input type="color" id="p-smart-c2" value="${smart.accent ?? preset.top.color}" aria-label="Cor de ${esc(preset.topLabel.toLowerCase())}"></div></div>` +
+        slider("p-smart-wear", "Desgaste", smart.wear) +
+        slider("p-smart-dirt", "Sujeira", smart.dirt) +
+        slider("p-smart-top", preset.topLabel, smart.top) +
+        `<div class="prow"><span class="lbl">Semente</span><div class="single"><div class="num"><input type="number" id="p-smart-seed" value="${smart.seed}" step="1" aria-label="Semente das manchas"></div></div></div>` +
+        `<p class="note">Desgaste nas quinas, sujeira nos cantos e ${esc(preset.topLabel.toLowerCase())} no que olha pra cima, tirados da forma da peça.</p>`;
+      return smartRows + `<div class="prow"><span class="lbl">Textura</span><select class="sel" id="p-tex"><option value="none" selected>Nenhuma</option>${textureKinds.map((k) => `<option value="${k}">${textureNames[k] ?? k}</option>`).join("")}</select></div>`;
+    }
     const tex = m.userData?.texture as { kind: string; color: string; color2: string; scale: number; bump: number } | undefined;
     const options = `<option value="none">Nenhuma</option>${textureKinds.map((k) => `<option value="${k}" ${tex?.kind === k ? "selected" : ""}>${textureNames[k] ?? k}</option>`).join("")}`;
     let rows = `<div class="prow"><span class="lbl">Textura</span><select class="sel" id="p-tex">${options}</select></div>`;
@@ -645,7 +662,7 @@ export function startEditor() {
         `<div class="prow"><span class="lbl">Escala (m)</span><div class="single">${numField("tex.scale", "", tex.scale, 0.05)}</div></div>` +
         `<div class="prow"><span class="lbl">Relevo</span><div class="slider"><input type="range" id="p-tex-bump" min="0" max="3" step="0.05" value="${tex.bump}"><output>${tex.bump.toFixed(2)}</output></div></div>`;
     }
-    return rows;
+    return smartRows + rows;
   }
 
   function sceneInfo() {
@@ -796,6 +813,23 @@ export function startEditor() {
     bump?.addEventListener("input", () => ((bump.nextElementSibling as HTMLOutputElement).textContent = Number(bump.value).toFixed(2)));
     bump?.addEventListener("change", () => void setTex(o, { bump: Number(bump.value) }));
 
+    const smartSel = document.getElementById("p-smart") as HTMLSelectElement | null;
+    smartSel?.addEventListener("change", () => void run("set_smart_material", { name: o.name, preset: smartSel.value }));
+    for (const [id, key] of [["p-smart-c1", "color"], ["p-smart-c2", "accent"]] as const) {
+      const el = document.getElementById(id) as HTMLInputElement | null;
+      el?.addEventListener("change", () => void setSmartMat(o, { [key]: el.value }));
+    }
+    for (const key of ["wear", "dirt", "top"] as const) {
+      const range = document.getElementById(`p-smart-${key}`) as HTMLInputElement | null;
+      range?.addEventListener("input", () => ((range.nextElementSibling as HTMLOutputElement).textContent = Number(range.value).toFixed(2)));
+      range?.addEventListener("change", () => void setSmartMat(o, { [key]: Number(range.value) }));
+    }
+    const seed = document.getElementById("p-smart-seed") as HTMLInputElement | null;
+    seed?.addEventListener("change", () => {
+      const v = Math.round(Number(seed.value));
+      if (Number.isFinite(v)) void setSmartMat(o, { seed: v });
+    });
+
     const bone = document.getElementById("p-bone") as HTMLSelectElement | null;
     bone?.addEventListener("change", () => {
       void (bone.value ? run("bind_to_bone", { target: o.name, bone: bone.value }) : run("unbind", { target: o.name }));
@@ -815,6 +849,13 @@ export function startEditor() {
     const tex = m.userData?.texture;
     if (!tex) return Promise.resolve(null);
     return run("set_texture", { name: o.name, kind: tex.kind, color: tex.color, color2: tex.color2, scale: tex.scale, bump: tex.bump, seed: tex.seed, ...change });
+  }
+
+  // O mesmo pro material inteligente: manda a receita inteira com o campo mudado.
+  function setSmartMat(o: THREE.Object3D, change: Partial<SmartSpec>) {
+    const smart = realMats(o as THREE.Mesh)[0].userData?.smart as SmartSpec | undefined;
+    if (!smart) return Promise.resolve(null);
+    return run("set_smart_material", { name: o.name, ...smart, ...change });
   }
 
   async function duplicate() {
@@ -1285,6 +1326,7 @@ export function startEditor() {
     smooth_mesh: "alisando",
     simplify_mesh: "simplificando",
     set_texture: "texturizando",
+    set_smart_material: "pintando",
     add_prefab: "montando",
     edit_mesh: "editando",
     get_mesh: "lendo a malha de",
@@ -1389,6 +1431,7 @@ export function startEditor() {
     smooth_mesh: "alisou",
     simplify_mesh: "simplificou",
     set_texture: "texturizou",
+    set_smart_material: "aplicou material em",
     add_prefab: "montou",
     edit_mesh: "editou a malha de",
     get_mesh: "leu a malha de",

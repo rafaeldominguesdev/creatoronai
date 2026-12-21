@@ -23,6 +23,10 @@ const { json, numWarnings } = await validate(out);
 assert.ok(json.images?.length >= 22, `deveria ter imagens de cor e de relevo (${json.images?.length})`);
 const textured = json.materials.filter((m: any) => m.pbrMetallicRoughness?.baseColorTexture && m.normalTexture);
 assert.equal(textured.length, 11, "11 materiais com cor e relevo");
-console.log(`texturas: ${json.images.length} imagens, ${textured.length} materiais com textura, ${numWarnings} avisos`);
+// PBR completo: rugosidade (verde) e metal (azul) numa imagem só, a mesma da metallicRoughnessTexture do glTF.
+const pbr = json.materials.filter((m: any) => m.pbrMetallicRoughness?.metallicRoughnessTexture);
+assert.equal(pbr.length, 11, "11 materiais com mapa de rugosidade e metal");
+assert.ok(json.images.length >= 33, `cor, relevo e rugosidade/metal (${json.images.length} imagens)`);
+console.log(`texturas: ${json.images.length} imagens, ${textured.length} materiais com textura, ${pbr.length} com rugosidade/metal, ${numWarnings} avisos`);
 await client.close();
 console.log("ok: texturas");

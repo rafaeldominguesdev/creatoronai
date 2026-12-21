@@ -109,7 +109,33 @@ export function createEditMode(ctx: EditCtx) {
   }
 
   // Lê a malha exibida e monta a topologia; o mesmo cálculo que o app faz no get_mesh.
+  // Peça com material inteligente chega refinada; no modo de edição ela mostra a malha original.
+  let restore: (() => void) | null = null;
+  function cage(m: THREE.Mesh) {
+    const e = m.userData.editMesh as { position: number[]; index: number[] | null } | undefined;
+    if (!e) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(e.position, 3));
+    if (e.index) g.setIndex(e.index);
+    g.computeVertexNormals();
+    const [oldGeo, oldMat] = [m.geometry, m.material];
+    const mat = (Array.isArray(oldMat) ? oldMat[0] : oldMat).clone() as THREE.MeshStandardMaterial;
+    mat.vertexColors = false;
+    mat.color.set("#b8b8bd");
+    m.geometry = g;
+    m.material = mat;
+    delete m.userData.editMesh;
+    restore = () => {
+      if (m.geometry !== g) return;
+      m.geometry = oldGeo;
+      m.material = oldMat;
+      g.dispose();
+      mat.dispose();
+    };
+  }
+
   function rebuild(m: THREE.Mesh) {
+    cage(m);
     const geo = m.geometry as THREE.BufferGeometry;
     topo = topology(geo);
     wpos = new Float32Array(topo.pos);
@@ -394,6 +420,8 @@ export function createEditMode(ctx: EditCtx) {
 
   function exit() {
     if (!active) return;
+    restore?.();
+    restore = null;
     if (ownsGizmo()) ctx.gizmo.detach();
     active = false;
     ctx.orbit.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
