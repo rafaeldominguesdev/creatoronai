@@ -40,6 +40,11 @@ await must("set_smart_material", { name: "bau", preset: "old_wood" });
 const ms = Date.now() - t0;
 assert.ok(ms < 500, `set_smart_material sem janela levou ${ms} ms`);
 
+// Salvar em pasta que ainda não existe cria a pasta, como o export_glb.
+const file = join(dir, "nova", "pasta", "bau.creator");
+await must("save_project", { path: file });
+assert.ok(existsSync(file));
+
 await client.close();
 await rm(dir, { recursive: true, force: true });
 console.log("ok: tropeços de uso real");
