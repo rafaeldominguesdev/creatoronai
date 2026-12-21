@@ -1,43 +1,141 @@
+<div align="center">
+
+<sub>3D · JOGOS · INTELIGÊNCIA ARTIFICIAL</sub>
+
 # CreatorOnAI
 
-Modelador 3D que o Claude Code usa sozinho. A pessoa pede "faz uma espada low-poly pro meu jogo", o Claude monta as peças, tira fotos pra conferir, corrige e exporta um `.glb` que abre na Godot e na Unity. Também faz personagem com esqueleto e animação.
+**Um modelador 3D que o Claude Code usa sozinho, do começo ao fim.**
 
-Só Mac (Apple Silicon) por enquanto.
+Você pede "faz uma espada low-poly pro meu jogo". O Claude monta as peças, tira fotos pra conferir, corrige o que ficou errado e entrega um `.glb` que abre na Godot e na Unity. Enquanto isso, uma janela no estilo do Blender mostra tudo ao vivo, e você também pode modelar junto, na mão.
 
-## Ligar no Claude Code
+**Electron** &nbsp; · &nbsp; **three.js** &nbsp; · &nbsp; **TypeScript** &nbsp; · &nbsp; **MCP** &nbsp; · &nbsp; **glTF / .glb** &nbsp; · &nbsp; **macOS**
 
-```sh
-npm install
-npm run package
-claude mcp add creatoronai -- "$PWD/release/CreatorOnAI-darwin-arm64/CreatorOnAI.app/Contents/MacOS/CreatorOnAI"
-```
+[O projeto](#sobre-o-projeto) · [Como executar](#como-executar) · [Ferramentas](#ferramentas-que-o-claude-ganha) · [Atalhos](#atalhos) · [Testes](#testes)
 
-Na pasta deste projeto o `.mcp.json` já liga a versão de desenvolvimento (precisa de `npm run build` antes).
+<img src="imagens/editor-vila.png" alt="Janela do CreatorOnAI com uma vila montada pela IA: terreno, casa, árvores, cerca, baú, tocha e personagem, com a lista da cena e as propriedades ao lado" width="100%">
 
-A janela abre quando o Claude começa a modelar. Dá pra girar a câmera, clicar numa peça e mover, girar ou escalar com o mouse (W, E, R). Clicar numa peça presa em osso seleciona o osso.
+<sub>Vila montada pelo Claude com a biblioteca de modelos prontos, em dezembro de 2026.</sub>
+
+</div>
+
+## Sobre o projeto
+
+O **CreatorOnAI** é a mão e o olho da IA no 3D. Ele roda como servidor MCP: o Claude Code liga o app com um comando e ganha ferramentas pra criar formas, editar a malha, pôr texturas, montar esqueletos, animar, tirar fotos da cena e exportar.
+
+A IA tem 100% do controle. A janela não tem nenhum botão exclusivo da pessoa: tudo que você faz com o mouse passa pelas mesmas ferramentas que o Claude usa. Por isso dá pra trabalhar junto na mesma cena, e cada IA aparece com a sua seta laranja mostrando onde está mexendo.
+
+O app não depende do Blender nem de outro programa instalado. Não tem login, nuvem nem assinatura: roda no seu computador.
+
+## O que ele faz
+
+| Recurso | O que você encontra |
+| :--- | :--- |
+| **Formas** | Caixa, esfera, cilindro, cone, rosca, cápsula, plano, contorno 2D com espessura e peça torneada. |
+| **Modo de edição** | Vértices, arestas e faces numerados, como no Blender: extrudar, inserir, chanfro, corte em loop, espelhar, juntar, preencher e mais. |
+| **Malha da peça inteira** | Puxar faces, esculpir como argila, subdividir até 1,5 milhão de triângulos, relevo de pedra, alisar e simplificar. |
+| **Texturas** | 12 texturas geradas pelo próprio app (madeira, tábuas, pedra, tijolo, metal, grama, terra, areia, tecido, azulejo e outras), com relevo, que vão junto no `.glb`. |
+| **Biblioteca** | 15 modelos prontos e editáveis: árvore, pinheiro, arbusto, pedra, cogumelo, terreno, casa, cerca, tocha, caixote, barril, baú, espada, escudo e personagem. |
+| **Esqueleto e animação** | Ossos, peças presas nos ossos e animação por quadros-chave. O personagem sai com uma malha e um esqueleto só. |
+| **Olho da IA** | Fotos de várias vistas, de uma peça só ou numa pose da animação, e medidas reais de cada peça em cada pose. |
+| **Janela** | Menus, lista da cena, propriedades em abas, linha do tempo, modos material, sólido, arame e raio-X, e painéis redimensionáveis. |
+
+### Um olhar pelo app
+
+<table>
+  <tr>
+    <td width="50%"><img src="imagens/duas-ias.png" alt="Duas IAs montando uma espada e um escudo, cada uma com a sua seta laranja e o nome" width="100%"></td>
+    <td width="50%"><img src="imagens/texturas.png" alt="Doze peças com as texturas geradas pelo app: madeira, tábuas, pedra, tijolo, metal, grama, terra, areia, tecido, azulejo e xadrez" width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Duas IAs na mesma cena</strong></td>
+    <td align="center"><strong>Texturas geradas pelo app</strong></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="imagens/biblioteca.png" alt="Os modelos prontos da biblioteca lado a lado: árvores, casa, cerca, baú, barril, espada, escudo e personagens" width="100%"></td>
+    <td width="50%"><img src="imagens/chanfro.png" alt="Caixa com todas as arestas chanfradas pelo modo de edição" width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Biblioteca de modelos prontos</strong></td>
+    <td align="center"><strong>Chanfro em todas as arestas</strong></td>
+  </tr>
+</table>
+
+## Como executar
+
+Precisa de um **Mac com Apple Silicon**, **Node.js 22 ou mais novo** e o **Claude Code**.
+
+1. Clone o repositório e instale as dependências:
+   ```sh
+   npm install
+   ```
+2. Gere o app:
+   ```sh
+   npm run package
+   ```
+   Ele fica em `release/CreatorOnAI-darwin-arm64/CreatorOnAI.app`. Pode arrastar pra pasta Aplicativos.
+3. Ligue no Claude Code:
+   ```sh
+   claude mcp add creatoronai -- "$PWD/release/CreatorOnAI-darwin-arm64/CreatorOnAI.app/Contents/MacOS/CreatorOnAI"
+   ```
+4. Abra o Claude Code e peça um modelo. A janela abre quando ele começa a modelar.
+
+Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento (rode `npm run build` antes). Aberto pelo Finder, o app mostra o comando de ligar no Claude Code no botão do canto de cima.
 
 ## Ferramentas que o Claude ganha
 
 | Ferramenta | Pra quê |
-|---|---|
-| `add_shape` | caixa, esfera, cilindro, cone, rosca, cápsula, plano, extrusão de contorno 2D, torno |
-| `add_prefab` | 15 modelos prontos: árvore, pinheiro, arbusto, pedra, cogumelo, terreno, casa, cerca, tocha, caixote, barril, baú, espada, escudo, personagem |
-| `extrude_faces`, `deform_mesh`, `subdivide`, `add_detail`, `smooth_mesh`, `simplify_mesh` | editar a malha: puxar faces, esculpir, mais ou menos polígonos, relevo |
-| `set_texture` | 12 texturas geradas pelo app, com relevo, que vão junto no .glb |
-| `undo`, `redo`, `update_shape`, `get_selection`, `select_object` | histórico, medidas da forma e o que a pessoa selecionou |
-| `add_group`, `update_object`, `duplicate_object`, `delete_object`, `clear_scene` | montar e editar |
-| `add_bone`, `bind_to_bone`, `unbind` | esqueleto e peças presas nos ossos |
-| `add_animation`, `delete_animation` | animação por quadros-chave |
-| `render_view` | fotos de várias vistas, de um objeto só, numa pose da animação, com os ossos |
-| `describe_scene` | hierarquia, medidas reais, e limites de cada peça numa pose |
-| `export_glb` | arquivo pra Godot e Unity (personagem sai com uma malha e um esqueleto) |
+| :--- | :--- |
+| `add_shape`, `update_shape` | Criar formas e mudar as medidas delas |
+| `add_prefab` | Modelos prontos da biblioteca |
+| `get_mesh`, `edit_mesh` | Modo de edição: ler a malha numerada e mover, girar, escalar, extrudar, inserir, chanfrar, corte em loop, subdividir, apagar, juntar, preencher, virar e espelhar |
+| `extrude_faces`, `deform_mesh`, `subdivide`, `add_detail`, `smooth_mesh`, `simplify_mesh` | Editar a malha da peça inteira |
+| `set_texture` | Texturas geradas pelo app |
+| `add_group`, `update_object`, `duplicate_object`, `delete_object`, `clear_scene` | Montar e organizar a cena |
+| `add_bone`, `bind_to_bone`, `unbind`, `add_animation`, `delete_animation` | Esqueleto e animação |
+| `render_view`, `describe_scene` | Fotos e medidas, pra IA conferir o que fez |
+| `undo`, `redo`, `get_selection`, `select_object` | Histórico e o que a pessoa selecionou na janela |
+| `export_glb` | Arquivo pra Godot e Unity |
+
+Toda ferramenta aceita um campo opcional `agent` com o nome da IA. Cada nome ganha a sua seta na janela.
+
+## Atalhos
+
+| Ação | Tecla |
+| :--- | :--- |
+| Adicionar forma | **Shift+A** |
+| Mover, girar, escalar | **G**, **R**, **S** |
+| Duplicar, apagar | **Shift+D**, **X** |
+| Enquadrar a seleção | **F** |
+| Vistas de frente, lado, topo e diagonal | **1**, **3**, **7**, **0** |
+| Trocar o modo de visualização | **Z** |
+| Mostrar os ossos | **B** |
+| Tocar a animação | **Espaço** |
+| Desfazer, refazer | **Cmd+Z**, **Shift+Cmd+Z** |
+| Exportar `.glb` | **Cmd+E** |
 
 ## Testes
 
 ```sh
-npm test            # sobe o app como o Claude Code sobe, monta espada e boneco, valida os .glb
+npm test            # sobe o app como o Claude Code sobe e testa cada ferramenta, a janela e os .glb
 npm run test:godot  # importa os .glb numa Godot de verdade (brew install --cask godot)
 npm run test:app    # os mesmos testes contra o app empacotado (depois de npm run package)
 ```
 
-`CREATORONAI_HEADLESS=1` roda sem janela. `CREATORONAI_CAPTURE=arquivo.png` grava um print da janela.
+Os `.glb` passam pelo validador oficial do glTF. `CREATORONAI_HEADLESS=1` roda sem janela e `CREATORONAI_CAPTURE=arquivo.png` grava um print da janela.
+
+## Estrutura do código
+
+| Pasta ou arquivo | O que tem |
+| :--- | :--- |
+| `src/main.ts` | Processo principal do Electron. É o próprio servidor MCP e abre as janelas. |
+| `src/tools.ts` | Registro único das ferramentas, usado pela IA e pela janela. |
+| `src/scene.ts` | A cena: formas, grupos, ossos, animações, histórico e exportação. |
+| `src/topology.ts` | Modo de edição: vértices, arestas, faces e as operações. |
+| `src/meshops.ts` | Edição da peça inteira: extrudar, esculpir, subdividir, relevo. |
+| `src/prefabs.ts` | Receitas da biblioteca de modelos prontos. |
+| `src/viewer/` | A janela: editor, texturas, fotos da IA e ícones. |
+| `test/` | Testes de ponta a ponta, da interface e de importação na Godot. |
+
+## Estado
+
+Funciona no Mac. Uma sessão real do Claude Code fez sozinha uma espada e um personagem andando, e os dois abriram na Godot. Ainda falta testar os arquivos na Unity e salvar e abrir projetos. A ideia original e as decisões ficam no [NORTE.md](NORTE.md).
