@@ -1,0 +1,28 @@
+{
+  "name": "creatoronai",
+  "version": "1.0.0",
+  "description": "Modelador 3D que o Claude Code opera sozinho via MCP",
+  "main": "dist/server.js",
+  "scripts": {
+    "test": "npm run build && tsx test/e2e.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "dev": "tsx src/server.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "three": "^0.188.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "gltf-validator": "^2.0.0-dev.3.10",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}
