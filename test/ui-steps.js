@@ -254,5 +254,46 @@
   await wait(100);
   check("Tab sai do modo de edição", !ed.active && $("#vp-mode").hidden && $("#edit-modes").hidden);
 
+  // Ajustes: abre com ⌘, , muda cor, encaixe e unidade, fecha com Esc e confere que ficou gravado.
+  $('.row[data-name="bloco"]').click();
+  await wait(100);
+  key(",", { metaKey: true });
+  await wait(150);
+  const sheet = $("#settings");
+  check("⌘, abre os ajustes", sheet && !sheet.hidden && sheet.querySelector('[role="dialog"][aria-modal="true"]'));
+  document.querySelector('[data-sec="appearance"]').click();
+  await wait(50);
+  document.querySelector('[data-pref="accent"][data-val="magenta"]').click();
+  await wait(50);
+  const live1 = window.creatorSettings.live();
+  check("cor de destaque troca a variável e o contorno", live1.accent === "#ff3d84" && live1.outline === "#ff3d84", `${live1.accent} ${live1.outline}`);
+  document.querySelector('[data-sec="editing"]').click();
+  await wait(50);
+  $("#s-snapMove").click();
+  await wait(50);
+  check("encaixe de mover chega no gizmo", window.creatorSettings.live().translationSnap === 0.05, String(window.creatorSettings.live().translationSnap));
+  document.querySelector('[data-sec="general"]').click();
+  await wait(50);
+  document.querySelector('[data-pref="unit"][data-val="cm"]').click();
+  await wait(100);
+  key("Escape");
+  await wait(100);
+  check("Esc fecha os ajustes sem desmarcar a peça", sheet.hidden && $('.row.sel[data-name="bloco"]'));
+  const px = $('#props input[data-key="position.0"]');
+  check("campo de posição em centímetros", px?.value === "200", px?.value);
+  await setField("position.0", 250);
+  check("digitar em cm guarda em metros", /bloco \(malha editada de box\) pos \[2\.5,/.test(await describe()));
+  document.querySelector('[data-menu="file"]').click();
+  await wait(50);
+  [...document.querySelectorAll("#bar-pop button")].find((b) => b.textContent.includes("Ajustes")).click();
+  await wait(100);
+  check("Arquivo > Ajustes abre a tela", !sheet.hidden);
+  key("Escape");
+  await wait(300);
+  const local = JSON.parse(localStorage.getItem("ajustes") ?? "{}");
+  const file = await window.creator.getPrefs();
+  const saved = (p) => p.accent === "magenta" && p.unit === "cm" && p.snapMove === true;
+  check("ajustes ficam gravados (localStorage e arquivo)", saved(local) && saved(file), JSON.stringify(file));
+
   return checks;
 })();

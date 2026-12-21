@@ -1,9 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
-import { fstatSync } from "node:fs";
+import { fstatSync, readFileSync } from "node:fs";
 import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
 import { exportSnapshot, find, historyState, scene, snapshot, writeGlb } from "./scene.js";
 
@@ -11,6 +11,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const staticDir = join(here, "..", "static");
 // No desenvolvimento o processo é o "Electron"; o nome e o ícone certos vêm daqui.
 app.setName("CreatorOnAI");
+// Os testes usam uma pasta própria pra não mexer nos ajustes de quem usa o app.
+if (process.env.CREATORONAI_USER_DATA) app.setPath("userData", process.env.CREATORONAI_USER_DATA);
 // Sem janela visível: usado nos testes.
 const headless = process.env.CREATORONAI_HEADLESS === "1";
 
@@ -18,6 +20,16 @@ const headless = process.env.CREATORONAI_HEADLESS === "1";
 const stdin = fstatSync(0);
 const standalone = !stdin.isFIFO() && !stdin.isSocket();
 const connectCmd = app.isPackaged ? `"${process.execPath}"` : `"${process.execPath}" "${join(here, "main.js")}"`;
+
+// Ajustes da janela num arquivo, porque o processo principal também precisa de alguns (abrir sozinho, pasta de exportação).
+const prefsPath = join(app.getPath("userData"), "ajustes.json");
+let prefs: Record<string, unknown> = {};
+try {
+  prefs = JSON.parse(readFileSync(prefsPath, "utf8"));
+} catch {
+  // Primeira abertura: sem arquivo ainda.
+}
+const pref = <T>(key: string, fallback: T): T => (prefs[key] === undefined ? fallback : (prefs[key] as T));
 
 let viewer: BrowserWindow | null = null;
 let renderer: BrowserWindow | null = null;
@@ -145,7 +157,7 @@ const toolbox = createToolbox({
   exportGlb,
   changed: () => {
     // A janela só aparece quando alguém começa a modelar, não a cada sessão nova do Claude Code.
-    openViewer();
+    if (pref("autoOpen", true)) openViewer();
     pushScene();
   },
   render,
@@ -157,7 +169,7 @@ const toolbox = createToolbox({
   getSelection: () => selection,
   setSelection: (name) => {
     selection = name;
-    openViewer();
+    if (pref("autoOpen", true)) openViewer();
     send("select", name);
   },
 });
@@ -173,13 +185,103 @@ ipcMain.handle("export-dialog", async () => {
   const win = viewer && !viewer.isDestroyed() ? viewer : undefined;
   const opts = {
     title: "Exportar pra Godot e Unity",
-    defaultPath: join(app.getPath("documents"), "modelo.glb"),
+    defaultPath: join(pref("exportDir", "") || app.getPath("documents"), "modelo.glb"),
     filters: [{ name: "glTF binário", extensions: ["glb"] }],
   };
   const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
   if (res.canceled || !res.filePath) return null;
   return toolbox.invoke("export_glb", { path: res.filePath }, "voce");
 });
+
+ipcMain.handle("prefs-get", () => prefs);
+ipcMain.handle("prefs-set", async (_e, next: Record<string, unknown>) => {
+  prefs = { ...prefs, ...next };
+  await writeFile(prefsPath, JSON.stringify(prefs, null, 2));
+  return prefs;
+});
+
+ipcMain.handle("choose-folder", async (_e, current: string) => {
+  const win = viewer && !viewer.isDestroyed() ? viewer : undefined;
+  const opts = { title: "Pasta padrão de exportação", defaultPath: current || app.getPath("documents"), properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[] };
+  const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  return res.canceled ? null : res.filePaths[0] ?? null;
+});
+
+// No desenvolvimento app.getVersion() devolve a versão do Electron; o package.json do projeto é a fonte certa.
+function appVersion(): string {
+  try {
+    return JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")).version;
+  } catch {
+    return app.getVersion();
+  }
+}
+
+ipcMain.handle("app-info", () => ({
+  version: appVersion(),
+  electron: process.versions.electron,
+  chrome: process.versions.chrome,
+  node: process.versions.node,
+  // O SDK não expõe a lista; o registro interno é a contagem real das ferramentas.
+  tools: Object.keys((toolbox.server as unknown as { _registeredTools: object })._registeredTools ?? {}).length,
+  userData: app.getPath("userData"),
+}));
+
+// Só abre o repositório do projeto: a janela não ganha um jeito de abrir qualquer endereço.
+ipcMain.handle("open-repo", () => shell.openExternal("https://github.com/rafaeldominguesdev/creatoronai"));
+
+// Menu nativo: o do app ganha Ajustes (⌘,), e Editar faz copiar e colar funcionar nos campos.
+function openSettings() {
+  if (!viewer || viewer.isDestroyed()) {
+    openViewer();
+    viewer?.webContents.once("did-finish-load", () => send("open-settings", null));
+  } else {
+    viewer.show();
+    viewer.focus();
+    send("open-settings", null);
+  }
+}
+
+function buildMenu() {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      {
+        label: "CreatorOnAI",
+        submenu: [
+          { role: "about", label: "Sobre o CreatorOnAI" },
+          { type: "separator" },
+          { label: "Ajustes…", accelerator: "CommandOrControl+,", click: openSettings },
+          { type: "separator" },
+          { role: "services", label: "Serviços" },
+          { type: "separator" },
+          { role: "hide", label: "Ocultar CreatorOnAI" },
+          { role: "hideOthers", label: "Ocultar outros" },
+          { role: "unhide", label: "Mostrar tudo" },
+          { type: "separator" },
+          { role: "quit", label: "Encerrar CreatorOnAI" },
+        ],
+      },
+      {
+        label: "Editar",
+        submenu: [
+          { role: "cut", label: "Recortar" },
+          { role: "copy", label: "Copiar" },
+          { role: "paste", label: "Colar" },
+          { role: "selectAll", label: "Selecionar tudo" },
+        ],
+      },
+      {
+        label: "Janela",
+        submenu: [
+          { role: "minimize", label: "Minimizar" },
+          { role: "zoom", label: "Zoom" },
+          { role: "close", label: "Fechar" },
+          { type: "separator" },
+          { role: "front", label: "Trazer tudo pra frente" },
+        ],
+      },
+    ]),
+  );
+}
 
 // Sem isto o app sai quando a pessoa fecha a janela, e o Claude perde a cena.
 app.on("window-all-closed", () => {
@@ -189,6 +291,7 @@ app.on("activate", openViewer);
 
 // Sem await no topo: no ESM do Electron o "ready" só dispara depois que este arquivo termina de carregar.
 app.whenReady().then(async () => {
+  buildMenu();
   if (process.platform === "darwin" && headless) app.dock?.hide();
   else if (!app.isPackaged) app.dock?.setIcon(join(staticDir, "icon.png"));
   if (standalone) {

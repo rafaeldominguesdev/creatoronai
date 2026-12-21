@@ -35,6 +35,12 @@ export interface EditCtx {
 }
 
 const ACCENT = new THREE.Color("#ff5b1f");
+const accentListeners = new Set<() => void>();
+// Segue a cor de destaque escolhida nos Ajustes.
+export function setEditAccent(hex: string) {
+  ACCENT.set(hex);
+  for (const f of accentListeners) f();
+}
 // Cinza médio: aparece tanto sobre peça clara quanto sobre o fundo escuro.
 const LINE = new THREE.Color("#77777e");
 const POINT = new THREE.Color("#66666d");
@@ -73,6 +79,10 @@ export function createEditMode(ctx: EditCtx) {
   const dots = new THREE.Points(new THREE.BufferGeometry(), dotMat);
   const lines = new THREE.LineSegments(new THREE.BufferGeometry(), lineMat);
   const fillMesh = new THREE.Mesh(new THREE.BufferGeometry(), fillMat);
+  accentListeners.add(() => {
+    fillMat.color.copy(ACCENT);
+    recolor();
+  });
   fillMesh.renderOrder = 10;
   lines.renderOrder = 11;
   points.renderOrder = 12;

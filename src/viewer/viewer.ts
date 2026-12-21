@@ -29,6 +29,13 @@ declare global {
       invoke(tool: string, args: Record<string, unknown>): Promise<ToolResult>;
       setSelection(name: string | null): void;
       exportDialog(): Promise<ToolResult | null>;
+      getPrefs(): Promise<Record<string, unknown>>;
+      setPrefs(prefs: Record<string, unknown>): Promise<Record<string, unknown>>;
+      chooseFolder(current: string): Promise<string | null>;
+      appInfo(): Promise<{ version: string; electron: string; chrome: string; node: string; tools: number; userData: string }>;
+      openRepo(): Promise<void>;
+      onOpenSettings(fn: () => void): void;
+      setZoom(factor: number): void;
     };
   }
 }

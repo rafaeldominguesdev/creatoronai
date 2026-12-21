@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webFrame } = require("electron");
 
 contextBridge.exposeInMainWorld("creator", {
   onScene: (fn) => ipcRenderer.on("scene", (_e, data) => fn(data)),
@@ -12,4 +12,11 @@ contextBridge.exposeInMainWorld("creator", {
   invoke: (tool, args) => ipcRenderer.invoke("invoke", { tool, args }),
   setSelection: (name) => ipcRenderer.send("selection", name),
   exportDialog: () => ipcRenderer.invoke("export-dialog"),
+  getPrefs: () => ipcRenderer.invoke("prefs-get"),
+  setPrefs: (prefs) => ipcRenderer.invoke("prefs-set", prefs),
+  chooseFolder: (current) => ipcRenderer.invoke("choose-folder", current),
+  appInfo: () => ipcRenderer.invoke("app-info"),
+  openRepo: () => ipcRenderer.invoke("open-repo"),
+  onOpenSettings: (fn) => ipcRenderer.on("open-settings", () => fn()),
+  setZoom: (factor) => webFrame.setZoomFactor(factor),
 });
