@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "creatoronai": {
+      "command": "node",
+      "args": ["dist/server.js"]
+    }
+  }
+}
