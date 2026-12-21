@@ -185,7 +185,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     .describe("Seu nome, só se várias IAs estão modelando juntas (ex.: 'Claude 2'). Cada nome ganha a sua seta na janela.");
 
   function summarize(name: string, args: any, out?: unknown): string {
-    const created = typeof out === "string" ? /^(?:Grupo |Osso )?"([^"]+)"/.exec(out)?.[1] : undefined;
+    const created = typeof out === "string" ? /^(?:Grupo |Osso |Criado )?"([^"]+)"/.exec(out)?.[1] : undefined;
     const target = (name.startsWith("add_") || name === "duplicate_object" ? created : undefined) ?? args?.name ?? args?.target ?? args?.newName ?? args?.path ?? "";
     return target ? `${name} ${target}` : name;
   }

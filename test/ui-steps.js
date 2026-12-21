@@ -92,6 +92,51 @@
   await setField("tex.scale", 0.25);
   check("mudar a escala da textura", /bloco \(box\).*textura wood \([^)]*0\.25 m\)/.test(await describe()));
 
+  // Aba Malha: subdividir e extrudar pelo painel.
+  document.querySelector('.row[data-name="bloco"]').click();
+  await wait(200);
+  document.querySelector('[data-ptabbtn="mesh"]').click();
+  await wait(100);
+  check("aba Malha aparece", !document.querySelector('[data-ptab="mesh"]').hidden && document.querySelector('[data-ptab="object"]').hidden);
+  $("#m-sub-levels").value = "2";
+  $("#m-sub-smooth").value = "0";
+  $("#m-sub").click();
+  await wait(500);
+  check("subdividir pelo painel", /bloco \(malha editada de box\).* 192 triângulos/.test(await describe()));
+  $("#m-ex-dist").value = "0.2";
+  $("#m-ex").click();
+  await wait(500);
+  const ex = await describe();
+  check("extrudar pelo painel", /bloco \(malha editada de box\).*tamanho \[3, 1\.2, 1\]/.test(ex), ex.split("\n").find((l) => l.includes("- bloco ")));
+
+  // Barra de menus: Malha > Alisar e Vista > Arame.
+  document.querySelector('[data-menu="mesh"]').click();
+  await wait(100);
+  check("menu Malha abre", !$("#bar-pop").hidden && /Alisar/.test($("#bar-pop").textContent));
+  [...document.querySelectorAll("#bar-pop button")].find((b) => b.textContent.includes("Alisar")).click();
+  await wait(400);
+  check("Alisar pelo menu", /Você alisou/.test($("#activity").textContent));
+  document.querySelector('[data-menu="view"]').click();
+  await wait(100);
+  [...document.querySelectorAll("#bar-pop button")].find((b) => b.textContent.includes("Arame")).click();
+  await wait(100);
+  check("modo arame", document.querySelector('[data-shading="wire"]').getAttribute("aria-checked") === "true");
+  key("z");
+  await wait(100);
+  check("Z troca o modo", document.querySelector('[data-shading="xray"]').getAttribute("aria-checked") === "true");
+  document.querySelector('[data-shading="material"]').click();
+
+  // Biblioteca.
+  document.querySelector('.tabs [data-tab="library"]').click();
+  await wait(100);
+  check("aba Biblioteca", !$("#library").hidden && document.querySelectorAll(".lib-item").length === 15);
+  key("Escape");
+  document.querySelector('[data-prefab="tree"]').click();
+  await wait(900);
+  const lib = await describe();
+  check("árvore da biblioteca", /- arvore \(grupo\)/.test(lib) && $("#p-name")?.value === "arvore", `${$("#p-name")?.value} | ${lib.split("\n").find((l) => l.includes("arvore"))}`);
+  document.querySelector('.tabs [data-tab="scene"]').click();
+
   // A IA vê o que a pessoa selecionou.
   document.querySelector('.row[data-name="bloco"]').click();
   await wait(200);

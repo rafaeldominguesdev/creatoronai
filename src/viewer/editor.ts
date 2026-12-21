@@ -154,7 +154,7 @@ export function startEditor() {
   }
 
   function createdName(res: ToolResult | null): string | null {
-    const m = res?.content[0]?.text?.match(/^(?:Grupo |Osso )?"([^"]+)"/);
+    const m = res?.content[0]?.text?.match(/^(?:Grupo |Osso |Criado )?"([^"]+)"/);
     return m ? m[1] : null;
   }
 
@@ -258,6 +258,7 @@ export function startEditor() {
     gizmo.detach();
     clips = loadInto(content, data);
     applyTextures(content);
+    applyShading();
     bones?.removeFromParent();
     bones?.dispose();
     bones = boneHelper(content);
@@ -340,7 +341,46 @@ export function startEditor() {
       if (o !== content) objs++;
     });
     $("count").textContent = objs ? String(objs) : "";
+    let tris = 0;
+    let meshes = 0;
+    content.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      meshes++;
+      const g = o.geometry as THREE.BufferGeometry;
+      tris += (g.index ? g.index.count : g.getAttribute("position").count) / 3;
+    });
+    $("vp-stats").textContent = meshes ? `${meshes} peças · ${Math.round(tris).toLocaleString("pt-BR")} triângulos` : "";
   }
+
+  // Modos de visualização: troca o material só na janela; a cena de verdade não muda.
+  type Shading = "material" | "solid" | "wire" | "xray";
+  let shading: Shading = "material";
+  const realMaterial = new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  const shadingMats = {
+    solid: new THREE.MeshStandardMaterial({ color: "#b4bac4", roughness: 0.75, metalness: 0 }),
+    wire: new THREE.MeshBasicMaterial({ color: "#c5cbd4", wireframe: true }),
+    xray: new THREE.MeshStandardMaterial({ color: "#9db3cc", roughness: 0.5, transparent: true, opacity: 0.3, depthWrite: false }),
+  };
+  function applyShading() {
+    content.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (!realMaterial.has(o)) realMaterial.set(o, o.material);
+      o.material = shading === "material" ? realMaterial.get(o)! : shadingMats[shading];
+      o.castShadow = shading !== "wire" && shading !== "xray";
+    });
+    document.querySelectorAll<HTMLButtonElement>("[data-shading]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.shading === shading)));
+  }
+  // O material de verdade da peça, mesmo com outro modo de visualização ligado.
+  function realMats(o: THREE.Mesh): THREE.MeshStandardMaterial[] {
+    const m = realMaterial.get(o) ?? o.material;
+    return (Array.isArray(m) ? m : [m]) as THREE.MeshStandardMaterial[];
+  }
+  function setShading(m: Shading) {
+    shading = m;
+    applyShading();
+  }
+  document.querySelectorAll<HTMLButtonElement>("[data-shading]").forEach((b) => b.addEventListener("click", () => setShading(b.dataset.shading as Shading)));
+  const shadingOrder: Shading[] = ["material", "solid", "wire", "xray"];
 
   // Propriedades
   function sourceTransform(o: THREE.Object3D): { position: Vec3; rotation: Vec3; scale: Vec3 } {
@@ -389,6 +429,7 @@ export function startEditor() {
     const o = obj(selected);
     if (!o) {
       body.innerHTML = sceneInfo();
+      $("ptabs").innerHTML = "";
       return;
     }
     const k = kindOf(o);
@@ -397,9 +438,9 @@ export function startEditor() {
     parts.push(
       `<div class="obj-head"><span class="ic">${icon(k.icon, 16)}</span><input id="p-name" value="${esc(o.name)}" aria-label="Nome"><span class="obj-kind">${k.label}</span></div>`,
     );
-    parts.push(`<div class="sec"><div class="sec-title">Transformação</div>${vecRow("Posição", "position", t.position, 0.01)}${vecRow("Rotação", "rotation", t.rotation, 1)}${vecRow("Escala", "scale", t.scale, 0.01)}`);
+    parts.push(`<div data-ptab="object"><div class="sec"><div class="sec-title">Transformação</div>${vecRow("Posição", "position", t.position, 0.01)}${vecRow("Rotação", "rotation", t.rotation, 1)}${vecRow("Escala", "scale", t.scale, 0.01)}`);
     if (isSkinned(o)) parts.push(`<p class="note">Presa no osso ${esc(o.userData.bone)}: na área 3D, mova o osso. Aqui você edita a peça.</p>`);
-    parts.push(`</div>`);
+    parts.push(`</div></div>`);
 
     const spec = o.userData.spec as Record<string, unknown> | undefined;
     if (spec) {
@@ -408,29 +449,29 @@ export function startEditor() {
         .map(([key, label, step]) => `<div class="prow"><span class="lbl">${label}</span><div class="single">${numField(`spec.${key}`, "", Number(spec[key]), step)}</div></div>`)
         .join("");
       const pts = Array.isArray(spec.points) ? `<p class="note">Contorno com ${(spec.points as unknown[]).length} pontos. Peça ao Claude pra redesenhar.</p>` : "";
-      parts.push(
-        `<div class="sec"><div class="sec-title">Forma</div>${rows}${pts}<label class="check"><input type="checkbox" id="p-flat" ${o.userData.flat ? "checked" : ""}> Facetado (low-poly)</label></div>`,
-      );
+      parts.push(`<div data-ptab="mesh"><div class="sec"><div class="sec-title">Forma</div>${rows}${pts}${flatBox(o)}</div></div>`);
     }
+    if (o instanceof THREE.Mesh) parts.push(meshSection(o, Boolean(spec)));
 
     if (o instanceof THREE.Mesh) {
-      const m = (Array.isArray(o.material) ? o.material[0] : o.material) as THREE.MeshStandardMaterial;
+      const m = realMats(o)[0];
       const hex = `#${m.color.getHexString()}`;
       parts.push(
-        `<div class="sec"><div class="sec-title">Material</div>` +
+        `<div data-ptab="material"><div class="sec"><div class="sec-title">Material</div>` +
           `<div class="prow"><span class="lbl">Cor</span><div class="color-row"><input type="color" id="p-color" value="${hex}" aria-label="Cor"><input class="hex" id="p-hex" value="${hex}" aria-label="Cor em hex"></div></div>` +
           `<div class="prow"><span class="lbl">Metal</span><div class="slider"><input type="range" id="p-metal" min="0" max="1" step="0.01" value="${m.metalness}"><output>${m.metalness.toFixed(2)}</output></div></div>` +
           `<div class="prow"><span class="lbl">Rugosidade</span><div class="slider"><input type="range" id="p-rough" min="0" max="1" step="0.01" value="${m.roughness}"><output>${m.roughness.toFixed(2)}</output></div></div>` +
+          `</div><div class="sec"><div class="sec-title">Textura</div>` +
           textureRows(m) +
-          `</div>`,
+          `</div></div>`,
       );
       const boneNames = listNames((x) => x instanceof THREE.Bone);
       if (boneNames.length) {
         const cur = (o.userData.bone as string | undefined) ?? "";
         parts.push(
-          `<div class="sec"><div class="sec-title">Esqueleto</div><div class="prow"><span class="lbl">Osso</span><select class="sel" id="p-bone"><option value="">Solta</option>${boneNames
+          `<div data-ptab="rig"><div class="sec"><div class="sec-title">Esqueleto</div><div class="prow"><span class="lbl">Osso</span><select class="sel" id="p-bone"><option value="">Solta</option>${boneNames
             .map((b) => `<option ${b === cur ? "selected" : ""}>${esc(b)}</option>`)
-            .join("")}</select></div></div>`,
+            .join("")}</select></div></div></div>`,
         );
       }
     }
@@ -438,15 +479,96 @@ export function startEditor() {
     const currentParent = (o.userData.source?.parent as string | undefined) ?? (o.parent === content ? "" : o.parent?.name ?? "");
     const parents = listNames((x) => !(x instanceof THREE.Mesh) || x === o.parent, o);
     parts.push(
-      `<div class="sec"><div class="sec-title">Hierarquia</div><div class="prow"><span class="lbl">Pai</span><select class="sel" id="p-parent"><option value="">Cena</option>${parents
+      `<div data-ptab="object" data-tail><div class="sec"><div class="sec-title">Hierarquia</div><div class="prow"><span class="lbl">Pai</span><select class="sel" id="p-parent"><option value="">Cena</option>${parents
         .map((p) => `<option ${p === currentParent ? "selected" : ""}>${esc(p)}</option>`)
         .join("")}</select></div></div>`,
     );
     parts.push(
-      `<div class="actions"><button class="btn" id="p-dup">${icon("copy", 14)}Duplicar<kbd>⇧D</kbd></button><button class="btn danger" id="p-del">${icon("trash", 14)}Apagar<kbd>X</kbd></button></div>`,
+      `<div class="actions"><button class="btn" id="p-dup">${icon("copy", 14)}Duplicar<kbd>⇧D</kbd></button><button class="btn danger" id="p-del">${icon("trash", 14)}Apagar<kbd>X</kbd></button></div></div>`,
     );
     body.innerHTML = parts.join("");
+    renderPtabs();
     wireProps(o);
+    wireMesh(o);
+  }
+
+  // Abas de propriedades: a escolha fica entre seleções, como no Blender.
+  let ptab = "object";
+  const ptabInfo: Record<string, [string, string]> = {
+    object: ["Objeto", "box"],
+    mesh: ["Malha", "mesh"],
+    material: ["Material", "material"],
+    rig: ["Esqueleto", "bone"],
+  };
+  function renderPtabs() {
+    const body = $("props");
+    const present = [...new Set([...body.querySelectorAll<HTMLElement>("[data-ptab]")].map((el) => el.dataset.ptab!))];
+    if (!present.includes(ptab)) ptab = "object";
+    $("ptabs").innerHTML = present
+      .map((t) => `<button role="tab" data-ptabbtn="${t}" aria-selected="${t === ptab}" aria-label="${ptabInfo[t][0]}" data-tip="${ptabInfo[t][0]}">${icon(ptabInfo[t][1], 14)}</button>`)
+      .join("");
+    body.querySelectorAll<HTMLElement>("[data-ptab]").forEach((el) => (el.hidden = el.dataset.ptab !== ptab));
+  }
+  $("ptabs").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-ptabbtn]");
+    if (!b) return;
+    ptab = b.dataset.ptabbtn!;
+    renderPtabs();
+  });
+
+  function flatBox(o: THREE.Object3D) {
+    return `<label class="check"><input type="checkbox" id="p-flat" ${o.userData.flat ? "checked" : ""}> Facetado (low-poly)</label>`;
+  }
+
+  // Aba Malha: polígonos e as ferramentas de edição, com os mesmos parâmetros que a IA usa.
+  function meshSection(o: THREE.Mesh, hasSpec: boolean) {
+    const g = o.geometry as THREE.BufferGeometry;
+    const tris = Math.round((g.index ? g.index.count : g.getAttribute("position").count) / 3);
+    const edited = o.userData.shape === "mesh";
+    const field = (id: string, label: string, value: number, step: number, min = "") =>
+      `<label>${label}<input type="number" id="${id}" value="${value}" step="${step}" ${min ? `min="${min}"` : ""}></label>`;
+    return (
+      `<div data-ptab="mesh"><div class="sec"><div class="sec-title">Polígonos</div>` +
+      `<div class="stat-line"><span>${edited ? "Malha editada" : "Forma original"}</span><b>${tris.toLocaleString("pt-BR")} triângulos</b></div>` +
+      (hasSpec ? "" : flatBox(o)) +
+      `</div><div class="sec"><div class="sec-title">Subdividir</div>` +
+      `<div class="op"><div class="fields"><label>Níveis<select id="m-sub-levels"><option>1</option><option>2</option><option>3</option></select></label>` +
+      `<label>Jeito<select id="m-sub-smooth"><option value="1">Arredondar</option><option value="0">Manter forma</option></select></label></div>` +
+      `<button class="btn" id="m-sub">${icon("subdivide", 14)}Aplicar</button></div>` +
+      `</div><div class="sec"><div class="sec-title">Extrudar</div>` +
+      `<div class="op"><div class="fields"><label>Faces<select id="m-ex-dir">` +
+      [["0,1,0", "De cima"], ["0,-1,0", "De baixo"], ["0,0,1", "Da frente"], ["0,0,-1", "De trás"], ["1,0,0", "Da direita"], ["-1,0,0", "Da esquerda"]]
+        .map(([v, l]) => `<option value="${v}">${l}</option>`)
+        .join("") +
+      `</select></label>${field("m-ex-dist", "Distância (m)", 0.1, 0.01)}${field("m-ex-inset", "Tampa", 1, 0.05, "0.01")}</div>` +
+      `<button class="btn" id="m-ex">${icon("extrudeUp", 14)}Aplicar</button></div>` +
+      `<p class="note">Distância negativa afunda. Tampa menor que 1 encolhe antes (botão, janela, buraco).</p>` +
+      `</div><div class="sec"><div class="sec-title">Relevo</div>` +
+      `<div class="op"><div class="fields">${field("m-det-amount", "Altura (m)", 0.04, 0.01)}${field("m-det-freq", "Ondas/m", 3, 0.5)}${field("m-det-seed", "Semente", 1, 1)}</div>` +
+      `<button class="btn" id="m-det">${icon("wave", 14)}Aplicar</button></div>` +
+      `<p class="note">Precisa de polígonos: subdivida antes.</p>` +
+      `</div><div class="sec"><div class="sec-title">Ajustes</div>` +
+      `<div class="op"><div class="fields">${field("m-smooth-it", "Passadas", 3, 1, "1")}</div><button class="btn" id="m-smooth">${icon("smooth", 14)}Alisar</button></div>` +
+      `<div class="op"><div class="fields">${field("m-simp-ratio", "Fica (0 a 1)", 0.5, 0.05, "0.02")}</div><button class="btn" id="m-simp">${icon("simplify", 14)}Simplificar</button></div>` +
+      `</div></div>`
+    );
+  }
+
+  function wireMesh(o: THREE.Object3D) {
+    const val = (id: string) => Number(($(id) as HTMLInputElement | null)?.value);
+    const on = (id: string, fn: () => Promise<unknown>) => document.getElementById(id)?.addEventListener("click", () => void fn());
+    on("m-sub", () => run("subdivide", { name: o.name, levels: val("m-sub-levels"), smooth: $<HTMLSelectElement>("m-sub-smooth").value === "1" }));
+    on("m-ex", () =>
+      run("extrude_faces", {
+        name: o.name,
+        direction: $<HTMLSelectElement>("m-ex-dir").value.split(",").map(Number),
+        distance: val("m-ex-dist"),
+        inset: val("m-ex-inset"),
+      }),
+    );
+    on("m-det", () => run("add_detail", { name: o.name, amount: val("m-det-amount"), frequency: val("m-det-freq"), seed: Math.round(val("m-det-seed")) }));
+    on("m-smooth", () => run("smooth_mesh", { name: o.name, iterations: Math.round(val("m-smooth-it")) }));
+    on("m-simp", () => run("simplify_mesh", { name: o.name, ratio: val("m-simp-ratio") }));
   }
 
   const textureNames: Record<string, string> = {
@@ -592,7 +714,7 @@ export function startEditor() {
     const color = document.getElementById("p-color") as HTMLInputElement | null;
     const hex = document.getElementById("p-hex") as HTMLInputElement | null;
     if (color && hex && o instanceof THREE.Mesh) {
-      const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.MeshStandardMaterial[];
+      const mats = realMats(o);
       color.addEventListener("input", () => {
         hex.value = color.value;
         mats.forEach((m) => m.color.set(color.value));
@@ -638,7 +760,7 @@ export function startEditor() {
   // Muda um campo da textura mantendo os outros (set_texture recebe a receita inteira).
   function setTex(o: THREE.Object3D, change: Record<string, unknown>) {
     const mesh = o as THREE.Mesh;
-    const m = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+    const m = realMats(mesh)[0];
     const tex = m.userData?.texture;
     if (!tex) return Promise.resolve(null);
     return run("set_texture", { name: o.name, kind: tex.kind, color: tex.color, color2: tex.color2, scale: tex.scale, bump: tex.bump, seed: tex.seed, ...change });
@@ -711,7 +833,9 @@ export function startEditor() {
     shapes.map((s, i) => `<button role="menuitem" data-add="${i}"><span class="ic">${icon(s.icon, 15)}</span>${s.label}</button>`).join("") +
     `<div class="grp">Estrutura</div>` +
     `<button role="menuitem" data-add="group"><span class="ic">${icon("group", 15)}</span>Grupo<span class="hint">junta peças</span></button>` +
-    `<button role="menuitem" data-add="bone"><span class="ic">${icon("bone", 15)}</span>Osso<span class="hint">pra animar</span></button>`;
+    `<button role="menuitem" data-add="bone"><span class="ic">${icon("bone", 15)}</span>Osso<span class="hint">pra animar</span></button>` +
+    `<div class="msep"></div>` +
+    `<button role="menuitem" data-add="library"><span class="ic">${icon("library", 15)}</span>Modelos prontos<span class="hint">biblioteca</span></button>`;
 
   function openMenu(x: number, y: number) {
     menu.hidden = false;
@@ -725,18 +849,14 @@ export function startEditor() {
     menu.hidden = true;
     $("btn-add").setAttribute("aria-expanded", "false");
   }
-  $("btn-add").addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (!menu.hidden) return closeMenu();
-    const r = $("btn-add").getBoundingClientRect();
-    openMenu(r.left, r.bottom + 6);
-  });
+
   menu.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-add]");
     if (!b) return;
     closeMenu();
     const what = b.dataset.add!;
-    if (what === "group") void addGroup();
+    if (what === "library") openLibrary();
+    else if (what === "group") void addGroup();
     else if (what === "bone") void addBone();
     else void addShape(Number(what));
   });
@@ -752,6 +872,204 @@ export function startEditor() {
     if (!pop.hidden && !pop.contains(e.target as Node) && !$("conn").contains(e.target as Node)) pop.hidden = true;
   });
 
+  // Biblioteca de modelos prontos (as receitas ficam no app; aqui só a lista)
+  const library: [string, string, string][] = [
+    ["tree", "Árvore", "tree"],
+    ["pine", "Pinheiro", "pine"],
+    ["bush", "Arbusto", "bush"],
+    ["rock", "Pedra", "rock"],
+    ["mushroom", "Cogumelo", "mushroom"],
+    ["terrain", "Terreno", "terrain"],
+    ["house", "Casa", "house"],
+    ["fence", "Cerca", "fence"],
+    ["torch", "Tocha", "torch"],
+    ["crate", "Caixote", "crate"],
+    ["barrel", "Barril", "barrel"],
+    ["chest", "Baú", "chest"],
+    ["sword", "Espada", "sword"],
+    ["shield", "Escudo", "shield"],
+    ["character", "Personagem", "character"],
+  ];
+  $("library").innerHTML =
+    `<p class="lib-note">Peças normais, dá pra editar depois. Variam a cada vez.</p>` +
+    library.map(([kind, label, ic]) => `<button class="lib-item" data-prefab="${kind}"><span class="ic">${icon(ic, 22)}</span>${label}</button>`).join("");
+  let prefabSeed = Math.floor(Math.random() * 1000);
+  $("library").addEventListener("click", async (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-prefab]");
+    if (!b) return;
+    const parent = selectedGroupOrBone();
+    const res = await run("add_prefab", {
+      kind: b.dataset.prefab,
+      position: [r3(orbit.target.x), 0, r3(orbit.target.z)],
+      seed: prefabSeed++,
+      parent: parent && !(parent instanceof THREE.Bone) ? parent.name : undefined,
+    });
+    const n = createdName(res);
+    if (n) select(n);
+  });
+  function openLibrary() {
+    document.querySelector<HTMLButtonElement>('.tabs [data-tab="library"]')!.click();
+  }
+
+  // Barra de menus: cada item chama as mesmas ações dos botões e atalhos.
+  interface Item {
+    label?: string;
+    key?: string;
+    icon?: string;
+    run?: () => void;
+    enabled?: () => boolean;
+    checked?: () => boolean;
+    sep?: true;
+  }
+  const meshSel = () => {
+    const o = obj(selected);
+    return o instanceof THREE.Mesh ? o : null;
+  };
+  const hasSel = () => Boolean(obj(selected));
+  const meshOp = (tool: string, args: Record<string, unknown>) => () => {
+    const m = meshSel();
+    if (m) void run(tool, { name: m.name, ...args });
+  };
+  const menus: Record<string, Item[]> = {
+    file: [{ label: "Exportar .glb…", key: "⌘E", icon: "download", run: () => void exportFile() }],
+    edit: [
+      { label: "Desfazer", key: "⌘Z", icon: "undo", run: () => void run("undo"), enabled: () => Boolean(history.undo) },
+      { label: "Refazer", key: "⇧⌘Z", icon: "redo", run: () => void run("redo"), enabled: () => Boolean(history.redo) },
+      { sep: true },
+      { label: "Duplicar", key: "⇧D", icon: "copy", run: () => void duplicate(), enabled: hasSel },
+      { label: "Apagar", key: "X", icon: "trash", run: () => void remove(), enabled: hasSel },
+      { label: "Desmarcar", key: "Esc", run: () => select(null), enabled: hasSel },
+    ],
+    object: [
+      { label: "Selecionar", key: "Q", icon: "pointer", run: () => setTool("select"), checked: () => tool === "select" },
+      { label: "Mover", key: "G", icon: "move", run: () => setTool("translate"), checked: () => tool === "translate" },
+      { label: "Girar", key: "R", icon: "rotate", run: () => setTool("rotate"), checked: () => tool === "rotate" },
+      { label: "Escalar", key: "S", icon: "scale", run: () => setTool("scale"), checked: () => tool === "scale" },
+      { sep: true },
+      { label: "Enquadrar", key: "F", icon: "focus", run: () => focusOn(selected) },
+    ],
+    mesh: [
+      { label: "Subdividir e arredondar", icon: "subdivide", run: meshOp("subdivide", { levels: 1, smooth: true }), enabled: () => Boolean(meshSel()) },
+      { label: "Subdividir sem arredondar", icon: "subdivide", run: meshOp("subdivide", { levels: 1, smooth: false }), enabled: () => Boolean(meshSel()) },
+      { sep: true },
+      { label: "Puxar o topo pra fora", icon: "extrudeUp", run: meshOp("extrude_faces", { direction: [0, 1, 0], distance: 0.1, inset: 1 }), enabled: () => Boolean(meshSel()) },
+      { label: "Afundar a frente", icon: "extrudeUp", run: meshOp("extrude_faces", { direction: [0, 0, 1], distance: -0.05, inset: 0.7 }), enabled: () => Boolean(meshSel()) },
+      { sep: true },
+      { label: "Relevo de pedra", icon: "wave", run: meshOp("add_detail", { amount: 0.04, frequency: 3, octaves: 5, seed: 1 }), enabled: () => Boolean(meshSel()) },
+      { label: "Alisar", icon: "smooth", run: meshOp("smooth_mesh", { iterations: 3, strength: 0.5 }), enabled: () => Boolean(meshSel()) },
+      { label: "Simplificar pela metade", icon: "simplify", run: meshOp("simplify_mesh", { ratio: 0.5 }), enabled: () => Boolean(meshSel()) },
+    ],
+    view: [
+      { label: "Frente", key: "1", run: () => setView("front") },
+      { label: "Lado", key: "3", run: () => setView("right") },
+      { label: "Topo", key: "7", run: () => setView("top") },
+      { label: "Perspectiva", key: "0", run: () => setView("iso") },
+      { sep: true },
+      { label: "Material", icon: "material", run: () => setShading("material"), checked: () => shading === "material" },
+      { label: "Sólido", icon: "solid", run: () => setShading("solid"), checked: () => shading === "solid" },
+      { label: "Arame", icon: "wire", run: () => setShading("wire"), checked: () => shading === "wire" },
+      { label: "Raio-X", icon: "xray", run: () => setShading("xray"), checked: () => shading === "xray" },
+      { sep: true },
+      { label: "Ossos", key: "B", icon: "bone", run: () => toggleBones(), checked: () => showBones },
+      { label: "Chão", icon: "grid", run: () => $("tool-grid").click(), checked: () => grid.visible },
+    ],
+  };
+  const barPop = $("bar-pop");
+  let barOpen: string | null = null;
+  function openBar(name: string) {
+    closeMenu();
+    const btn = document.querySelector<HTMLButtonElement>(`[data-menu="${name}"]`)!;
+    document.querySelectorAll("[data-menu]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+    btn.setAttribute("aria-expanded", "true");
+    barOpen = name;
+    const r = btn.getBoundingClientRect();
+    if (name === "add") {
+      barPop.hidden = true;
+      openMenu(r.left, r.bottom + 4);
+      $("btn-add").setAttribute("aria-expanded", "true");
+      return;
+    }
+    barPop.innerHTML = menus[name]
+      .map((it, i) => {
+        if (it.sep) return `<div class="msep"></div>`;
+        const on = it.checked?.();
+        const lead = it.checked ? `<span class="chk">${on ? icon("check", 14) : ""}</span>` : `<span class="ic">${it.icon ? icon(it.icon, 15) : ""}</span>`;
+        return `<button role="menuitem" data-i="${i}" ${it.enabled && !it.enabled() ? "disabled" : ""}>${lead}${it.label}${it.key ? `<kbd>${it.key}</kbd>` : ""}</button>`;
+      })
+      .join("");
+    barPop.hidden = false;
+    barPop.style.left = `${r.left}px`;
+    barPop.style.top = `${r.bottom + 4}px`;
+  }
+  function closeBar() {
+    barPop.hidden = true;
+    barOpen = null;
+    document.querySelectorAll("[data-menu]").forEach((b) => b.setAttribute("aria-expanded", "false"));
+  }
+  document.querySelectorAll<HTMLButtonElement>("[data-menu]").forEach((b) => {
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (barOpen === b.dataset.menu) {
+        closeBar();
+        closeMenu();
+      } else openBar(b.dataset.menu!);
+    });
+    // Com um menu aberto, passar o mouse em outro abre ele, como no Mac.
+    b.addEventListener("pointerenter", () => {
+      if (barOpen && barOpen !== b.dataset.menu) openBar(b.dataset.menu!);
+    });
+  });
+  barPop.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-i]");
+    if (!b || b.disabled) return;
+    const name = barOpen!;
+    closeBar();
+    menus[name][Number(b.dataset.i)].run?.();
+  });
+  document.addEventListener("pointerdown", (e) => {
+    const t = e.target as HTMLElement;
+    if (barOpen && !barPop.contains(t) && !menu.contains(t) && !t.closest("[data-menu]")) {
+      closeBar();
+      closeMenu();
+    }
+  });
+
+  // Alças: largura da lateral e divisão entre a lista e as propriedades (lembradas entre aberturas).
+  const root = document.documentElement;
+  const savedW = Number(localStorage.getItem("side-w"));
+  const savedSplit = Number(localStorage.getItem("split"));
+  if (savedW) root.style.setProperty("--side-w", `${savedW}px`);
+  if (savedSplit) $("side").style.setProperty("--split", `${savedSplit}px`);
+  function dragHandle(el: HTMLElement, onMove: (e: PointerEvent) => void, onEnd: () => void) {
+    el.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      el.classList.add("drag");
+      el.setPointerCapture(e.pointerId);
+      const move = (ev: PointerEvent) => onMove(ev);
+      const up = () => {
+        el.classList.remove("drag");
+        el.removeEventListener("pointermove", move);
+        el.removeEventListener("pointerup", up);
+        onEnd();
+      };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up);
+    });
+  }
+  dragHandle(
+    $("rz-side"),
+    (e) => root.style.setProperty("--side-w", `${Math.round(Math.min(Math.max(innerWidth - e.clientX, 260), innerWidth * 0.5))}px`),
+    () => localStorage.setItem("side-w", String(parseInt(getComputedStyle(root).getPropertyValue("--side-w")))),
+  );
+  dragHandle(
+    $("rz-split"),
+    (e) => {
+      const r = $("side").getBoundingClientRect();
+      $("side").style.setProperty("--split", `${Math.round(Math.min(Math.max(e.clientY - r.top, 120), r.height - 160))}px`);
+    },
+    () => localStorage.setItem("split", String(parseInt($("side").style.getPropertyValue("--split")))),
+  );
+
   // Desfazer, refazer, exportar
   function renderHistory() {
     $<HTMLButtonElement>("btn-undo").disabled = !history.undo;
@@ -762,12 +1080,13 @@ export function startEditor() {
   }
   $("btn-undo").addEventListener("click", () => void run("undo"));
   $("btn-redo").addEventListener("click", () => void run("redo"));
-  $("btn-export").addEventListener("click", async () => {
+  async function exportFile() {
     const res = await window.creator.exportDialog();
     if (!res) return;
     if (res.isError) toast(res.content[0]?.text ?? "Erro ao exportar", true);
     else toast(res.content[0]?.text ?? "Exportado");
-  });
+  }
+  $("btn-export").addEventListener("click", () => void exportFile());
 
   // Ferramentas da lateral da área 3D
   document.querySelectorAll<HTMLButtonElement>("[data-tool]").forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool as Tool)));
@@ -900,6 +1219,14 @@ export function startEditor() {
     describe_scene: "medindo",
     export_glb: "exportando",
     select_object: "mostrando",
+    extrude_faces: "extrudando",
+    deform_mesh: "esculpindo",
+    subdivide: "subdividindo",
+    add_detail: "pondo relevo em",
+    smooth_mesh: "alisando",
+    simplify_mesh: "simplificando",
+    set_texture: "texturizando",
+    add_prefab: "montando",
   };
 
   interface Cursor {
@@ -994,6 +1321,14 @@ export function startEditor() {
     export_glb: "exportou",
     get_selection: "viu a seleção",
     select_object: "selecionou",
+    extrude_faces: "extrudou",
+    deform_mesh: "esculpiu",
+    subdivide: "subdividiu",
+    add_detail: "pôs relevo em",
+    smooth_mesh: "alisou",
+    simplify_mesh: "simplificou",
+    set_texture: "texturizou",
+    add_prefab: "montou",
   };
   function describe(a: Activity) {
     const verb = toolNames[a.tool] ?? a.tool;
@@ -1018,10 +1353,11 @@ export function startEditor() {
     }
   });
 
-  document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((tab) =>
+  document.querySelectorAll<HTMLButtonElement>(".tabs [role=tab]").forEach((tab) =>
     tab.addEventListener("click", () => {
-      document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+      document.querySelectorAll<HTMLButtonElement>(".tabs [role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
       $("outliner").hidden = tab.dataset.tab !== "scene";
+      $("library").hidden = tab.dataset.tab !== "library";
       $("activity").hidden = tab.dataset.tab !== "activity";
     }),
   );
@@ -1082,7 +1418,12 @@ export function startEditor() {
       void run(e.shiftKey ? "redo" : "undo");
       return;
     }
+    if (mod && e.key.toLowerCase() === "e" && !typing) {
+      e.preventDefault();
+      return void exportFile();
+    }
     if (typing || mod) return;
+    if (!barPop.hidden && e.key === "Escape") return closeBar();
     if (e.key === "Escape") {
       closeMenu();
       $("conn-pop").hidden = true;
@@ -1101,6 +1442,7 @@ export function startEditor() {
     else if (k === "f") focusOn(selected);
     else if (k === "b") toggleBones();
     else if (k === "x" || e.key === "Delete" || e.key === "Backspace") void remove();
+    else if (k === "z") setShading(shadingOrder[(shadingOrder.indexOf(shading) + 1) % shadingOrder.length]);
     else if (k === "1") setView("front");
     else if (k === "3") setView("right");
     else if (k === "7") setView("top");
