@@ -72,7 +72,7 @@ function kindOf(o: THREE.Object3D): { label: string; icon: string } {
   if (o instanceof THREE.Bone) return { label: "Osso", icon: "bone" };
   if (o instanceof THREE.Mesh) {
     const shape = o.userData.shape as string | undefined;
-    const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno" };
+    const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno", mesh: "Malha" };
     return { label: shape ? names[shape] ?? shape : "Malha", icon: shapeIcon[shape ?? ""] ?? "box" };
   }
   return { label: "Grupo", icon: "group" };
@@ -203,7 +203,7 @@ export function startEditor() {
     if (edit.active) editChanged();
     else if (o && tool !== "select" && !isSkinned(o)) gizmo.attach(o);
     else gizmo.detach();
-    $("vp-sel").textContent = selected ?? "";
+    if (!edit.active) $("vp-sel").textContent = selected ?? "";
     if (!fromMain) window.creator.setSelection(selected);
     renderOutliner();
     renderProps();
@@ -666,7 +666,7 @@ export function startEditor() {
       `<dt>Peças</dt><dd>${meshes}</dd><dt>Grupos</dt><dd>${groups}</dd><dt>Ossos</dt><dd>${boneCount}</dd><dt>Animações</dt><dd>${clips.length}</dd>` +
       `<dt>Vértices</dt><dd>${verts.toLocaleString("pt-BR")}</dd><dt>Tamanho (m)</dt><dd>${size}</dd></dl>` +
       `<div class="sec-title">Atalhos</div><div class="shortcuts">` +
-      `<kbd>⇧A</kbd><span>Adicionar</span><kbd>G R S</kbd><span>Mover, girar, escalar</span><kbd>⇧D</kbd><span>Duplicar</span>` +
+      `<kbd>⇧A</kbd><span>Adicionar</span><kbd>Tab</kbd><span>Modo de edição</span><kbd>G R S</kbd><span>Mover, girar, escalar</span><kbd>⇧D</kbd><span>Duplicar</span>` +
       `<kbd>X</kbd><span>Apagar</span><kbd>F</kbd><span>Enquadrar</span><kbd>1 3 7 0</kbd><span>Frente, lado, cima, diagonal</span>` +
       `<kbd>⌘Z</kbd><span>Desfazer</span><kbd>Espaço</kbd><span>Tocar animação</span></div></div>`
     );
