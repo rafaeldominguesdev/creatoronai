@@ -75,11 +75,20 @@ assert.doesNotMatch(await must("describe_scene"), /caixote2.*material inteligent
 await must("set_smart_material", { name: "caixote2", preset: "painted_metal", wear: 0.8, color: "#2f4a35" });
 assert.doesNotMatch(await must("describe_scene"), /caixote2.*textura wood/);
 
+// Peça presa num osso (personagem) também leva o material; vira uma malha com pele por peça.
+await must("add_bone", { name: "raiz", position: [2.6, 0, -0.9] });
+await must("add_shape", { name: "escudo", shape: { type: "box", width: 0.5, height: 0.6, depth: 0.08 }, position: [2.6, 0.4, -0.9] });
+await must("bind_to_bone", { target: "escudo", bone: "raiz" });
+await must("add_shape", { name: "cabo", shape: { type: "cylinder", radiusTop: 0.03, radiusBottom: 0.03, height: 0.5, segments: 8 }, position: [2.9, 0.4, -0.9] });
+await must("bind_to_bone", { target: "cabo", bone: "raiz" });
+await must("set_smart_material", { name: "escudo", preset: "painted_metal", color: "#2f4a35" });
+
 const out = resolve("out/materiais.glb");
 await must("export_glb", { path: out });
 const { json, numWarnings } = await validate(out);
 const smartMeshes = json.meshes.filter((m: any) => m.primitives.some((p: any) => p.attributes.COLOR_0 !== undefined));
-assert.equal(smartMeshes.length, 8, `8 peças com cor de vértice (${smartMeshes.length})`);
+assert.equal(smartMeshes.length, 9, `9 peças com cor de vértice (${smartMeshes.length})`);
+assert.ok(json.skins?.length >= 1, "a peça presa no osso continua com pele");
 const names = json.materials.map((m: any) => m.name as string);
 const mat = (name: string) => json.materials.find((m: any) => m.name === name);
 // O metal aparece por baixo da tinta: um material metálico só nas quinas.
