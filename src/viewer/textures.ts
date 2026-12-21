@@ -53,16 +53,17 @@ function makeNoise(seed: number) {
   };
 }
 
-type Painter = (u: number, v: number, n: ReturnType<typeof makeNoise>) => { t: number; h: number; tone?: number };
+type Painter = (u: number, v: number, n: ReturnType<typeof makeNoise>) => { t: number; h: number; tone?: number; r?: number; m?: number };
 
-// Cada tipo devolve t (0 = cor 1, 1 = cor 2), h (altura pro relevo) e um tom opcional de variação.
+// Cada tipo devolve t (0 = cor 1, 1 = cor 2), h (altura pro relevo), um tom opcional de variação,
+// r (rugosidade, 0 a 1, multiplicada pela do material) e m (metal, idem; padrão 1).
 const painters: Record<string, Painter> = {
   wood: (u, v, n) => {
     const warp = n(u, v, 4, 3) * 2.2;
     const rings = Math.abs(Math.sin((v * 9 + warp) * Math.PI));
     const grain = n(u * 0.25, v * 6, 8, 3);
     const t = Math.pow(rings, 3) * 0.7 + grain * 0.35;
-    return { t, h: 1 - t * 0.6, tone: grain };
+    return { t, h: 1 - t * 0.6, tone: grain, r: 0.72 + t * 0.28 };
   },
   planks: (u, v, n) => {
     const rows = 4;
@@ -74,13 +75,13 @@ const painters: Record<string, Painter> = {
     const warp = n(uu, v, 4, 3) * 1.5;
     const grain = Math.abs(Math.sin((local * 6 + warp + row) * Math.PI));
     const t = seam ? 1 : Math.pow(grain, 4) * 0.55 + n(uu * 0.2, v * 8, 8, 2) * 0.3 + (row % 2) * 0.08;
-    return { t, h: seam ? 0 : 1 - t * 0.3 };
+    return { t, h: seam ? 0 : 1 - t * 0.3, r: seam ? 1 : 0.7 + t * 0.25 };
   },
   stone: (u, v, n) => {
     const base = n(u, v, 4, 6);
     const cracks = Math.abs(n(u + 0.31, v + 0.17, 6, 3) - 0.5) < 0.018 ? 1 : 0;
     const t = Math.min(1, Math.max(0, (base - 0.3) * 1.6) * 0.8 + cracks);
-    return { t, h: base - cracks * 0.5 };
+    return { t, h: base - cracks * 0.5, r: cracks ? 1 : 0.78 + base * 0.2 };
   },
   brick: (u, v, n) => {
     const rows = 8;
@@ -89,30 +90,31 @@ const painters: Record<string, Painter> = {
     const uu = (u * cols + (row % 2) * 0.5) % 1;
     const vv = v * rows - row;
     const mortar = uu < 0.04 || uu > 0.96 || vv < 0.08 || vv > 0.92;
-    if (mortar) return { t: 1, h: 0 };
+    if (mortar) return { t: 1, h: 0, r: 1 };
     const id = Math.floor(u * cols + (row % 2) * 0.5) + row * 7;
     const tone = (Math.sin(id * 12.9898) * 43758.5453) % 1;
-    return { t: n(u, v, 16, 3) * 0.25, h: 0.8 + n(u, v, 32, 2) * 0.2, tone: Math.abs(tone) };
+    const grain = n(u, v, 32, 2);
+    return { t: n(u, v, 16, 3) * 0.25, h: 0.8 + grain * 0.2, tone: Math.abs(tone), r: 0.72 + grain * 0.18 };
   },
   metal: (u, v, n) => {
     const brushed = n(u * 0.05, v, 64, 3);
     const scratch = n(u, v, 8, 4) > 0.72 ? 0.25 : 0;
-    return { t: brushed * 0.35 + scratch, h: 0.5 + brushed * 0.1 - scratch * 0.2 };
+    return { t: brushed * 0.35 + scratch, h: 0.5 + brushed * 0.1 - scratch * 0.2, r: scratch ? 1 : 0.5 + brushed * 0.25 };
   },
   grass: (u, v, n) => {
     const blades = n(u, v, 64, 2);
     const patches = n(u, v, 4, 3);
-    return { t: patches * 0.7 + blades * 0.3, h: blades };
+    return { t: patches * 0.7 + blades * 0.3, h: blades, r: 0.85 + blades * 0.15 };
   },
   dirt: (u, v, n) => {
     const base = n(u, v, 8, 5);
     const pebbles = n(u + 0.5, v, 32, 2) > 0.7 ? 0.35 : 0;
-    return { t: base * 0.8 + pebbles, h: base + pebbles };
+    return { t: base * 0.8 + pebbles, h: base + pebbles, r: pebbles ? 0.8 : 0.92 + base * 0.08 };
   },
   sand: (u, v, n) => {
     const dunes = Math.sin((v * 6 + n(u, v, 4, 2) * 2) * Math.PI) * 0.5 + 0.5;
     const grain = n(u, v, 128, 1);
-    return { t: dunes * 0.3 + grain * 0.4, h: dunes * 0.6 + grain * 0.2 };
+    return { t: dunes * 0.3 + grain * 0.4, h: dunes * 0.6 + grain * 0.2, r: 0.85 + grain * 0.15 };
   },
   fabric: (u, v, n) => {
     const threads = 48;
@@ -120,14 +122,14 @@ const painters: Record<string, Painter> = {
     const b = Math.sin(v * threads * Math.PI * 2) * 0.5 + 0.5;
     const over = (Math.floor(u * threads) + Math.floor(v * threads)) % 2 === 0;
     const w = over ? a : b;
-    return { t: w * 0.4 + n(u, v, 8, 2) * 0.2, h: w };
+    return { t: w * 0.4 + n(u, v, 8, 2) * 0.2, h: w, r: 0.88 + (1 - w) * 0.12 };
   },
   tiles: (u, v, n) => {
     const k = 4;
     const uu = (u * k) % 1;
     const vv = (v * k) % 1;
     const grout = uu < 0.035 || uu > 0.965 || vv < 0.035 || vv > 0.965;
-    return { t: grout ? 1 : n(u, v, 8, 2) * 0.2, h: grout ? 0 : 1 };
+    return { t: grout ? 1 : n(u, v, 8, 2) * 0.2, h: grout ? 0 : 1, r: grout ? 1 : 0.35 };
   },
   checker: (u, v) => {
     const c = (Math.floor(u * 8) + Math.floor(v * 8)) % 2;
@@ -135,13 +137,13 @@ const painters: Record<string, Painter> = {
   },
   noise: (u, v, n) => {
     const t = n(u, v, 4, 6);
-    return { t, h: t };
+    return { t, h: t, r: 0.7 + t * 0.3 };
   },
 };
 
 export const textureKinds = Object.keys(painters);
 
-const cache = new Map<string, { map: THREE.Texture; normal: THREE.Texture }>();
+const cache = new Map<string, { map: THREE.Texture; normal: THREE.Texture; orm: THREE.Texture }>();
 
 function draw(spec: TextureSpec) {
   const key = JSON.stringify([spec.kind, spec.color, spec.color2, spec.seed]);
@@ -156,10 +158,15 @@ function draw(spec: TextureSpec) {
   const ctx = colorCanvas.getContext("2d")!;
   const img = ctx.createImageData(SIZE, SIZE);
   const height = new Float32Array(SIZE * SIZE);
+  // Rugosidade e metal no formato do glTF: verde = rugosidade, azul = metal (vermelho fica em branco).
+  const ormCanvas = document.createElement("canvas");
+  ormCanvas.width = ormCanvas.height = SIZE;
+  const octx = ormCanvas.getContext("2d")!;
+  const oimg = octx.createImageData(SIZE, SIZE);
   const c = new THREE.Color();
   for (let y = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++) {
-      const { t, h, tone } = paint(x / SIZE, y / SIZE, n);
+      const { t, h, tone, r, m } = paint(x / SIZE, y / SIZE, n);
       c.lerpColors(c1, c2, Math.min(1, Math.max(0, t)));
       if (tone !== undefined) c.multiplyScalar(0.88 + tone * 0.24);
       const i = (y * SIZE + x) * 4;
@@ -168,9 +175,14 @@ function draw(spec: TextureSpec) {
       img.data[i + 2] = Math.min(255, c.b * 255);
       img.data[i + 3] = 255;
       height[y * SIZE + x] = h;
+      oimg.data[i] = 255;
+      oimg.data[i + 1] = Math.round(Math.min(1, Math.max(0.02, r ?? 1)) * 255);
+      oimg.data[i + 2] = Math.round(Math.min(1, Math.max(0, m ?? 1)) * 255);
+      oimg.data[i + 3] = 255;
     }
   }
   ctx.putImageData(img, 0, 0);
+  octx.putImageData(oimg, 0, 0);
 
   // Mapa de normais a partir da altura (o glTF leva normal map, não bump map).
   const normalCanvas = document.createElement("canvas");
@@ -195,11 +207,12 @@ function draw(spec: TextureSpec) {
   const map = new THREE.CanvasTexture(colorCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
   const normal = new THREE.CanvasTexture(normalCanvas);
-  for (const t of [map, normal]) {
+  const orm = new THREE.CanvasTexture(ormCanvas);
+  for (const t of [map, normal, orm]) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.anisotropy = 8;
   }
-  const out = { map, normal };
+  const out = { map, normal, orm };
   cache.set(key, out);
   return out;
 }
@@ -212,7 +225,7 @@ export function applyTextures(root: THREE.Object3D) {
     for (const m of mats) {
       const spec = m.userData?.texture as TextureSpec | undefined;
       if (!spec) continue;
-      const { map, normal } = draw(spec);
+      const { map, normal, orm } = draw(spec);
       // Cada material ganha a sua cópia pra ter a própria escala, sem redesenhar a imagem.
       const repeat = 1 / Math.max(spec.scale, 0.01);
       m.map = map.clone();
@@ -220,6 +233,11 @@ export function applyTextures(root: THREE.Object3D) {
       m.normalMap = normal.clone();
       m.normalMap.repeat.set(repeat, repeat);
       m.normalScale.set(spec.bump, spec.bump);
+      // A mesma imagem nos dois: o exportador grava uma metallicRoughnessTexture só.
+      const pbr = orm.clone();
+      pbr.repeat.set(repeat, repeat);
+      m.roughnessMap = pbr;
+      m.metalnessMap = pbr;
       m.color.set("#ffffff");
       m.needsUpdate = true;
     }
