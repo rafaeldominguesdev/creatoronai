@@ -501,6 +501,38 @@ export function repeatObject(opts: { name: string; names: string[]; step?: Vec3;
   });
 }
 
+// Encosta a base do objeto na superfície de outro (terreno, mesa), na vertical do ponto de origem dele.
+export function restOn(name: string, targetName: string) {
+  const obj = find(name);
+  const target = find(targetName);
+  scene.updateMatrixWorld(true);
+  for (let p: THREE.Object3D | null = target; p; p = p.parent) {
+    if (p === obj) throw new Error(`"${targetName}" está dentro de "${name}"`);
+  }
+  const box = new THREE.Box3().setFromObject(obj);
+  if (box.isEmpty()) throw new Error(`"${name}" não tem peças pra apoiar`);
+  const at = obj.getWorldPosition(new THREE.Vector3());
+  const top = new THREE.Box3().setFromObject(target).max.y;
+  const ray = new THREE.Raycaster(new THREE.Vector3(at.x, top + 1, at.z), new THREE.Vector3(0, -1, 0));
+  const inside = new Set<THREE.Object3D>();
+  obj.traverse((o) => inside.add(o));
+  const hit = ray.intersectObject(target, true).find((h) => !inside.has(h.object));
+  if (!hit) throw new Error(`"${name}" está em x=${fmt(at.x)}, z=${fmt(at.z)} e "${targetName}" não passa por ali. Mude a posição.`);
+  const world = at.clone();
+  world.y += hit.point.y - box.min.y;
+  obj.position.copy(obj.parent!.worldToLocal(world));
+}
+
+// Desce ou sobe uma peça pra base ficar em y (no espaço do pai), depois que o relevo mudou o tamanho dela.
+export function seatPart(name: string, y: number) {
+  const obj = find(name) as THREE.Mesh;
+  obj.updateMatrix();
+  const geo = obj.geometry.clone().applyMatrix4(obj.matrix);
+  geo.computeBoundingBox();
+  obj.position.y += y - geo.boundingBox!.min.y;
+  geo.dispose();
+}
+
 // Formato que a janela usa pra reconstruir a cena com o ObjectLoader do three.js.
 export function snapshot(): unknown {
   return compile().toJSON();

@@ -82,6 +82,25 @@ await must("add_shape", { name: "tronco_1_casca", parent: "tronco_1", shape: { t
 await must("duplicate_object", { name: "tronco_1", newName: "tronco_2", position: [2, 0, 0] });
 assert.match(await must("describe_scene", { target: "tronco_2" }), /- tronco_2_casca \(cylinder\)/);
 
+// Apoiar no terreno: a base encosta no chão, mesmo com relevo; se não dá, nada fica pela metade.
+await must("clear_scene");
+await must("add_prefab", { kind: "terrain", seed: 3 });
+await must("add_shape", { name: "marco", shape: { type: "box", width: 0.02, height: 1, depth: 0.02 }, position: [2, 9, 2], rest_on: "terreno" });
+const ground = limits(await must("describe_scene"), "marco")[0][1];
+const pine = await must("add_prefab", { kind: "pine", position: [2, 50, 2], rest_on: "terreno" });
+near(limits(pine, "pinheiro")[0][1], ground, 0.02, "base do pinheiro");
+assert.ok(ground < 1 && ground > -1);
+const before = await must("describe_scene");
+await mustFail("add_prefab", { kind: "pine", position: [40, 0, 0], rest_on: "terreno" }, "não passa por ali");
+await mustFail("update_object", { name: "marco", position: [40, 0, 0], rest_on: "terreno" }, "não passa por ali");
+assert.equal(await must("describe_scene"), before, "erro no meio volta a cena");
+await must("undo");
+assert.doesNotMatch(await must("describe_scene"), /pinheiro/, "o erro não estraga o desfazer");
+
+// Pedra da biblioteca encosta no chão em qualquer variação.
+await must("clear_scene");
+for (let seed = 1; seed <= 4; seed++) near(limits(await must("add_prefab", { kind: "rock", name: `rocha${seed}`, seed }), `rocha${seed}`)[0][1], -0.03, 0.001, `pedra ${seed}`);
+
 // Luz própria e transparência vão no .glb.
 await must("clear_scene");
 assert.match(await must("add_shape", { name: "chama", shape: { type: "cone" }, color: "#ff8800", emissive: "#ff6600" }), /luz própria #ff6600/);

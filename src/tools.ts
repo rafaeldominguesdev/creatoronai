@@ -17,6 +17,7 @@ import {
   dropCheckpoint,
   duplicateObject,
   repeatObject,
+  restOn,
   setTexture,
   setSmart,
   freeName,
@@ -57,6 +58,11 @@ const look = {
   emissive: z.string().optional().describe("Luz própria em hex (fogo, lampião, olho, painel); #000000 = sem"),
   opacity: z.number().min(0).max(1).optional().describe("1 = sólido; menos que isso é transparente (vidro, água, fumaça)"),
 };
+const restOnField = z
+  .string()
+  .optional()
+  .describe("Nome do objeto (terreno, chão, mesa) onde apoiar: a base encosta na superfície dele naquele x/z, e o y é calculado");
+
 const segments = (def: number) => z.number().int().min(3).max(128).default(def);
 
 const shape = z.discriminatedUnion("type", [
@@ -263,8 +269,9 @@ export function createToolbox(hooks: Hooks): Toolbox {
       from: vec3.optional().describe("Ponto da base; com to, a peça (box, cylinder, cone ou capsule) vai de um ponto ao outro, no espaço do pai: o comprimento, a posição e a rotação são calculados"),
       to: vec3.optional().describe("Ponto da ponta"),
       ...transform,
+      rest_on: restOnField,
     },
-    ({ name, shape, color, metalness, roughness, flat, parent, from, to, position, rotation, scale, emissive, opacity }) => {
+    ({ name, shape, color, metalness, roughness, flat, parent, from, to, position, rotation, scale, emissive, opacity, rest_on }) => {
       const finalName = name ?? freeName(shapeNames[shape.type]);
       if (from || to) {
         if (!from || !to) throw new Error("from e to andam juntos: mande os dois pontos");
@@ -282,6 +289,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
         rotation = [euler.x, euler.y, euler.z].map((r) => THREE.MathUtils.radToDeg(r)) as [number, number, number];
       }
       addShape({ name: finalName, shape, material: { color, metalness, roughness, flat, emissive, opacity }, parent, position, rotation, scale });
+      if (rest_on) restOn(finalName, rest_on);
       return `"${finalName}" criado.\n${describeChange(finalName)}`;
     },
   );
@@ -630,9 +638,11 @@ export function createToolbox(hooks: Hooks): Toolbox {
       rotation: vec3.optional(),
       scale: vec3.optional(),
       seed: z.number().int().default(1),
+      rest_on: restOnField,
     },
     async (args) => {
       const name = await addPrefab(args);
+      if (args.rest_on) restOn(name, args.rest_on);
       return `Criado "${name}" (${prefabLabels[args.kind]}).\n${describeChange(name)}`;
     },
   );
@@ -663,9 +673,11 @@ export function createToolbox(hooks: Hooks): Toolbox {
       roughness: z.number().min(0).max(1).optional(),
       ...look,
       ...transform,
+      rest_on: restOnField,
     },
     (args) => {
       updateObject(args);
+      if (args.rest_on) restOn(args.newName ?? args.name, args.rest_on);
       return `"${args.newName ?? args.name}" atualizado.\n${describeChange(args.newName ?? args.name)}`;
     },
   );
@@ -684,6 +696,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       turn: z.number().optional().describe("Graus que cada cópia gira em volta de center, em relação à anterior"),
       center: vec3.optional().describe("Centro do giro, no espaço do pai (padrão [0,0,0])"),
       axis: z.enum(["x", "y", "z"]).default("y").describe("Eixo do giro"),
+      rest_on: restOnField,
     },
     (args) => {
       if (args.count > 1 || args.step || args.turn !== undefined) {
@@ -693,11 +706,13 @@ export function createToolbox(hooks: Hooks): Toolbox {
         const names: string[] = [];
         for (let i = 1; names.length < args.count; i++) if (!scene.getObjectByName(`${base}_${i}`)) names.push(`${base}_${i}`);
         repeatObject({ ...args, names });
+        if (args.rest_on) for (const n of names) restOn(n, args.rest_on);
         const last = names[names.length - 1];
         return `${names.length} cópia(s) de "${args.name}": ${names.join(", ")}. A última:\n${describeChange(last)}`;
       }
       const newName = args.newName ?? freeName(args.name.replace(/\.\d{3}$/, ""));
       duplicateObject({ ...args, newName });
+      if (args.rest_on) restOn(newName, args.rest_on);
       return `"${newName}" criado a partir de "${args.name}".\n${describeChange(newName)}`;
     },
   );

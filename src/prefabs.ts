@@ -8,6 +8,7 @@ import {
   bindToBone,
   extrudeFaces,
   freeName,
+  seatPart,
   setTexture,
   subdivideMesh,
   type ShapeSpec,
@@ -90,6 +91,7 @@ const recipes: Record<string, { label: string; build: (ctx: Ctx) => Promise<void
       });
       await subdivideMesh(r, 2, true);
       await addDetail(r, 0.09, 2.2, 5, Math.floor(ctx.rand() * 1000));
+      seatPart(r, -0.03);
       texture(r, "stone", "#a3a39e", "#5b5c60", 0.6, 1.4, Math.floor(ctx.rand() * 50));
     },
   },
