@@ -509,7 +509,7 @@ export function restOn(name: string, targetName: string) {
   for (let p: THREE.Object3D | null = target; p; p = p.parent) {
     if (p === obj) throw new Error(`"${targetName}" está dentro de "${name}"`);
   }
-  const box = new THREE.Box3().setFromObject(obj);
+  const box = worldBox(obj);
   if (box.isEmpty()) throw new Error(`"${name}" não tem peças pra apoiar`);
   const at = obj.getWorldPosition(new THREE.Vector3());
   const top = new THREE.Box3().setFromObject(target).max.y;
@@ -788,13 +788,18 @@ function mergeSkinned(out: THREE.Scene, skeleton: THREE.Skeleton) {
 const fmt = (n: number) => Number(n.toFixed(3));
 const v3 = (v: THREE.Vector3 | THREE.Euler, f = (n: number) => n) => `[${fmt(f(v.x))}, ${fmt(f(v.y))}, ${fmt(f(v.z))}]`;
 
+// Caixa no mundo medida vértice por vértice: a rápida cresce quando a peça está girada.
+function worldBox(obj: THREE.Object3D): THREE.Box3 {
+  return new THREE.Box3().setFromObject(obj, true);
+}
+
 function describeOne(obj: THREE.Object3D, depth: number, deep = true): string[] {
   const pad = "  ".repeat(depth);
   const kind = obj instanceof THREE.Bone ? "osso" : obj instanceof THREE.Mesh ? (obj.userData.shape === "mesh" ? `malha editada de ${obj.userData.base ?? "forma"}` : obj.userData.shape ?? "mesh") : "grupo";
   const parts = [`${pad}- ${obj.name} (${kind}) pos ${v3(obj.position)}`];
   if (obj.rotation.x || obj.rotation.y || obj.rotation.z) parts.push(`rot ${v3(obj.rotation, rad)}°`);
   if ([obj.scale.x, obj.scale.y, obj.scale.z].some((n) => fmt(n) !== 1)) parts.push(`escala ${v3(obj.scale)}`);
-  const box = new THREE.Box3().setFromObject(obj);
+  const box = worldBox(obj);
   if (!box.isEmpty()) {
     const size = box.getSize(new THREE.Vector3());
     parts.push(`tamanho ${v3(size)} de ${v3(box.min)} a ${v3(box.max)}`);
@@ -827,7 +832,7 @@ function describeOne(obj: THREE.Object3D, depth: number, deep = true): string[] 
 }
 
 function sceneTotals(): string {
-  const all = new THREE.Box3().setFromObject(scene);
+  const all = worldBox(scene);
   let pieces = 0;
   let tris = 0;
   scene.traverse((o) => {

@@ -123,6 +123,13 @@ assert.ok(lit.length > 330, `o piso ocupa ${lit.length} de 400 pixels de largura
 const middle = row.slice(100, 300);
 assert.ok(Math.max(...middle) - Math.min(...middle) < 25, `a grade risca o piso (${Math.min(...middle)} a ${Math.max(...middle)})`);
 
+// Tamanho de peça girada é o de verdade (um cilindro girado em Y continua com o mesmo diâmetro).
+await must("clear_scene");
+await must("add_group", { name: "giro", rotation: [0, 25, 0] });
+const base = await must("add_shape", { name: "base", parent: "giro", shape: { type: "cylinder", radiusTop: 0.5, radiusBottom: 0.5, height: 0.1, segments: 64 } });
+const [b0, b1] = limits(base, "base");
+near(b1[0] - b0[0], 1, 0.01, "diâmetro da base girada");
+
 await client.close();
 await rm(dir, { recursive: true, force: true });
 console.log("ok: tropeços de uso real");
