@@ -98,7 +98,8 @@ const painters: Record<string, Painter> = {
   },
   metal: (u, v, n) => {
     const brushed = n(u * 0.05, v, 64, 3);
-    const scratch = n(u, v, 8, 4) > 0.72 ? 0.25 : 0;
+    // Riscos finos e compridos (linhas onde o ruído cruza o meio), não manchas.
+    const scratch = Math.abs(n(u * 0.35, v * 2, 6, 3) - 0.5) < 0.006 || Math.abs(n(u * 2, v * 0.35, 6, 3) - 0.5) < 0.004 ? 0.25 : 0;
     return { t: brushed * 0.35 + scratch, h: 0.5 + brushed * 0.1 - scratch * 0.2, r: scratch ? 1 : 0.5 + brushed * 0.25 };
   },
   grass: (u, v, n) => {
