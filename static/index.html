@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>CreatorOnAI</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #111317; overflow: hidden; font: 12px/1.4 -apple-system, system-ui, sans-serif; color: #c9ced6; }
+  canvas { display: block; }
+  #bar { position: fixed; top: 0; left: 0; right: 0; height: 36px; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 84px; border-bottom: 1px solid #1f2329; background: #15171c; -webkit-app-region: drag; }
+  #bar button { -webkit-app-region: no-drag; background: transparent; color: #9aa1ab; border: 1px solid transparent; border-radius: 4px; padding: 3px 8px; font: inherit; cursor: pointer; }
+  #bar button:hover { color: #e6e9ee; }
+  #bar button.on { color: #e6e9ee; border-color: #2c313a; background: #1c1f25; }
+  #sel { margin-left: auto; color: #7d8590; }
+  #empty { position: fixed; inset: 36px 0 0 0; display: flex; align-items: center; justify-content: center; color: #5c636e; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button data-mode="translate" class="on" title="Mover (W)">Mover</button>
+  <button data-mode="rotate" title="Girar (E)">Girar</button>
+  <button data-mode="scale" title="Escalar (R)">Escalar</button>
+  <span id="sel"></span>
+</div>
+<div id="empty">Cena vazia. Peça ao Claude Code pra modelar algo.</div>
+<script type="module" src="../dist/viewer.js"></script>
+</body>
+</html>
