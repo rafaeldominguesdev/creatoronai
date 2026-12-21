@@ -20,7 +20,11 @@ A janela abre quando o Claude começa a modelar. Dá pra girar a câmera, clicar
 
 | Ferramenta | Pra quê |
 |---|---|
-| `add_shape` | caixa, esfera, cilindro, cone, rosca, cápsula, extrusão de contorno 2D, torno |
+| `add_shape` | caixa, esfera, cilindro, cone, rosca, cápsula, plano, extrusão de contorno 2D, torno |
+| `add_prefab` | 15 modelos prontos: árvore, pinheiro, arbusto, pedra, cogumelo, terreno, casa, cerca, tocha, caixote, barril, baú, espada, escudo, personagem |
+| `extrude_faces`, `deform_mesh`, `subdivide`, `add_detail`, `smooth_mesh`, `simplify_mesh` | editar a malha: puxar faces, esculpir, mais ou menos polígonos, relevo |
+| `set_texture` | 12 texturas geradas pelo app, com relevo, que vão junto no .glb |
+| `undo`, `redo`, `update_shape`, `get_selection`, `select_object` | histórico, medidas da forma e o que a pessoa selecionou |
 | `add_group`, `update_object`, `duplicate_object`, `delete_object`, `clear_scene` | montar e editar |
 | `add_bone`, `bind_to_bone`, `unbind` | esqueleto e peças presas nos ossos |
 | `add_animation`, `delete_animation` | animação por quadros-chave |

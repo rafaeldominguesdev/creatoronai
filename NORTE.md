@@ -32,10 +32,10 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 
 ## Foco agora
 - Fazendo: nada
-- Próximo passo: salvar e abrir projeto (agora que dá pra modelar na mão, perder a cena ao fechar dói); depois abrir os .glb na Unity
+- Próximo passo: salvar e abrir projeto (com biblioteca, malha e textura, perder a cena ao fechar dói mais ainda); depois abrir os .glb na Unity
 
 ## Estado
-21/12: v1 quase fechado. 18 ferramentas MCP; `npm test`, `npm run test:godot` e `npm run test:app` passam. Uma sessão real do Claude Code (`claude -p`, só com as ferramentas do CreatorOnAI) fez sozinha uma espada (31s) e um personagem de 8 ossos com animação walk (1min52s); os dois abriram na Godot 4.8. Empacotado em release/CreatorOnAI.app (assinatura ad-hoc). Unity não está instalada. Janela virou editor completo (21/12), 22 ferramentas MCP, `npm test` inclui 19 passos de interface.
+21/12: v1 quase fechado. 18 ferramentas MCP; `npm test`, `npm run test:godot` e `npm run test:app` passam. Uma sessão real do Claude Code (`claude -p`, só com as ferramentas do CreatorOnAI) fez sozinha uma espada (31s) e um personagem de 8 ossos com animação walk (1min52s); os dois abriram na Godot 4.8. Empacotado em release/CreatorOnAI.app (assinatura ad-hoc). Unity não está instalada. Janela virou editor completo (21/12). Depois (21/12): edição de malha (extrudar, esculpir, subdividir, relevo, alisar, simplificar), 12 texturas procedurais com relevo embutidas no .glb, biblioteca de 15 modelos prontos (inclui terreno e personagem com walk/idle), barra de menus, modos material/sólido/arame/raio-X, abas de propriedades e painéis redimensionáveis. 30 ferramentas MCP; `npm test` tem 6 suítes (30 passos de interface); .glb com textura, malha e biblioteca abrem na Godot.
 
 ## Decisões
 - 2026-12-21 — projeto criado
@@ -48,6 +48,9 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - 2026-12-21 — linguagens: TypeScript (app, MCP, interface) + GLSL (desenho) agora; Rust→WebAssembly quando entrar geometria pesada (terreno grande, booleanas); fica no Electron em vez de Tauri porque a janela escondida das fotos da IA é o ponto fraco do Tauri no macOS — usuário pediu "melhores linguagens pro negócio"
 - 2026-12-21 — setas laranja por IA (campo opcional agent) — pra pessoa ver quando e onde o Claude está mexendo
 - 2026-12-21 — describe_scene dá medidas por pose — o Claude real reclamou que a foto de lado não mostra se o pé encosta no chão
+- 2026-12-21 — edição de malha de verdade (puxar faces, esculpir, subdividir até 1,5 milhão de triângulos) — pedido do usuário ("puxar uma parte pra dentro ou pra fora, escolher o tamanho dos polígonos")
+- 2026-12-21 — texturas procedurais desenhadas pelo app (sem imagem externa) e o .glb passou a ser montado na janela escondida, que sabe desenhar — pedido "textura tudo"
+- 2026-12-21 — biblioteca de modelos prontos feita com as mesmas peças das ferramentas, pra IA e pessoa editarem depois — usuário escolheu na lista de "interface simples demais"
 
 ## Depois (backlog fora do v1)
 - Exportar .fbx, .obj, .stl e outros formatos (rumo ao "qualquer formato")
@@ -55,6 +58,6 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - Pintura de textura detalhada
 - Importar modelos existentes pra IA editar
 - Pesos suaves entre ossos (pele que dobra, em vez de peças rígidas)
-- Diminuir o app (289 MB): empacotar o código num arquivo só, sem node_modules
+- Diminuir o app (257 MB, quase tudo é o Chromium do Electron)
 - Salvar e abrir projeto (hoje a cena some quando a sessão fecha; só o .glb fica)
-- Terreno (relevo) e ambientação (espalhar árvores, pedras) — pedido do usuário: o app servir pra tudo do jogo (ambiente, terreno, personagem, itens)
+- Ambientação (espalhar árvores e pedras em cima do terreno de forma automática) — pedido do usuário: o app servir pra tudo do jogo; terreno com relevo já existe na biblioteca
