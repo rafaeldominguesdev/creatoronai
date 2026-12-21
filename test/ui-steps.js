@@ -315,5 +315,23 @@
   const saved = (p) => p.accent === "magenta" && p.unit === "cm" && p.snapMove === true;
   check("ajustes ficam gravados (localStorage e arquivo)", saved(local) && saved(file), JSON.stringify(file));
 
+  // Projeto: nome na barra, ponto de alteração, Arquivo com salvar e abrir, e salvar pela mesma ferramenta da IA.
+  check("barra mostra o projeto sem título com alteração", $("#proj-name").textContent === "Sem título" && !$("#proj-dot").hidden);
+  document.querySelector('[data-menu="file"]').click();
+  await wait(50);
+  const fileItems = [...document.querySelectorAll("#bar-pop button")].map((b) => b.textContent);
+  check("Arquivo tem novo, abrir, salvar e salvar como", ["Novo projeto", "Abrir", "Salvar", "Salvar como"].every((t) => fileItems.some((x) => x.includes(t))), fileItems.join(" | "));
+  key("Escape");
+  const info = await window.creator.appInfo();
+  const savedRes = await window.creator.invoke("save_project", { path: `${info.userData}/teste-ui.creator` });
+  await wait(150);
+  check("salvar dá nome ao projeto e tira o ponto", !savedRes.isError && $("#proj-name").textContent === "teste-ui" && $("#proj-dot").hidden, savedRes.content[0].text);
+  await window.creator.invoke("add_shape", { name: "depois_de_salvar", shape: { type: "box" } });
+  await wait(150);
+  check("mudar depois de salvar mostra o ponto de novo", !$("#proj-dot").hidden);
+  await window.creator.invoke("open_project", { path: `${info.userData}/teste-ui.creator` });
+  await wait(300);
+  check("abrir volta a cena salva", !document.querySelector('.row[data-name="depois_de_salvar"]') && $("#proj-dot").hidden);
+
   return checks;
 })();
