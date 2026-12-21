@@ -138,28 +138,27 @@ function build(mesh: THREE.Mesh, spec: SmartSpec, neighbors: Float32Array[], siz
     cavityRadius: edgeRadius * 1.8,
     aoDistance,
     aoRays: 20,
-    maxTriangles: 40000,
+    maxTriangles: 60000,
   });
   const masks = layerMasks(baked, spec, size);
 
   const col = (which: "base" | "wear" | "dirt" | "top") => new THREE.Color(layerOf(spec, which).color);
   const baseC = col("base"), wearC = col("wear"), dirtC = col("dirt"), topC = col("top");
-  const n = baked.points.length / 3;
-  const colors = new Float32Array(n * 3);
   const c = new THREE.Color();
   const topAlt = new THREE.Color();
-  for (let i = 0; i < n; i++) {
+  // Cor de um vértice com o peso de cada camada.
+  const paint = (i: number, wear: number, dirt: number, top: number, out: Float32Array, at: number) => {
     // Tinta/madeira nunca é de uma cor só: variação larga e suave do tom.
     c.copy(baseC).multiplyScalar(1 + masks.tone[i] * preset.tone);
-    c.lerp(wearC, masks.wear[i]);
-    c.lerp(dirtC, masks.dirt[i]);
+    c.lerp(wearC, wear);
+    c.lerp(dirtC, dirt);
     // A camada de cima também varia (musgo mais claro e mais escuro, ferrugem manchada).
-    c.lerp(topAlt.copy(topC).multiplyScalar(0.8 + masks.tone[i] * 0.5 + 0.2 * masks.wear[i]), masks.top[i]);
+    c.lerp(topAlt.copy(topC).multiplyScalar(0.8 + masks.tone[i] * 0.5 + 0.2 * masks.wear[i]), top);
     // COLOR_0 do glTF tem que ficar entre 0 e 1.
-    colors[i * 3] = Math.min(1, Math.max(0, c.r));
-    colors[i * 3 + 1] = Math.min(1, Math.max(0, c.g));
-    colors[i * 3 + 2] = Math.min(1, Math.max(0, c.b));
-  }
+    out[at] = Math.min(1, Math.max(0, c.r));
+    out[at + 1] = Math.min(1, Math.max(0, c.g));
+    out[at + 2] = Math.min(1, Math.max(0, c.b));
+  };
 
   // Cada triângulo vai pro material da camada que domina nele (só quando a camada muda rugosidade ou metal).
   const geo = baked.geometry;
@@ -167,7 +166,8 @@ function build(mesh: THREE.Mesh, spec: SmartSpec, neighbors: Float32Array[], siz
   const differs = (which: "wear" | "dirt" | "top") => {
     const a = layerOf(spec, "base");
     const b = layerOf(spec, which);
-    return Math.abs(a.roughness - b.roughness) > 0.08 || Math.abs(a.metalness - b.metalness) > 0.2 || a.detail.kind !== b.detail.kind;
+    // Só troca de material quando muda o brilho de verdade; o resto a cor de vértice resolve sem degrau.
+    return Math.abs(a.roughness - b.roughness) > 0.15 || Math.abs(a.metalness - b.metalness) > 0.2;
   };
   const order: ("base" | "wear" | "dirt" | "top")[] = ["base", "wear", "dirt", "top"];
   const pick = new Uint8Array(tris);
@@ -177,6 +177,10 @@ function build(mesh: THREE.Mesh, spec: SmartSpec, neighbors: Float32Array[], siz
     else if (avg(masks.dirt) > 0.7 && differs("dirt")) pick[t] = 2;
     else if (avg(masks.wear) > 0.5 && differs("wear")) pick[t] = 1;
   }
+  // Camada dura que troca de material: a cor acompanha o material do triângulo, pra borda
+  // da lasca ficar limpa (metal de um lado, tinta do outro) em vez de uma franja clara e fosca.
+  const hard = { wear: differs("wear"), dirt: differs("dirt") && !preset.dirt.soft, top: differs("top") && !preset.top.soft };
+  const follow = (m: number, on: boolean, isHard: boolean) => (!isHard ? m : on ? Math.max(m, 0.92) : m * 0.2);
 
   // Reordena os triângulos por camada pra virar grupos contínuos (um primitivo por material no glTF).
   const used = [0, 1, 2, 3].filter((k) => pick.includes(k));
@@ -196,7 +200,7 @@ function build(mesh: THREE.Mesh, spec: SmartSpec, neighbors: Float32Array[], siz
           for (let s = 0; s < a.itemSize; s++) dst[ai][v * a.itemSize + s] = (a.array as ArrayLike<number>)[from * a.itemSize + s];
         });
         const w = baked.weld[from];
-        color.set(colors.subarray(w * 3, w * 3 + 3), v * 3);
+        paint(w, follow(masks.wear[w], k === 1, hard.wear), follow(masks.dirt[w], k === 2, hard.dirt), follow(masks.top[w], k === 3, hard.top), color, v * 3);
         v++;
       }
     }
@@ -236,8 +240,7 @@ function layerMasks(b: Baked, spec: SmartSpec, size: number) {
     // Desgaste: a faixa da quina fica mais larga ou some conforme o ruído, e as bordas viram lascas.
     if (spec.wear > 0) {
       const chip = Math.sqrt(b.edge[i]) * (0.75 + nWear * 1.8) + nChip * 0.22;
-      const thr = 1 - spec.wear * 0.75;
-      wear[i] = smooth(thr - 0.03, thr + 0.03, chip);
+      wear[i] = chip;
     }
 
     // Sujeira: cantos, oclusão e um pouco embaixo (onde a água e a poeira juntam).
@@ -246,8 +249,7 @@ function layerMasks(b: Baked, spec: SmartSpec, size: number) {
       const where = Math.max(cav, occ) + low * 0.55;
       if (preset.dirt.soft) dirt[i] = Math.min(0.88, where * (0.65 + nDirt * 1.4 + nFine * 0.3) * spec.dirt * 1.8);
       else {
-        const thr = 1.1 - spec.dirt * 0.95;
-        dirt[i] = smooth(thr - 0.1, thr + 0.1, where * 1.1 + nDirt * 1.5 + nFine * 0.3);
+        dirt[i] = where * 1.1 + nDirt * 1.5 + nFine * 0.3;
       }
     }
 
@@ -256,11 +258,28 @@ function layerMasks(b: Baked, spec: SmartSpec, size: number) {
       const facing = smooth(0.25, 0.95, up);
       if (preset.top.soft) top[i] = Math.min(0.6, facing * (0.55 + nTop * 1.1 + nFine * 0.35) * spec.top * 1.4 + cav * facing * 0.2);
       else {
-        const thr = 1.15 - spec.top * 0.9;
         const lift = smooth(0.35, 0.95, up);
-        top[i] = smooth(thr - 0.08, thr + 0.08, lift * 1.3 + nTop * 0.9 + nFine * 0.2 + (cav + occ * 0.5) * Math.max(0, up + 0.2) * 0.6);
+        top[i] = (lift * 1.3 + nTop * 0.9 + nFine * 0.2 + (cav + occ * 0.5) * Math.max(0, up + 0.2) * 0.6);
       }
     }
   }
+  // Média com os vizinhos antes do corte: some o vértice solto aceso (o "+" no meio da face)
+  // sem afinar as faixas. Os valores das camadas duras ainda são "quanto falta pro corte".
+  for (const m of [wear, dirt, top]) {
+    const prev = m.slice();
+    for (let i = 0; i < n; i++) {
+      const s0 = b.adjStart[i], s1 = b.adjStart[i + 1];
+      if (s1 === s0) continue;
+      let sum = 0;
+      for (let k = s0; k < s1; k++) sum += prev[b.adj[k]];
+      m[i] = prev[i] * 0.5 + (sum / (s1 - s0)) * 0.5;
+    }
+  }
+  const cut = (m: Float32Array, thr: number, w: number) => {
+    for (let i = 0; i < n; i++) m[i] = smooth(thr - w, thr + w, m[i]);
+  };
+  if (spec.wear > 0) cut(wear, 1 - spec.wear * 0.85, 0.03);
+  if (spec.dirt > 0 && !preset.dirt.soft) cut(dirt, 1.1 - spec.dirt * 0.95, 0.1);
+  if (spec.top > 0 && !preset.top.soft) cut(top, 1.15 - spec.top * 0.9, 0.08);
   return { wear, dirt, top, tone };
 }

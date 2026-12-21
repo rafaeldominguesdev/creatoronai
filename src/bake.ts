@@ -28,6 +28,9 @@ export interface Baked {
   edge: Float32Array;
   cavity: Float32Array;
   ao: Float32Array;
+  // Vizinhos de cada vértice soldado (formato CSR: adjStart[i]..adjStart[i+1] em adj).
+  adjStart: Uint32Array;
+  adj: Uint32Array;
   // Limites no mundo, pra sujeira que junta embaixo.
   minY: number;
   maxY: number;
@@ -393,8 +396,8 @@ export function bake(mesh: THREE.Mesh, neighbors: Float32Array[], opts: BakeOpti
   src.computeBoundingBox();
   const size = src.boundingBox!.clone().applyMatrix4(matrix).getSize(new THREE.Vector3()).length();
   const coarse = THREE.MathUtils.clamp(size / 24, 0.02, 0.15);
-  const fine = THREE.MathUtils.clamp(opts.edgeRadius / 3, 0.003, 0.02);
-  const geometry = tessellate(src, matrix, coarse, fine, Math.max(opts.edgeRadius, opts.cavityRadius) * 1.2, opts.maxTriangles);
+  const fine = THREE.MathUtils.clamp(opts.edgeRadius / 3.5, 0.003, 0.015);
+  const geometry = tessellate(src, matrix, coarse, fine, opts.edgeRadius * 1.1, opts.maxTriangles);
 
   // Solda por posição no mundo; normal de cada ponto = média das faces em volta, pesada pela área.
   const pos = geometry.getAttribute("position");
@@ -442,11 +445,35 @@ export function bake(mesh: THREE.Mesh, neighbors: Float32Array[], opts: BakeOpti
     normals[i * 3 + 2] /= l;
   }
 
+  const sets = Array.from({ length: n }, () => new Set<number>());
+  for (let t = 0; t < pos.count / 3; t++) {
+    const [a, b, c] = [weld[t * 3], weld[t * 3 + 1], weld[t * 3 + 2]];
+    sets[a].add(b).add(c);
+    sets[b].add(a).add(c);
+    sets[c].add(a).add(b);
+  }
+  const adjStart = new Uint32Array(n + 1);
+  for (let i = 0; i < n; i++) adjStart[i + 1] = adjStart[i] + sets[i].size;
+  const adj = new Uint32Array(adjStart[n]);
+  sets.forEach((set, i) => adj.set([...set], adjStart[i]));
+  // Média com os vizinhos: polos e leques de triângulos não viram pico isolado.
+  const relax = (v: Float32Array) => {
+    const out = new Float32Array(v.length);
+    for (let i = 0; i < n; i++) {
+      const s0 = adjStart[i], s1 = adjStart[i + 1];
+      let sum = 0;
+      for (let k = s0; k < s1; k++) sum += v[adj[k]];
+      out[i] = s1 > s0 ? v[i] * 0.4 + (sum / (s1 - s0)) * 0.6 : v[i];
+    }
+    return out;
+  };
+
   const grid = new Grid(points, Math.max(opts.edgeRadius, opts.cavityRadius));
-  const edgeC = curvature(points, normals, areas, grid, opts.edgeRadius);
-  const cavC = curvature(points, normals, areas, grid, opts.cavityRadius);
-  const edge = edgeC.map((c) => Math.min(1, Math.max(0, c)));
-  const cavity = cavC.map((c) => Math.min(1, Math.max(0, -c)));
+  const edgeC = relax(curvature(points, normals, areas, grid, opts.edgeRadius));
+  const cavC = relax(curvature(points, normals, areas, grid, opts.cavityRadius));
+  // Curva larga (esfera, cápsula) não é quina: só a curvatura acima de 0,2 conta.
+  const edge = edgeC.map((c) => Math.min(1, Math.max(0, (c - 0.2) / 0.8)));
+  const cavity = cavC.map((c) => Math.min(1, Math.max(0, (-c - 0.1) / 0.9)));
 
   const all = [tris, ...neighbors];
   const merged = new Float32Array(all.reduce((s, a) => s + a.length, 0));
@@ -476,5 +503,5 @@ export function bake(mesh: THREE.Mesh, neighbors: Float32Array[], opts: BakeOpti
     minY = Math.min(minY, points[i * 3 + 1]);
     maxY = Math.max(maxY, points[i * 3 + 1]);
   }
-  return { geometry, weld, points, normals, local: new Float32Array(loc), edge, cavity, ao, minY, maxY };
+  return { geometry, weld, points, normals, local: new Float32Array(loc), edge, cavity, ao, adjStart, adj, minY, maxY };
 }
