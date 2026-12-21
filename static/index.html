@@ -13,8 +13,15 @@
       <svg class="mark" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 20.5 7.25v9.5L12 21.5 3.5 16.75v-9.5z"/><path d="M12 12 20.5 7.25M12 12v9.5M12 12 3.5 7.25" opacity=".45"/></svg>
       <span>CreatorOnAI</span>
     </div>
+    <nav id="menubar" class="menubar" aria-label="Menus">
+      <button data-menu="file" aria-haspopup="menu">Arquivo</button>
+      <button data-menu="edit" aria-haspopup="menu">Editar</button>
+      <button id="btn-add" data-menu="add" aria-haspopup="menu">Adicionar</button>
+      <button data-menu="object" aria-haspopup="menu">Objeto</button>
+      <button data-menu="mesh" aria-haspopup="menu">Malha</button>
+      <button data-menu="view" aria-haspopup="menu">Vista</button>
+    </nav>
     <nav class="menu" aria-label="Ações">
-      <button id="btn-add" class="btn" aria-haspopup="menu"><span data-icon="plus"></span>Adicionar<kbd>⇧A</kbd></button>
       <span class="sep"></span>
       <button id="btn-undo" class="btn icon-only" aria-label="Desfazer" data-tip="Desfazer (⌘Z)"><span data-icon="undo"></span></button>
       <button id="btn-redo" class="btn icon-only" aria-label="Refazer" data-tip="Refazer (⇧⌘Z)"><span data-icon="redo"></span></button>
@@ -39,23 +46,34 @@
         <button id="tool-grid" aria-label="Mostrar chão" data-tip="Chão" aria-pressed="true"><span data-icon="grid"></span></button>
       </div>
       <div class="vp-label"><span id="vp-view">Perspectiva</span><span id="vp-sel"></span></div>
+      <div id="shading" class="seg" role="radiogroup" aria-label="Modo de visualização">
+        <button role="radio" data-shading="material" aria-label="Material" data-tip="Material, com texturas (Z)"><span data-icon="material"></span></button>
+        <button role="radio" data-shading="solid" aria-label="Sólido" data-tip="Sólido, só a forma (Z)"><span data-icon="solid"></span></button>
+        <button role="radio" data-shading="wire" aria-label="Arame" data-tip="Arame, mostra os polígonos (Z)"><span data-icon="wire"></span></button>
+        <button role="radio" data-shading="xray" aria-label="Raio-X" data-tip="Raio-X, vê através (Z)"><span data-icon="xray"></span></button>
+      </div>
+      <div id="vp-stats" class="vp-stats mono"></div>
       <div id="empty" class="empty" hidden>
         <p class="empty-title">Cena vazia</p>
         <p>Peça um modelo ao Claude Code ou comece na mão com <kbd>⇧A</kbd>.</p>
       </div>
     </section>
 
+    <div id="rz-side" class="rz rz-v" role="separator" aria-orientation="vertical" aria-label="Redimensionar lateral"></div>
     <aside id="side">
       <div class="panel outliner">
         <div class="tabs" role="tablist">
           <button role="tab" data-tab="scene" aria-selected="true"><span data-icon="layers"></span>Cena<span id="count" class="count"></span></button>
+          <button role="tab" data-tab="library" aria-selected="false"><span data-icon="library"></span>Biblioteca</button>
           <button role="tab" data-tab="activity" aria-selected="false"><span data-icon="activity"></span>Atividade<span id="act-count" class="count"></span></button>
         </div>
         <div id="outliner" class="tree" role="tree" aria-label="Objetos da cena"></div>
+        <div id="library" class="library" hidden></div>
         <div id="activity" class="log" hidden></div>
       </div>
+      <div id="rz-split" class="rz rz-h" role="separator" aria-orientation="horizontal" aria-label="Redimensionar painéis"></div>
       <div class="panel props">
-        <div class="panel-head">Propriedades</div>
+        <div class="panel-head">Propriedades<span id="ptabs" class="ptabs" role="tablist" aria-label="Seções"></span></div>
         <div id="props" class="props-body"></div>
       </div>
     </aside>
@@ -76,6 +94,7 @@
 </div>
 
 <div id="add-menu" class="popover menu-pop" role="menu" hidden></div>
+<div id="bar-pop" class="popover menu-pop" role="menu" hidden></div>
 <div id="conn-pop" class="popover conn-pop" role="dialog" hidden></div>
 <div id="toast" class="toast" role="status" hidden></div>
 <div id="tip" class="tip" hidden></div>
