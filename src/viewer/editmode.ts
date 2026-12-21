@@ -4,6 +4,7 @@ import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js
 import { topology, type Topology } from "../topology.js";
 import type { ToolResult } from "./viewer.js";
 import { icon } from "./icons.js";
+import { shown, stored, unitTag } from "./settings.js";
 
 // Modo de edição da janela: vértices, arestas e faces da peça, com os mesmos números do get_mesh.
 // Tudo que muda a malha passa pelo edit_mesh, a mesma ferramenta da IA.
@@ -690,7 +691,7 @@ export function createEditMode(ctx: EditCtx) {
     selectionChanged();
   }
 
-  // Operações: os mesmos parâmetros do edit_mesh, com os valores do painel.
+  // Operações: os mesmos parâmetros do edit_mesh, com os valores do painel (comprimentos sempre em metros).
   const params = { distance: 0.1, amount: 0.25, width: 0.05, cuts: 1, keep: "+" };
   const hasSel = () => active && selectedVerts().size > 0;
 
@@ -761,7 +762,9 @@ export function createEditMode(ctx: EditCtx) {
     const nv = topo.pos.length / 3;
     const modes: [EditKind, string, string][] = [["vert", "Vértice", "vertMode"], ["edge", "Aresta", "edgeMode"], ["face", "Face", "faceMode"]];
     const field = (id: string, label: string, value: number, step: number, min: number, max = "") =>
-      `<label>${label}<input type="number" id="${id}" value="${value}" step="${step}" min="${min}" ${max ? `max="${max}"` : ""}></label>`;
+      `<label><span>${label}</span><input type="number" id="${id}" value="${value}" step="${step}" min="${min}" ${max ? `max="${max}"` : ""}></label>`;
+    const lenField = (id: string, key: string, label: string, value: number, step: number, min: number) =>
+      field(id, label + unitTag(key), shown(key, value), shown(key, step), shown(key, min));
     const opRow = (fieldHtml: string, id: string, ic: string, label: string, k: string) =>
       `<div class="op"><div class="fields">${fieldHtml}</div><button class="btn" id="${id}">${icon(ic, 14)}${label}<kbd>${k}</kbd></button></div>`;
     const btn = (id: string, ic: string, label: string, k = "", cls = "") => `<button class="btn ${cls}" id="${id}">${icon(ic, 14)}${label}${k ? `<kbd>${k}</kbd>` : ""}</button>`;
@@ -772,9 +775,9 @@ export function createEditMode(ctx: EditCtx) {
         .join("")}</div>` +
       `<div class="stat-line"><span id="e-count">${countText()}</span><b>${nv.toLocaleString("pt-BR")} vértices · ${nf.toLocaleString("pt-BR")} faces</b></div>` +
       `</div><div class="sec"><div class="sec-title">Operações</div>` +
-      opRow(field("e-distance", "Distância (m)", params.distance, 0.01, -100), "e-extrude", "extrudeUp", "Extrudar", "E") +
+      opRow(lenField("e-distance", "edit.distance", "Distância", params.distance, 0.01, -100), "e-extrude", "extrudeUp", "Extrudar", "E") +
       opRow(field("e-amount", "Quanto encolhe (0 a 1)", params.amount, 0.05, 0.01, "0.99"), "e-inset", "inset", "Inserir", "I") +
-      opRow(field("e-width", "Largura (m)", params.width, 0.01, 0.001), "e-bevel", "bevel", "Chanfrar", "⌃B") +
+      opRow(lenField("e-width", "edit.width", "Largura", params.width, 0.01, 0), "e-bevel", "bevel", "Chanfrar", "⌃B") +
       opRow(field("e-cuts", "Cortes", params.cuts, 1, 1, "32"), "e-loopcut", "loopCut", "Corte em loop", "⌃R") +
       `<div class="ebtns">${btn("e-subdivide", "subdivide", "Subdividir")}${btn("e-merge", "merge", "Juntar", "M")}${btn("e-fill", "fill", "Preencher", "F")}${btn("e-flip", "flip", "Virar", "⇧N")}${btn("e-delete", "trash", "Apagar", "X", "danger")}</div>` +
       `</div><div class="sec"><div class="sec-title">Espelhar</div>` +
@@ -790,11 +793,11 @@ export function createEditMode(ctx: EditCtx) {
     const num = (id: string, key: "distance" | "amount" | "width" | "cuts", lo: number, hi: number, int = false) => {
       const el = root.querySelector<HTMLInputElement>(`#${id}`);
       el?.addEventListener("change", () => {
-        let v = Number(el.value.replace(",", "."));
+        let v = el.value.trim() ? stored(`edit.${key}`, Number(el.value.replace(",", "."))) : NaN;
         if (!Number.isFinite(v)) v = params[key];
         v = Math.min(Math.max(int ? Math.round(v) : v, lo), hi);
         params[key] = v;
-        el.value = String(v);
+        el.value = String(shown(`edit.${key}`, v));
       });
     };
     num("e-distance", "distance", -100, 100);

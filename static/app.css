@@ -275,6 +275,10 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .btn.primary:hover:not(:disabled) { background: var(--accent-hover, #ff7a45); }
 .mark path[fill="#ff5b1f"] { fill: var(--accent); }
 .prow .lbl .unit { color: var(--text-3); font: 10.5px var(--mono); margin-left: 2px; }
+.op label > span { white-space: nowrap; }
+.op label .unit { font: 10px var(--mono); margin-left: 1px; }
+.op input::-webkit-inner-spin-button { display: none; }
+[data-ptab="mesh"] .prow { grid-template-columns: 96px 1fr; }
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { transition: none !important; animation: none !important; }
 .no-ai-cursors .ai-cursor { display: none; }
 .no-ai-names .ai-cursor .tag { display: none; }
