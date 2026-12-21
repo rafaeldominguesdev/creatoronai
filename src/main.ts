@@ -1,31 +1,39 @@
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { fstatSync } from "node:fs";
-import { createServer, type RenderRequest } from "./tools.js";
-import { describeScene, find, snapshot, updateObject, type Vec3 } from "./scene.js";
+import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
+import { find, historyState, scene, snapshot } from "./scene.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const staticDir = join(here, "..", "static");
-// Sem janela visível: usado nos testes e quando a pessoa não quer ver.
+// Sem janela visível: usado nos testes.
 const headless = process.env.CREATORONAI_HEADLESS === "1";
 
 // O Claude Code fala com o app por um pipe; aberto pelo Finder, a entrada é /dev/null e não há IA do outro lado.
 const stdin = fstatSync(0);
 const standalone = !stdin.isFIFO() && !stdin.isSocket();
+const connectCmd = app.isPackaged ? `"${process.execPath}"` : `"${process.execPath}" "${join(here, "main.js")}"`;
 
 let viewer: BrowserWindow | null = null;
 let renderer: BrowserWindow | null = null;
+let selection: string | null = null;
+let clientName: string | null = null;
+const recent: Activity[] = [];
 
 function makeWindow(mode: "viewer" | "render", show: boolean): BrowserWindow {
   const win = new BrowserWindow({
-    width: 1100,
-    height: 760,
-    show,
+    width: 1440,
+    height: 900,
+    minWidth: 1024,
+    minHeight: 640,
+    show: show && process.env.CREATORONAI_VIEWER_HIDDEN !== "1",
     title: "CreatorOnAI",
-    backgroundColor: "#111317",
+    backgroundColor: "#16181c",
+    titleBarStyle: "hiddenInset",
+    trafficLightPosition: { x: 14, y: 13 },
     webPreferences: {
       preload: join(staticDir, "preload.cjs"),
       // Janela escondida continua desenhando, senão o render da IA trava.
@@ -45,24 +53,43 @@ function ready(win: BrowserWindow): Promise<void> {
   return new Promise((res) => win.webContents.once("did-finish-load", () => res()));
 }
 
+function send(channel: string, data: unknown) {
+  if (viewer && !viewer.isDestroyed()) viewer.webContents.send(channel, data);
+}
+
 function pushScene() {
-  const data = snapshot();
-  for (const win of [viewer, renderer]) {
-    if (win && !win.isDestroyed()) win.webContents.send("scene", data);
-  }
+  if (selection && !scene.getObjectByName(selection)) selection = null;
+  send("scene", { data: snapshot(), history: historyState(), selection });
+}
+
+function pushStatus() {
+  send("status", { standalone, client: clientName, connectCmd });
 }
 
 function openViewer() {
   if (headless || (viewer && !viewer.isDestroyed())) return;
   viewer = makeWindow("viewer", true);
   viewer.webContents.once("did-finish-load", () => {
-    if (standalone) {
-      const cmd = app.isPackaged ? `"${process.execPath}"` : `"${process.execPath}" "${join(here, "main.js")}"`;
-      viewer?.webContents.send("standalone", cmd);
-    }
+    pushStatus();
+    for (const a of recent) send("activity", a);
     pushScene();
   });
   viewer.on("closed", () => (viewer = null));
+  // Teste da interface: CREATORONAI_UI_SCRIPT roda um script dentro da janela, imprime o resultado e fecha o app.
+  const uiScript = process.env.CREATORONAI_UI_SCRIPT;
+  if (uiScript) {
+    const win = viewer;
+    win.webContents.once("did-finish-load", async () => {
+      try {
+        const code = await readFile(uiScript, "utf8");
+        const result = await win.webContents.executeJavaScript(code, true);
+        process.stderr.write(`UI-RESULT ${JSON.stringify(result)}\n`);
+      } catch (err) {
+        process.stderr.write(`UI-RESULT ${JSON.stringify({ error: String(err) })}\n`);
+      }
+      app.quit();
+    });
+  }
   // Depuração: CREATORONAI_CAPTURE=arquivo.png grava um print da janela depois de abrir.
   const capture = process.env.CREATORONAI_CAPTURE;
   if (capture) {
@@ -93,20 +120,49 @@ async function render(req: RenderRequest): Promise<string[]> {
   return result;
 }
 
-// Edição com o mouse na janela: muda a mesma cena que a IA usa.
-ipcMain.on("user-edit", (_e, edit: { name: string; position: Vec3; rotation: Vec3; scale: Vec3 }) => {
-  try {
-    updateObject(edit);
-  } catch {
-    // Objeto sumiu entre o arrasto e a mensagem; a próxima sincronização corrige a janela.
-  }
-  pushScene();
+const toolbox = createToolbox({
+  changed: () => {
+    // A janela só aparece quando alguém começa a modelar, não a cada sessão nova do Claude Code.
+    openViewer();
+    pushScene();
+  },
+  render,
+  activity: (a) => {
+    recent.push(a);
+    if (recent.length > 200) recent.shift();
+    send("activity", a);
+  },
+  getSelection: () => selection,
+  setSelection: (name) => {
+    selection = name;
+    openViewer();
+    send("select", name);
+  },
 });
 
-ipcMain.handle("describe", () => describeScene());
+// A janela usa as mesmas ferramentas da IA: o que a pessoa faz, a IA também consegue.
+ipcMain.handle("invoke", (_e, req: { tool: string; args: unknown }) => toolbox.invoke(req.tool, req.args, "voce"));
+
+ipcMain.on("selection", (_e, name: string | null) => {
+  selection = name;
+});
+
+ipcMain.handle("export-dialog", async () => {
+  const win = viewer && !viewer.isDestroyed() ? viewer : undefined;
+  const opts = {
+    title: "Exportar pra Godot e Unity",
+    defaultPath: join(app.getPath("documents"), "modelo.glb"),
+    filters: [{ name: "glTF binário", extensions: ["glb"] }],
+  };
+  const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+  if (res.canceled || !res.filePath) return null;
+  return toolbox.invoke("export_glb", { path: res.filePath }, "voce");
+});
 
 // Sem isto o app sai quando a pessoa fecha a janela, e o Claude perde a cena.
-app.on("window-all-closed", () => {});
+app.on("window-all-closed", () => {
+  if (standalone) app.quit();
+});
 app.on("activate", openViewer);
 
 // Sem await no topo: no ESM do Electron o "ready" só dispara depois que este arquivo termina de carregar.
@@ -114,21 +170,15 @@ app.whenReady().then(async () => {
   if (process.platform === "darwin" && headless) app.dock?.hide();
   if (standalone) {
     openViewer();
-    app.on("window-all-closed", () => app.quit());
     return;
   }
   renderer = makeWindow("render", false);
-
-  // A janela só aparece quando a IA começa a modelar, não a cada sessão nova do Claude Code.
-  const server = createServer({
-    changed: () => {
-      openViewer();
-      pushScene();
-    },
-    render,
-  });
   const transport = new StdioServerTransport();
   transport.onclose = () => app.quit();
   process.stdin.on("end", () => app.quit());
-  await server.connect(transport);
+  toolbox.server.server.oninitialized = () => {
+    clientName = toolbox.server.server.getClientVersion()?.name ?? "IA";
+    pushStatus();
+  };
+  await toolbox.server.connect(transport);
 });

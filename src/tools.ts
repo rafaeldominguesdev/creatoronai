@@ -1,22 +1,32 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { z } from "zod";
+import { z, type ZodRawShape } from "zod";
 import {
   addAnimation,
   addBone,
-  bindToBone,
-  deleteAnimation,
-  unbind,
   addGroup,
   addShape,
   animations,
+  bindToBone,
+  checkpoint,
   clearScene,
+  deleteAnimation,
   deleteObject,
-  describeScene,
   describePose,
+  describeScene,
+  dropCheckpoint,
   duplicateObject,
   exportGlb,
+  freeName,
+  redo,
+  scene,
+  unbind,
+  undo,
   updateObject,
+  updateShape,
 } from "./scene.js";
+
+// Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
+// é o mesmo código, então tudo que a pessoa faz na mão a IA também consegue fazer.
 
 const vec3 = z.tuple([z.number(), z.number(), z.number()]);
 const vec2 = z.tuple([z.number(), z.number()]);
@@ -76,6 +86,17 @@ const shape = z.discriminatedUnion("type", [
   }),
 ]);
 
+const shapeNames: Record<string, string> = {
+  box: "caixa",
+  sphere: "esfera",
+  cylinder: "cilindro",
+  cone: "cone",
+  torus: "rosca",
+  capsule: "capsula",
+  extrude: "contorno",
+  lathe: "torno",
+};
+
 export interface RenderRequest {
   views: string[];
   width: number;
@@ -86,55 +107,107 @@ export interface RenderRequest {
   bones?: boolean;
 }
 
+export type Source = "ia" | "voce";
+
+export interface Activity {
+  source: Source;
+  tool: string;
+  summary: string;
+  ok: boolean;
+  at: number;
+}
+
 export interface Hooks {
-  // Chamado depois de toda ferramenta que muda a cena, pra janela redesenhar.
+  // Depois de toda ação que muda a cena, pra janela redesenhar.
   changed(): void;
   // Devolve um PNG em base64 por vista pedida.
   render(req: RenderRequest): Promise<string[]>;
+  // Cada ação feita, por quem e com que resultado.
+  activity(a: Activity): void;
+  // O que a pessoa selecionou na janela, e pedir pra janela selecionar algo.
+  getSelection(): string | null;
+  setSelection(name: string | null): void;
 }
 
-export function createServer(hooks: Hooks): McpServer {
-const server = new McpServer(
-  { name: "creatoronai", version: "0.1.0" },
-  {
-    instructions:
-      "Modelador 3D. Unidades em metros, Y pra cima, a frente olha pra +Z. " +
-      "Monte objetos com add_shape (formas prontas, extrude pra contornos, lathe pra peças giradas) e agrupe com add_group. " +
-      "Pra animar: crie ossos com add_bone (cada osso na junta, ex.: ombro), prenda as peças com bind_to_bone e crie add_animation com quadros-chave por osso. " +
-      "Sempre confira com render_view (fotos) e describe_scene (medidas). A pessoa pode mexer nos objetos pela janela, então releia a cena antes de mudar algo. " +
-      "Exporte com export_glb pra Godot e Unity.",
-  },
-);
+type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+type Result = { content: Content[]; isError?: boolean };
+type Kind = "read" | "change" | "history";
 
-function ok(text: string) {
-  return { content: [{ type: "text" as const, text }] };
+interface Entry {
+  schema: z.ZodObject<ZodRawShape>;
+  kind: Kind;
+  run: (args: any) => Promise<string | Content[]>;
 }
 
-function fail(err: unknown) {
-  const text = err instanceof Error ? err.message : String(err);
-  return { content: [{ type: "text" as const, text }], isError: true };
+export interface Toolbox {
+  server: McpServer;
+  invoke(name: string, args: unknown, source: Source): Promise<Result>;
 }
 
-function tool<A>(run: (args: A) => string | Promise<string>, mutates = true) {
-  return async (args: A) => {
+export function createToolbox(hooks: Hooks): Toolbox {
+  const server = new McpServer(
+    { name: "creatoronai", version: "0.2.0" },
+    {
+      instructions:
+        "Modelador 3D. Unidades em metros, Y pra cima, a frente olha pra +Z. " +
+        "Monte objetos com add_shape (formas prontas, extrude pra contornos, lathe pra peças giradas) e agrupe com add_group. " +
+        "Pra animar: crie ossos com add_bone (cada osso na junta, ex.: ombro), prenda as peças com bind_to_bone e crie add_animation com quadros-chave por osso. " +
+        "Sempre confira com render_view (fotos) e describe_scene (medidas). " +
+        "Uma pessoa pode estar modelando junto pela janela: releia a cena antes de mudar algo e use get_selection pra saber o que ela selecionou. " +
+        "Errou? undo desfaz a última mudança (sua ou da pessoa). Exporte com export_glb pra Godot e Unity.",
+    },
+  );
+
+  const entries = new Map<string, Entry>();
+
+  function summarize(name: string, args: any): string {
+    const target = args?.name ?? args?.target ?? args?.newName ?? args?.path ?? "";
+    return target ? `${name} ${target}` : name;
+  }
+
+  async function invoke(name: string, raw: unknown, source: Source): Promise<Result> {
+    const entry = entries.get(name);
+    if (!entry) return { content: [{ type: "text", text: `Ação desconhecida: ${name}` }], isError: true };
+    let args: any;
     try {
-      const text = await run(args);
-      if (mutates) hooks.changed();
-      return ok(text);
+      args = entry.schema.parse(raw ?? {});
     } catch (err) {
-      return fail(err);
+      const text = err instanceof z.ZodError ? err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") : String(err);
+      return { content: [{ type: "text", text: `Argumentos inválidos: ${text}` }], isError: true };
     }
-  };
-}
+    if (entry.kind === "change") checkpoint(summarize(name, args));
+    try {
+      const out = await entry.run(args);
+      if (entry.kind !== "read") hooks.changed();
+      hooks.activity({ source, tool: name, summary: summarize(name, args), ok: true, at: Date.now() });
+      return { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
+    } catch (err) {
+      if (entry.kind === "change") dropCheckpoint();
+      const text = err instanceof Error ? err.message : String(err);
+      hooks.activity({ source, tool: name, summary: summarize(name, args), ok: false, at: Date.now() });
+      return { content: [{ type: "text", text }], isError: true };
+    }
+  }
 
-server.registerTool(
-  "add_shape",
-  {
-    description:
-      "Cria um objeto 3D. Tipos: box, sphere, cylinder, cone, torus, capsule, " +
-      "extrude (contorno 2D com espessura, bom pra lâminas e placas) e lathe (perfil girado, bom pra cabos, vasos, garrafas).",
-    inputSchema: {
-      name: z.string().describe("Nome único do objeto"),
+  function define<S extends ZodRawShape>(
+    name: string,
+    kind: Kind,
+    description: string,
+    input: S,
+    run: (args: z.infer<z.ZodObject<S>>) => string | Content[] | Promise<string | Content[]>,
+  ) {
+    entries.set(name, { schema: z.object(input), kind, run: async (a) => run(a) });
+    server.registerTool(name, { description, inputSchema: input }, (async (args: unknown) => invoke(name, args, "ia")) as any);
+  }
+
+  define(
+    "add_shape",
+    "change",
+    "Cria um objeto 3D. Tipos: box, sphere, cylinder, cone, torus, capsule, " +
+      "extrude (contorno 2D com espessura, bom pra lâminas e placas) e lathe (perfil girado, bom pra cabos, vasos, garrafas). " +
+      "Sem name, ganha um nome livre tipo 'caixa.001'.",
+    {
+      name: z.string().optional().describe("Nome único do objeto"),
       shape,
       color: z.string().default("#cccccc").describe("Cor em hex, ex.: #ff0000"),
       metalness: z.number().min(0).max(1).default(0),
@@ -143,36 +216,47 @@ server.registerTool(
       parent: z.string().optional().describe("Nome do grupo ou objeto pai"),
       ...transform,
     },
-  },
-  tool(({ name, shape, color, metalness, roughness, flat, parent, position, rotation, scale }) => {
-    addShape({ name, shape, material: { color, metalness, roughness, flat }, parent, position, rotation, scale });
-    return `"${name}" criado.\n\n${describeScene()}`;
-  }),
-);
-
-server.registerTool(
-  "add_group",
-  {
-    description: "Cria um grupo vazio pra juntar peças e mover tudo junto (ex.: 'espada' com lâmina, guarda e cabo).",
-    inputSchema: {
-      name: z.string(),
-      parent: z.string().optional(),
-      ...transform,
+    ({ name, shape, color, metalness, roughness, flat, parent, position, rotation, scale }) => {
+      const finalName = name ?? freeName(shapeNames[shape.type]);
+      addShape({ name: finalName, shape, material: { color, metalness, roughness, flat }, parent, position, rotation, scale });
+      return `"${finalName}" criado.\n\n${describeScene()}`;
     },
-  },
-  tool((args) => {
-    addGroup(args);
-    return `Grupo "${args.name}" criado.`;
-  }),
-);
+  );
 
-server.registerTool(
-  "update_object",
-  {
-    description:
-      "Muda um objeto ou grupo: posição, rotação, escala, nome, pai ou material. Só os campos enviados mudam. " +
+  define(
+    "update_shape",
+    "change",
+    "Muda as medidas de uma forma já criada (ex.: width, radius, height, segments, points) e o visual facetado. Só os campos enviados mudam.",
+    {
+      name: z.string(),
+      changes: z.record(z.string(), z.unknown()).default({}).describe("Campos da forma, ex.: { \"radius\": 0.3 }"),
+      flat: z.boolean().optional(),
+    },
+    ({ name, changes, flat }) => {
+      // Valida a forma resultante com o mesmo esquema do add_shape.
+      updateShape(name, changes, flat);
+      return `Medidas de "${name}" atualizadas.\n\n${describeScene()}`;
+    },
+  );
+
+  define(
+    "add_group",
+    "change",
+    "Cria um grupo vazio pra juntar peças e mover tudo junto (ex.: 'espada' com lâmina, guarda e cabo).",
+    { name: z.string().optional(), parent: z.string().optional(), ...transform },
+    (args) => {
+      const name = args.name ?? freeName("grupo");
+      addGroup({ ...args, name });
+      return `Grupo "${name}" criado.`;
+    },
+  );
+
+  define(
+    "update_object",
+    "change",
+    "Muda um objeto ou grupo: posição, rotação, escala, nome, pai ou material. Só os campos enviados mudam. " +
       "parent vazio (\"\") tira o objeto do grupo; trocar de pai mantém a posição no mundo.",
-    inputSchema: {
+    {
       name: z.string(),
       newName: z.string().optional(),
       parent: z.string().optional(),
@@ -181,169 +265,139 @@ server.registerTool(
       roughness: z.number().min(0).max(1).optional(),
       ...transform,
     },
-  },
-  tool((args) => {
-    updateObject(args);
-    return `"${args.newName ?? args.name}" atualizado.\n\n${describeScene()}`;
-  }),
-);
-
-server.registerTool(
-  "duplicate_object",
-  {
-    description: "Copia um objeto ou grupo (com tudo dentro). A cópia fica no mesmo pai; a transformação enviada substitui a da original.",
-    inputSchema: {
-      name: z.string(),
-      newName: z.string(),
-      ...transform,
+    (args) => {
+      updateObject(args);
+      return `"${args.newName ?? args.name}" atualizado.\n\n${describeScene()}`;
     },
-  },
-  tool((args) => {
-    duplicateObject(args);
-    return `"${args.newName}" criado a partir de "${args.name}".\n\n${describeScene()}`;
-  }),
-);
+  );
 
-server.registerTool(
-  "delete_object",
-  {
-    description: "Apaga um objeto ou grupo, com tudo que estiver dentro.",
-    inputSchema: { name: z.string() },
-  },
-  tool(({ name }) => {
+  define(
+    "duplicate_object",
+    "change",
+    "Copia um objeto ou grupo (com tudo dentro). A cópia fica no mesmo pai; a transformação enviada substitui a da original.",
+    { name: z.string(), newName: z.string().optional(), ...transform },
+    (args) => {
+      const newName = args.newName ?? freeName(args.name.replace(/\.\d{3}$/, ""));
+      duplicateObject({ ...args, newName });
+      return `"${newName}" criado a partir de "${args.name}".\n\n${describeScene()}`;
+    },
+  );
+
+  define("delete_object", "change", "Apaga um objeto ou grupo, com tudo que estiver dentro.", { name: z.string() }, ({ name }) => {
     const n = deleteObject(name);
     return `"${name}" apagado (${n} objeto${n > 1 ? "s" : ""}).\n\n${describeScene()}`;
-  }),
-);
+  });
 
-server.registerTool(
-  "clear_scene",
-  { description: "Apaga tudo e começa uma cena nova." },
-  tool(() => {
+  define("clear_scene", "change", "Apaga tudo e começa uma cena nova.", {}, () => {
     clearScene();
     return "Cena limpa.";
-  }),
-);
+  });
 
-server.registerTool(
-  "add_bone",
-  {
-    description:
-      "Cria um osso do esqueleto. Ponha o osso na junta onde a peça gira (ombro, cotovelo, quadril, pescoço). " +
+  define(
+    "add_bone",
+    "change",
+    "Cria um osso do esqueleto. Ponha o osso na junta onde a peça gira (ombro, cotovelo, quadril, pescoço). " +
       "O osso raiz costuma ser o quadril ('hips'), dentro de um grupo do personagem; os outros ficam dentro dele em cadeia. " +
       "A posição é relativa ao pai. Nome só com letras sem acento, números, _ e -.",
-    inputSchema: {
-      name: z.string(),
+    {
+      name: z.string().optional(),
       parent: z.string().optional().describe("Osso pai, ou o grupo do personagem pro osso raiz"),
       ...transform,
     },
-  },
-  tool((args) => {
-    addBone(args);
-    return `Osso "${args.name}" criado.\n\n${describeScene()}`;
-  }),
-);
+    (args) => {
+      const name = args.name ?? freeName("osso").replace(".", "_");
+      addBone({ ...args, name });
+      return `Osso "${name}" criado.\n\n${describeScene()}`;
+    },
+  );
 
-server.registerTool(
-  "bind_to_bone",
-  {
-    description:
-      "Prende uma peça (ou todas as peças de um grupo) num osso: quando o osso gira, a peça vai junto. A peça não sai do lugar. " +
+  define(
+    "bind_to_bone",
+    "change",
+    "Prende uma peça (ou todas as peças de um grupo) num osso: quando o osso gira, a peça vai junto. A peça não sai do lugar. " +
       "Cada peça segue um osso só (peça rígida, bom pra low-poly).",
-    inputSchema: { target: z.string().describe("Peça ou grupo"), bone: z.string() },
-  },
-  tool(({ target, bone }) => {
-    const parts = bindToBone(target, bone);
-    return `Presas no osso "${bone}": ${parts.join(", ")}`;
-  }),
-);
+    { target: z.string().describe("Peça ou grupo"), bone: z.string() },
+    ({ target, bone }) => `Presas no osso "${bone}": ${bindToBone(target, bone).join(", ")}`,
+  );
 
-server.registerTool(
-  "unbind",
-  {
-    description: "Solta uma peça (ou as peças de um grupo) do osso.",
-    inputSchema: { target: z.string() },
-  },
-  tool(({ target }) => `${unbind(target)} peça(s) soltas.`),
-);
+  define("unbind", "change", "Solta uma peça (ou as peças de um grupo) do osso.", { target: z.string() }, ({ target }) => `${unbind(target)} peça(s) soltas.`);
 
-const keyframe = z.object({
-  time: z.number().min(0).describe("Segundos"),
-  rotation: vec3.optional().describe("Rotação local do osso em graus (absoluta, não somada à de repouso)"),
-  position: vec3.optional().describe("Posição local do osso"),
-  scale: vec3.optional(),
-});
+  const keyframe = z.object({
+    time: z.number().min(0).describe("Segundos"),
+    rotation: vec3.optional().describe("Rotação local do osso em graus (absoluta, não somada à de repouso)"),
+    position: vec3.optional().describe("Posição local do osso"),
+    scale: vec3.optional(),
+  });
 
-server.registerTool(
-  "add_animation",
-  {
-    description:
-      "Cria uma animação com quadros-chave por osso. Pra repetir em loop sem pulo, o último quadro deve ser igual ao primeiro. " +
+  define(
+    "add_animation",
+    "change",
+    "Cria uma animação com quadros-chave por osso. Pra repetir em loop sem pulo, o último quadro deve ser igual ao primeiro. " +
       "Ex.: andar de 1s com pernas indo de +30° a -30° em X. Confira as poses com render_view usando animation e time.",
-    inputSchema: {
+    {
       name: z.string().describe("Ex.: walk, idle, attack"),
       duration: z.number().positive().describe("Duração em segundos"),
-      tracks: z
-        .array(z.object({ bone: z.string(), keyframes: z.array(keyframe).min(1) }))
-        .min(1),
+      tracks: z.array(z.object({ bone: z.string(), keyframes: z.array(keyframe).min(1) })).min(1),
     },
-  },
-  tool((args) => {
-    const clip = addAnimation(args);
-    return `Animação "${clip.name}" criada: ${clip.duration}s, ${clip.tracks.length} trilha(s).`;
-  }),
-);
+    (args) => {
+      const clip = addAnimation(args);
+      return `Animação "${clip.name}" criada: ${clip.duration}s, ${clip.tracks.length} trilha(s).`;
+    },
+  );
 
-server.registerTool(
-  "delete_animation",
-  {
-    description: "Apaga uma animação (use antes de recriar com o mesmo nome).",
-    inputSchema: { name: z.string() },
-  },
-  tool(({ name }) => {
+  define("delete_animation", "change", "Apaga uma animação (use antes de recriar com o mesmo nome).", { name: z.string() }, ({ name }) => {
     deleteAnimation(name);
     return `Animação "${name}" apagada.`;
-  }),
-);
+  });
 
-server.registerTool(
-  "describe_scene",
-  {
-    description:
-      "Lista a hierarquia da cena com posição, rotação, tamanho real, limites e material de cada objeto. " +
-      "Com animation e time, dá os limites de cada peça naquela pose (ex.: conferir se o pé encosta no chão em y=0).",
-    inputSchema: {
-      animation: z.string().optional(),
-      time: z.number().min(0).default(0),
+  define("undo", "history", "Desfaz a última mudança na cena, seja sua ou da pessoa na janela.", {}, () => `Desfeito: ${undo()}\n\n${describeScene()}`);
+
+  define("redo", "history", "Refaz a última mudança desfeita.", {}, () => `Refeito: ${redo()}\n\n${describeScene()}`);
+
+  define("get_selection", "read", "Diz qual objeto a pessoa selecionou na janela (ou nenhum).", {}, () => {
+    const sel = hooks.getSelection();
+    return sel ? `Selecionado: ${sel}` : "Nada selecionado.";
+  });
+
+  define(
+    "select_object",
+    "read",
+    "Seleciona um objeto na janela pra mostrar à pessoa do que você está falando. name vazio desmarca.",
+    { name: z.string().default("") },
+    ({ name }) => {
+      if (name && !scene.getObjectByName(name)) throw new Error(`Não existe objeto chamado "${name}"`);
+      hooks.setSelection(name || null);
+      return name ? `"${name}" selecionado na janela.` : "Seleção limpa.";
     },
-  },
-  tool(({ animation, time }) => (animation ? describePose(animation, time) : describeScene()), false),
-);
+  );
 
-server.registerTool(
-  "export_glb",
-  {
-    description: "Exporta a cena inteira como .glb, que abre na Godot e na Unity.",
-    inputSchema: { path: z.string().describe("Caminho do arquivo .glb a gravar") },
-  },
-  tool(async ({ path }) => {
-    const out = await exportGlb(path);
-    return `Exportado: ${out.path} (${out.bytes} bytes)`;
-  }, false),
-);
+  define(
+    "describe_scene",
+    "read",
+    "Lista a hierarquia da cena com posição, rotação, tamanho real, limites e material de cada objeto. " +
+      "Com animation e time, dá os limites de cada peça naquela pose (ex.: conferir se o pé encosta no chão em y=0).",
+    { animation: z.string().optional(), time: z.number().min(0).default(0) },
+    ({ animation, time }) => (animation ? describePose(animation, time) : describeScene()),
+  );
 
-server.registerTool(
-  "render_view",
-  {
-    description:
-      "Tira fotos da cena (ou de um objeto) pra você conferir como ficou. Use depois de montar ou mudar algo. " +
+  define(
+    "export_glb",
+    "read",
+    "Exporta a cena inteira como .glb, que abre na Godot e na Unity.",
+    { path: z.string().describe("Caminho do arquivo .glb a gravar") },
+    async ({ path }) => {
+      const out = await exportGlb(path);
+      return `Exportado: ${out.path} (${out.bytes} bytes)`;
+    },
+  );
+
+  define(
+    "render_view",
+    "read",
+    "Tira fotos da cena (ou de um objeto) pra você conferir como ficou. Use depois de montar ou mudar algo. " +
       "Vistas: front (de +Z), back, left, right, top, bottom, iso (diagonal de cima). A câmera enquadra sozinha.",
-    inputSchema: {
-      views: z
-        .array(z.enum(["front", "back", "left", "right", "top", "bottom", "iso"]))
-        .min(1)
-        .max(6)
-        .default(["iso", "front"]),
+    {
+      views: z.array(z.enum(["front", "back", "left", "right", "top", "bottom", "iso"])).min(1).max(6).default(["iso", "front"]),
       target: z.string().optional().describe("Enquadrar só este objeto ou grupo"),
       width: z.number().int().min(64).max(1024).default(512),
       height: z.number().int().min(64).max(1024).default(512),
@@ -351,23 +405,16 @@ server.registerTool(
       time: z.number().min(0).default(0).describe("Momento da animação, em segundos"),
       bones: z.boolean().default(false).describe("Desenhar os ossos por cima"),
     },
-  },
-  async ({ views, target, width, height, animation, time, bones }) => {
-    try {
+    async ({ views, target, width, height, animation, time, bones }) => {
       if (animation && !animations.has(animation)) throw new Error(`Não existe animação chamada "${animation}"`);
       const pngs = await hooks.render({ views, target, width, height, animation, time, bones });
       const pose = animation ? ` (animação ${animation} em ${time}s)` : "";
-      return {
-        content: [
-          { type: "text" as const, text: `Vistas: ${views.join(", ")}${pose}` },
-          ...pngs.map((data) => ({ type: "image" as const, data, mimeType: "image/png" })),
-        ],
-      };
-    } catch (err) {
-      return fail(err);
-    }
-  },
-);
+      return [
+        { type: "text", text: `Vistas: ${views.join(", ")}${pose}` },
+        ...pngs.map((data) => ({ type: "image" as const, data, mimeType: "image/png" })),
+      ];
+    },
+  );
 
-return server;
+  return { server, invoke };
 }
