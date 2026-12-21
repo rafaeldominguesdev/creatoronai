@@ -19,4 +19,7 @@ contextBridge.exposeInMainWorld("creator", {
   openRepo: () => ipcRenderer.invoke("open-repo"),
   onOpenSettings: (fn) => ipcRenderer.on("open-settings", () => fn()),
   setZoom: (factor) => webFrame.setZoomFactor(factor),
+  onProject: (fn) => ipcRenderer.on("project", (_e, s) => fn(s)),
+  onMenu: (fn) => ipcRenderer.on("menu", (_e, cmd) => fn(cmd)),
+  project: (cmd, arg) => ipcRenderer.invoke("project", cmd, arg),
 });

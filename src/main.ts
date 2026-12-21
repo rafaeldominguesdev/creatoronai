@@ -1,11 +1,12 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
-import { readFile, writeFile } from "node:fs/promises";
-import { fstatSync, readFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync, fstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
 import { exportSnapshot, find, historyState, scene, snapshot, writeGlb } from "./scene.js";
+import { EXTENSION, countPieces, markDirty, onProjectStatus, projectData, projectStatus, writeRecovery } from "./project.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const staticDir = join(here, "..", "static");
@@ -30,6 +31,47 @@ try {
   // Primeira abertura: sem arquivo ainda.
 }
 const pref = <T>(key: string, fallback: T): T => (prefs[key] === undefined ? fallback : (prefs[key] as T));
+
+// Projetos recentes, num arquivo próprio.
+const recentPath = join(app.getPath("userData"), "recentes.json");
+let recentProjects: string[] = [];
+try {
+  recentProjects = JSON.parse(readFileSync(recentPath, "utf8")).filter((p: unknown) => typeof p === "string");
+} catch {
+  // Ainda sem recentes.
+}
+function addRecent(path: string) {
+  recentProjects = [path, ...recentProjects.filter((p) => p !== path)].slice(0, 8);
+  writeFile(recentPath, JSON.stringify(recentProjects, null, 2)).catch(() => {});
+  buildMenu();
+}
+
+// Cópia automática: a cena é gravada alguns segundos depois de cada mudança.
+// A cópia da sessão anterior é guardada à parte ao abrir, pra não ser apagada pela sessão nova.
+const recoveryFile = join(app.getPath("userData"), "recuperacao.creator");
+const previousRecovery = join(app.getPath("userData"), "recuperacao-anterior.creator");
+let recoveryInfo: { pieces: number; savedAt: string; project: string | null } | null = null;
+try {
+  if (existsSync(recoveryFile)) {
+    const data = JSON.parse(readFileSync(recoveryFile, "utf8"));
+    if (data.pieces > 0) {
+      recoveryInfo = { pieces: data.pieces, savedAt: data.savedAt, project: data.project ?? null };
+      renameSync(recoveryFile, previousRecovery);
+    }
+  }
+} catch {
+  recoveryInfo = null;
+}
+let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleRecovery() {
+  if (recoveryTimer) clearTimeout(recoveryTimer);
+  recoveryTimer = setTimeout(() => {
+    recoveryTimer = null;
+    // Cena vazia não vale guardar; apaga a cópia pra não oferecer recuperar o nada.
+    if (countPieces() === 0) rm(recoveryFile, { force: true }).catch(() => {});
+    else writeRecovery(recoveryFile).catch(() => {});
+  }, 2000);
+}
 
 let viewer: BrowserWindow | null = null;
 let renderer: BrowserWindow | null = null;
@@ -88,8 +130,10 @@ function openViewer() {
     pushStatus();
     for (const a of recent) send("activity", a);
     pushScene();
+    pushProject();
   });
   viewer.on("closed", () => (viewer = null));
+  guardClose(viewer);
   // Teste da interface: CREATORONAI_UI_SCRIPT roda um script dentro da janela, imprime o resultado e fecha o app.
   const uiScript = process.env.CREATORONAI_UI_SCRIPT;
   if (uiScript) {
@@ -158,8 +202,12 @@ const toolbox = createToolbox({
   changed: () => {
     // A janela só aparece quando alguém começa a modelar, não a cada sessão nova do Claude Code.
     if (pref("autoOpen", true)) openViewer();
+    markDirty();
+    scheduleRecovery();
     pushScene();
   },
+  projectSaved: addRecent,
+  recoveryPath: () => (recoveryInfo && existsSync(previousRecovery) ? previousRecovery : null),
   render,
   activity: (a) => {
     recent.push(a);
@@ -181,8 +229,95 @@ ipcMain.on("selection", (_e, name: string | null) => {
   selection = name;
 });
 
-ipcMain.handle("export-dialog", async () => {
-  const win = viewer && !viewer.isDestroyed() ? viewer : undefined;
+// Projeto: título da janela, ponto de "não salvo" do macOS e a barra da janela acompanham.
+function pushProject() {
+  const st = projectStatus();
+  send("project", { ...st, recent: recentProjects, recovery: recoveryInfo && existsSync(previousRecovery) ? recoveryInfo : null });
+  if (viewer && !viewer.isDestroyed()) {
+    viewer.setTitle(`${st.name} — CreatorOnAI`);
+    viewer.setDocumentEdited(st.dirty);
+    viewer.setRepresentedFilename(st.path ?? "");
+  }
+}
+onProjectStatus(pushProject);
+
+function parentWin() {
+  return viewer && !viewer.isDestroyed() ? viewer : undefined;
+}
+
+function projectsDir() {
+  const st = projectStatus();
+  return st.path ? dirname(st.path) : app.getPath("documents");
+}
+
+async function openDialog() {
+  const opts = {
+    title: "Abrir projeto",
+    defaultPath: projectsDir(),
+    filters: [{ name: "Projeto do CreatorOnAI", extensions: [EXTENSION] }],
+    properties: ["openFile"] as "openFile"[],
+  };
+  const win = parentWin();
+  const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  if (res.canceled || !res.filePaths[0]) return null;
+  return openPath(res.filePaths[0]);
+}
+
+async function openPath(path: string) {
+  openViewer();
+  const out = await toolbox.invoke("open_project", { path }, "voce");
+  if (out.isError) {
+    recentProjects = recentProjects.filter((p) => p !== path);
+    buildMenu();
+    pushProject();
+  }
+  return out;
+}
+
+async function saveAsDialog() {
+  const st = projectStatus();
+  const opts = {
+    title: "Salvar projeto",
+    defaultPath: join(projectsDir(), `${st.path ? st.name : "projeto"}.${EXTENSION}`),
+    filters: [{ name: "Projeto do CreatorOnAI", extensions: [EXTENSION] }],
+  };
+  const win = parentWin();
+  const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+  if (res.canceled || !res.filePath) return null;
+  return toolbox.invoke("save_project", { path: res.filePath }, "voce");
+}
+
+async function save() {
+  return projectStatus().path ? toolbox.invoke("save_project", {}, "voce") : saveAsDialog();
+}
+
+// A janela (e o menu nativo) chamam as mesmas ferramentas da IA.
+async function projectCommand(cmd: string, arg?: string) {
+  switch (cmd) {
+    case "new":
+      return toolbox.invoke("new_project", {}, "voce");
+    case "open":
+      return openDialog();
+    case "open-path":
+      return arg ? openPath(arg) : null;
+    case "save":
+      return save();
+    case "save-as":
+      return saveAsDialog();
+    case "recover":
+      return toolbox.invoke("recover_last_scene", {}, "voce");
+    case "status":
+      pushProject();
+      return null;
+    case "export":
+      return exportDialog();
+  }
+  return null;
+}
+ipcMain.handle("project", (_e, cmd: string, arg?: string) => projectCommand(cmd, arg));
+
+async function exportDialog() {
+  const win = parentWin();
   const opts = {
     title: "Exportar pra Godot e Unity",
     defaultPath: join(pref("exportDir", "") || app.getPath("documents"), "modelo.glb"),
@@ -191,7 +326,8 @@ ipcMain.handle("export-dialog", async () => {
   const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
   if (res.canceled || !res.filePath) return null;
   return toolbox.invoke("export_glb", { path: res.filePath }, "voce");
-});
+}
+ipcMain.handle("export-dialog", () => exportDialog());
 
 ipcMain.handle("prefs-get", () => prefs);
 ipcMain.handle("prefs-set", async (_e, next: Record<string, unknown>) => {
@@ -261,6 +397,23 @@ function buildMenu() {
         ],
       },
       {
+        label: "Arquivo",
+        submenu: [
+          { label: "Novo projeto", accelerator: "CommandOrControl+N", click: () => projectCommand("new") },
+          { label: "Abrir…", accelerator: "CommandOrControl+O", click: () => projectCommand("open") },
+          {
+            label: "Abrir recente",
+            enabled: recentProjects.length > 0,
+            submenu: recentProjects.map((p) => ({ label: basename(p), click: () => projectCommand("open-path", p) })),
+          },
+          { type: "separator" },
+          { label: "Salvar", accelerator: "CommandOrControl+S", click: () => projectCommand("save") },
+          { label: "Salvar como…", accelerator: "Shift+CommandOrControl+S", click: () => projectCommand("save-as") },
+          { type: "separator" },
+          { label: "Exportar .glb…", accelerator: "CommandOrControl+E", click: () => projectCommand("export") },
+        ],
+      },
+      {
         label: "Editar",
         submenu: [
           { role: "cut", label: "Recortar" },
@@ -283,6 +436,51 @@ function buildMenu() {
   );
 }
 
+// Aberto pelo Finder, fechar a janela encerra o app: pergunta antes de perder o que não foi salvo.
+function guardClose(win: BrowserWindow) {
+  win.on("close", (e) => {
+    if (!standalone || !projectStatus().dirty || process.env.CREATORONAI_UI_SCRIPT || headless) return;
+    const choice = dialog.showMessageBoxSync(win, {
+      type: "question",
+      buttons: ["Salvar", "Cancelar", "Não salvar"],
+      defaultId: 0,
+      cancelId: 1,
+      message: `Salvar as alterações em "${projectStatus().name}"?`,
+      detail: "Se não salvar, a cena ainda pode ser recuperada da cópia automática na próxima abertura.",
+    });
+    if (choice === 2) return;
+    e.preventDefault();
+    if (choice === 0) {
+      save().then((out) => {
+        if (out && !out.isError) win.destroy();
+      });
+    }
+  });
+}
+
+// Sem cena pra guardar, a cópia automática não precisa ficar.
+app.on("will-quit", () => {
+  if (recoveryTimer) {
+    clearTimeout(recoveryTimer);
+    if (projectStatus().dirty && countPieces() > 0) {
+      try {
+        writeFileSync(recoveryFile, JSON.stringify({ ...projectData(), pieces: countPieces(), project: projectStatus().path }));
+      } catch {
+        // Sem espaço ou sem permissão: não há o que fazer na saída.
+      }
+    }
+  }
+  if (!projectStatus().dirty) rmSync(recoveryFile, { force: true });
+});
+
+// Duplo clique num .creator no Finder.
+let pendingOpen: string | null = null;
+app.on("open-file", (e, path) => {
+  e.preventDefault();
+  if (app.isReady()) openPath(path);
+  else pendingOpen = path;
+});
+
 // Sem isto o app sai quando a pessoa fecha a janela, e o Claude perde a cena.
 app.on("window-all-closed", () => {
   if (standalone) app.quit();
@@ -296,6 +494,7 @@ app.whenReady().then(async () => {
   else if (!app.isPackaged) app.dock?.setIcon(join(staticDir, "icon.png"));
   if (standalone) {
     openViewer();
+    if (pendingOpen) openPath(pendingOpen);
     return;
   }
   renderer = makeWindow("render", false);
