@@ -95,6 +95,7 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 | `add_bone`, `bind_to_bone`, `unbind`, `add_animation`, `delete_animation` | Esqueleto e animação |
 | `render_view`, `describe_scene` | Fotos e medidas, pra IA conferir o que fez |
 | `undo`, `redo`, `get_selection`, `select_object` | Histórico e o que a pessoa selecionou na janela |
+| `save_project`, `open_project`, `new_project`, `get_project`, `recover_last_scene` | Salvar e abrir o projeto (.creator) e recuperar a cena se o app fechou sem salvar |
 | `export_glb` | Arquivo pra Godot e Unity |
 
 Toda ferramenta aceita um campo opcional `agent` com o nome da IA. Cada nome ganha a sua seta na janela.
@@ -111,6 +112,7 @@ Toda ferramenta aceita um campo opcional `agent` com o nome da IA. Cada nome gan
 | Trocar o modo de visualização | **Z** |
 | Modo de edição; vértice, aresta, face | **Tab**; **1**, **2**, **3** |
 | Extrudar, inserir, chanfrar, corte em loop | **E**, **I**, **Ctrl+B**, **Ctrl+R** |
+| Novo, abrir, salvar, salvar como | **⌘N**, **⌘O**, **⌘S**, **⇧⌘S** |
 | Ajustes | **⌘,** |
 | Mostrar os ossos | **B** |
 | Tocar a animação | **Espaço** |

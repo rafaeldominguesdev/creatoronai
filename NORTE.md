@@ -31,11 +31,11 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - O mesmo com "faz um personagem simples que anda": o .glb abre na Godot com o esqueleto e a animação de andar tocando
 
 ## Foco agora
-- Fazendo: nada
-- Próximo passo: salvar e abrir projeto (com biblioteca, malha e textura, perder a cena ao fechar dói mais ainda); depois abrir os .glb na Unity
+- Fazendo: material inteligente leve (assar em imagem com UV única) — agente parado no limite de uso, retomar
+- Próximo passo: teste real com o Claude usando as ferramentas novas; abrir os .glb na Unity (depende de instalar)
 
 ## Estado
-21/12: v1 quase fechado. 18 ferramentas MCP; `npm test`, `npm run test:godot` e `npm run test:app` passam. Uma sessão real do Claude Code (`claude -p`, só com as ferramentas do CreatorOnAI) fez sozinha uma espada (31s) e um personagem de 8 ossos com animação walk (1min52s); os dois abriram na Godot 4.8. Empacotado em release/CreatorOnAI.app (assinatura ad-hoc). Unity não está instalada. Janela virou editor completo (21/12). Depois (21/12): edição de malha (extrudar, esculpir, subdividir, relevo, alisar, simplificar), 12 texturas procedurais com relevo embutidas no .glb, biblioteca de 15 modelos prontos (inclui terreno e personagem com walk/idle), barra de menus, modos material/sólido/arame/raio-X, abas de propriedades e painéis redimensionáveis. 30 ferramentas MCP; `npm test` tem 6 suítes (30 passos de interface); .glb com textura, malha e biblioteca abrem na Godot. Fim de 21/12: modo de edição na janela (Tab, vértice/aresta/face com o mouse, E/I/Ctrl+B/Ctrl+R), materiais inteligentes (7 presets, curvatura + oclusão da malha, PBR), Ajustes (⌘,), paleta grafite + laranja #ff5b1f e logo C low-poly. 33 ferramentas; `npm test` tem 8 suítes (58 passos de interface) e passa no app empacotado; materiais.glb abre na Godot.
+21/12: v1 quase fechado. 18 ferramentas MCP; `npm test`, `npm run test:godot` e `npm run test:app` passam. Uma sessão real do Claude Code (`claude -p`, só com as ferramentas do CreatorOnAI) fez sozinha uma espada (31s) e um personagem de 8 ossos com animação walk (1min52s); os dois abriram na Godot 4.8. Empacotado em release/CreatorOnAI.app (assinatura ad-hoc). Unity não está instalada. Janela virou editor completo (21/12). Depois (21/12): edição de malha (extrudar, esculpir, subdividir, relevo, alisar, simplificar), 12 texturas procedurais com relevo embutidas no .glb, biblioteca de 15 modelos prontos (inclui terreno e personagem com walk/idle), barra de menus, modos material/sólido/arame/raio-X, abas de propriedades e painéis redimensionáveis. 30 ferramentas MCP; `npm test` tem 6 suítes (30 passos de interface); .glb com textura, malha e biblioteca abrem na Godot. Fim de 21/12: modo de edição na janela (Tab, vértice/aresta/face com o mouse, E/I/Ctrl+B/Ctrl+R), materiais inteligentes (7 presets, curvatura + oclusão da malha, PBR), Ajustes (⌘,), paleta grafite + laranja #ff5b1f e logo C low-poly. 33 ferramentas; `npm test` tem 8 suítes (58 passos de interface) e passa no app empacotado; materiais.glb abre na Godot. Salvar e abrir projeto (.creator, cópia automática, recentes, duplo clique no Finder): 38 ferramentas, 9 suítes, 63 passos de interface.
 
 ## Decisões
 - 2026-12-21 — projeto criado
@@ -56,6 +56,8 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - 2026-12-21 — ferramentas grandes feitas por agentes em paralelo, eu integro — pedido do usuário
 - 2026-12-21 — paleta grafite neutro + laranja internacional; logo = letra C de triângulos low-poly com uma faceta laranja — escolhas do usuário
 - 2026-12-21 — tela de Ajustes com preferências salvas no app — pedido do usuário
+
+- 2026-12-21 — projeto salvo em .creator (JSON com a cena de origem e as animações) + cópia automática pra recuperar — a cena sumia ao fechar o app
 
 ## Depois (backlog fora do v1)
 - Materiais inteligentes mais leves: assar os mapas numa imagem com UV única, em vez de refinar a malha (hoje um caixote passa de 30 mil triângulos)
