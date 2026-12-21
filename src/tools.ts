@@ -16,6 +16,7 @@ import {
   describeScene,
   dropCheckpoint,
   duplicateObject,
+  repeatObject,
   setTexture,
   setSmart,
   freeName,
@@ -672,13 +673,29 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "duplicate_object",
     "change",
-    "Copia um objeto ou grupo (com tudo dentro). A cópia fica no mesmo pai; a transformação enviada substitui a da original.",
+    "Copia um objeto ou grupo (com tudo dentro). A cópia fica no mesmo pai; a transformação enviada substitui a da original. " +
+      "Pra repetir em fila ou em círculo, use count com step e/ou turn (ex.: 8 pedras em roda: 1 original com count 7, turn 45 e center no meio da roda; estacas de cerca: count 5, step [0.4,0,0]).",
     {
       name: z.string(),
-      newName: z.string().optional(),
+      newName: z.string().optional().describe("Com count, vira a base: nome_1, nome_2..."),
       ...transform,
+      count: z.number().int().min(1).max(200).default(1).describe("Quantas cópias, sem contar o original"),
+      step: vec3.optional().describe("Quanto cada cópia anda em relação à anterior, em metros, no espaço do pai"),
+      turn: z.number().optional().describe("Graus que cada cópia gira em volta de center, em relação à anterior"),
+      center: vec3.optional().describe("Centro do giro, no espaço do pai (padrão [0,0,0])"),
+      axis: z.enum(["x", "y", "z"]).default("y").describe("Eixo do giro"),
     },
     (args) => {
+      if (args.count > 1 || args.step || args.turn !== undefined) {
+        if (!args.step && args.turn === undefined) throw new Error("Com count, diga o espaçamento: step (fila) e/ou turn (círculo)");
+        if (args.position || args.rotation || args.scale) throw new Error("Com count, step ou turn, as cópias partem do original: não mande position, rotation nem scale");
+        const base = args.newName ?? args.name.replace(/(\.\d{3}|_\d+)$/, "");
+        const names: string[] = [];
+        for (let i = 1; names.length < args.count; i++) if (!scene.getObjectByName(`${base}_${i}`)) names.push(`${base}_${i}`);
+        repeatObject({ ...args, names });
+        const last = names[names.length - 1];
+        return `${names.length} cópia(s) de "${args.name}": ${names.join(", ")}. A última:\n${describeChange(last)}`;
+      }
       const newName = args.newName ?? freeName(args.name.replace(/\.\d{3}$/, ""));
       duplicateObject({ ...args, newName });
       return `"${newName}" criado a partir de "${args.name}".\n${describeChange(newName)}`;

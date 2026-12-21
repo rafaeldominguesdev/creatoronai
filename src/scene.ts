@@ -465,7 +465,10 @@ export function duplicateObject(opts: { name: string; newName: string } & Transf
   const renamed = new Map<string, string>();
   copy.traverse((o) => {
     if (o !== copy && o.name) {
-      const next = o instanceof THREE.Bone ? `${o.name}_${opts.newName}`.replace(/[^A-Za-z0-9_-]/g, "_") : `${o.name} (${opts.newName})`;
+      // "tronco_1_casca" copiado pra "tronco_2" vira "tronco_2_casca"; sem o nome do grupo no começo, vai com sufixo.
+      const own = o.name.startsWith(`${opts.name}_`) ? opts.newName + o.name.slice(opts.name.length) : null;
+      const plain = own ?? (o instanceof THREE.Bone ? `${o.name}_${opts.newName}` : `${o.name} (${opts.newName})`);
+      const next = freeName(plain).replace(o instanceof THREE.Bone ? /[^A-Za-z0-9_-]/g : /$^/, "_");
       renamed.set(o.name, next);
       o.name = next;
     } else if (o === copy) renamed.set(opts.name, opts.newName);
@@ -482,6 +485,20 @@ export function duplicateObject(opts: { name: string; newName: string } & Transf
   applyTransform(copy, opts);
   src.parent!.add(copy);
   return copy;
+}
+
+// Várias cópias em fila (step) e/ou em círculo (turn em volta de center), a partir do original.
+export function repeatObject(opts: { name: string; names: string[]; step?: Vec3; turn?: number; center?: Vec3; axis?: "x" | "y" | "z" }) {
+  const src = find(opts.name);
+  const center = new THREE.Vector3(...(opts.center ?? [0, 0, 0]));
+  const step = new THREE.Vector3(...(opts.step ?? [0, 0, 0]));
+  const axis = new THREE.Vector3(opts.axis === "x" ? 1 : 0, (opts.axis ?? "y") === "y" ? 1 : 0, opts.axis === "z" ? 1 : 0);
+  opts.names.forEach((newName, i) => {
+    const copy = duplicateObject({ name: opts.name, newName });
+    const q = new THREE.Quaternion().setFromAxisAngle(axis, deg((opts.turn ?? 0) * (i + 1)));
+    copy.position.copy(src.position).sub(center).applyQuaternion(q).add(center).addScaledVector(step, i + 1);
+    copy.quaternion.copy(q).multiply(src.quaternion);
+  });
 }
 
 // Formato que a janela usa pra reconstruir a cena com o ObjectLoader do three.js.

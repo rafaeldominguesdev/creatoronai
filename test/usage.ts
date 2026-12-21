@@ -62,6 +62,26 @@ assert.match(down, /tamanho \[[\d.]+, 1,/);
 await mustFail("add_shape", { shape: { type: "sphere" }, from: [0, 0, 0], to: [0, 1, 0] }, "valem pra box");
 await mustFail("add_shape", { shape: { type: "box" }, from: [0, 0, 0] }, "andam juntos");
 
+// Cópias em círculo e em fila numa chamada só.
+await must("clear_scene");
+await must("add_group", { name: "fogueira", position: [5, 0, 0] });
+await must("add_shape", { name: "pedra_0", parent: "fogueira", shape: { type: "box", width: 0.1, height: 0.1, depth: 0.2 }, position: [1, 0, 0] });
+const ring = await must("duplicate_object", { name: "pedra_0", count: 7, turn: 45 });
+assert.match(ring, /^7 cópia\(s\) de "pedra_0": pedra_1, .*pedra_7/);
+const wheel = await must("describe_scene");
+assert.match(wheel, /pedra_4 \(box\) pos \[-1, 0, 0\]/);
+assert.match(wheel, /pedra_2 \(box\) pos \[0, 0, -1\]/);
+await must("add_shape", { name: "poste", shape: { type: "box", width: 0.1, height: 1, depth: 0.1 }, position: [0, 0.5, 3] });
+await must("duplicate_object", { name: "poste", count: 3, step: [0.5, 0, 0] });
+assert.match(await must("describe_scene"), /poste_3 \(box\) pos \[1\.5, 0\.5, 3\]/);
+await mustFail("duplicate_object", { name: "poste", count: 3 }, "diga o espaçamento");
+
+// A cópia de um grupo troca o nome do grupo no começo dos nomes de dentro.
+await must("add_group", { name: "tronco_1" });
+await must("add_shape", { name: "tronco_1_casca", parent: "tronco_1", shape: { type: "cylinder" } });
+await must("duplicate_object", { name: "tronco_1", newName: "tronco_2", position: [2, 0, 0] });
+assert.match(await must("describe_scene", { target: "tronco_2" }), /- tronco_2_casca \(cylinder\)/);
+
 // Luz própria e transparência vão no .glb.
 await must("clear_scene");
 assert.match(await must("add_shape", { name: "chama", shape: { type: "cone" }, color: "#ff8800", emissive: "#ff6600" }), /luz própria #ff6600/);
