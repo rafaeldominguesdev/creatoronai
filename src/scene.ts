@@ -16,7 +16,8 @@ export type ShapeSpec =
   | { type: "torus"; radius: number; tube: number; radialSegments: number; tubularSegments: number }
   | { type: "capsule"; radius: number; length: number; segments: number }
   | { type: "extrude"; points: Vec2[]; depth: number; bevel: number }
-  | { type: "lathe"; points: Vec2[]; segments: number };
+  | { type: "lathe"; points: Vec2[]; segments: number }
+  | { type: "plane"; width: number; depth: number; segments: number };
 
 export interface MaterialSpec {
   color: string;
@@ -64,6 +65,9 @@ function buildGeometry(shape: ShapeSpec): THREE.BufferGeometry {
       geo.translate(0, 0, -shape.depth / 2);
       return geo;
     }
+    case "plane":
+      // Deitado no chão (XZ), virado pra cima: base pra terreno, piso, água.
+      return new THREE.PlaneGeometry(shape.width, shape.depth, shape.segments, shape.segments).rotateX(-Math.PI / 2);
     case "lathe": {
       if (shape.points.length < 2) throw new Error("O torno precisa de pelo menos 2 pontos no perfil");
       return new THREE.LatheGeometry(shape.points.map(([r, y]) => new THREE.Vector2(r, y)), shape.segments);
