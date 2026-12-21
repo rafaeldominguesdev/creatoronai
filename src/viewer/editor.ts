@@ -9,7 +9,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
 import { applyTextures, textureKinds } from "./textures.js";
-import { openSettings, startSettings } from "./settings.js";
+import { fieldStep, openSettings, prefs, shown, startSettings, stored, unitTag } from "./settings.js";
 import type { Activity, ToolResult } from "./viewer.js";
 
 type Tool = "select" | "translate" | "rotate" | "scale";
@@ -391,11 +391,11 @@ export function startEditor() {
   }
 
   function numField(key: string, axis: string, value: number, step: number, cls = "") {
-    return `<div class="num"><span class="ax ${cls}" data-scrub="${key}" data-step="${step}">${axis}</span><input data-key="${key}" value="${r3(value)}" inputmode="decimal" aria-label="${esc(key)}"></div>`;
+    return `<div class="num"><span class="ax ${cls}" data-scrub="${key}" data-step="${fieldStep(key, step)}">${axis}</span><input data-key="${key}" value="${r3(shown(key, value))}" inputmode="decimal" aria-label="${esc(key)}"></div>`;
   }
 
   function vecRow(label: string, key: string, v: Vec3, step: number) {
-    return `<div class="prow"><span class="lbl">${label}</span><div class="vec">${["x", "y", "z"].map((a, i) => numField(`${key}.${i}`, a.toUpperCase(), v[i], step, a)).join("")}</div></div>`;
+    return `<div class="prow"><span class="lbl">${label}${unitTag(`${key}.0`)}</span><div class="vec">${["x", "y", "z"].map((a, i) => numField(`${key}.${i}`, a.toUpperCase(), v[i], step, a)).join("")}</div></div>`;
   }
 
   function listNames(pred: (o: THREE.Object3D) => boolean, exclude?: THREE.Object3D) {
@@ -447,7 +447,7 @@ export function startEditor() {
     if (spec) {
       const fields = shapeFields[spec.type as string] ?? [];
       const rows = fields
-        .map(([key, label, step]) => `<div class="prow"><span class="lbl">${label}</span><div class="single">${numField(`spec.${key}`, "", Number(spec[key]), step)}</div></div>`)
+        .map(([key, label, step]) => `<div class="prow"><span class="lbl">${label}${unitTag(`spec.${key}`)}</span><div class="single">${numField(`spec.${key}`, "", Number(spec[key]), step)}</div></div>`)
         .join("");
       const pts = Array.isArray(spec.points) ? `<p class="note">Contorno com ${(spec.points as unknown[]).length} pontos. Peça ao Claude pra redesenhar.</p>` : "";
       parts.push(`<div data-ptab="mesh"><div class="sec"><div class="sec-title">Forma</div>${rows}${pts}${flatBox(o)}</div></div>`);
@@ -614,11 +614,12 @@ export function startEditor() {
       } else groups++;
     });
     const box = new THREE.Box3().setFromObject(content);
-    const size = box.isEmpty() ? "0 × 0 × 0" : vec(box.getSize(new THREE.Vector3())).map((n) => n.toFixed(2)).join(" × ");
+    const cm = prefs.unit === "cm";
+    const size = box.isEmpty() ? "0 × 0 × 0" : vec(box.getSize(new THREE.Vector3())).map((n) => (cm ? n * 100 : n).toFixed(cm ? 0 : 2)).join(" × ");
     return (
       `<div class="scene-info"><dl>` +
       `<dt>Peças</dt><dd>${meshes}</dd><dt>Grupos</dt><dd>${groups}</dd><dt>Ossos</dt><dd>${boneCount}</dd><dt>Animações</dt><dd>${clips.length}</dd>` +
-      `<dt>Vértices</dt><dd>${verts.toLocaleString("pt-BR")}</dd><dt>Tamanho (m)</dt><dd>${size}</dd></dl>` +
+      `<dt>Vértices</dt><dd>${verts.toLocaleString("pt-BR")}</dd><dt>Tamanho (${prefs.unit})</dt><dd>${size}</dd></dl>` +
       `<div class="sec-title">Atalhos</div><div class="shortcuts">` +
       `<kbd>⇧A</kbd><span>Adicionar</span><kbd>G R S</kbd><span>Mover, girar, escalar</span><kbd>⇧D</kbd><span>Duplicar</span>` +
       `<kbd>X</kbd><span>Apagar</span><kbd>F</kbd><span>Enquadrar</span><kbd>1 3 7 0</kbd><span>Frente, lado, cima, diagonal</span>` +
@@ -633,11 +634,12 @@ export function startEditor() {
     const t = sourceTransform(o);
     document.querySelectorAll<HTMLInputElement>("#props input[data-key]").forEach((inp) => {
       const [group, idx] = inp.dataset.key!.split(".");
-      if (group in t && document.activeElement !== inp) inp.value = String(t[group as keyof typeof t][Number(idx)]);
+      if (group in t && document.activeElement !== inp) inp.value = String(r3(shown(inp.dataset.key!, t[group as keyof typeof t][Number(idx)])));
     });
   }
 
-  function commitField(o: THREE.Object3D, key: string, value: number) {
+  function commitField(o: THREE.Object3D, key: string, input: number) {
+    const value = stored(key, input);
     const [group, sub] = key.split(".");
     if (group === "spec") return run("update_shape", { name: o.name, changes: { [sub]: value } });
     if (group === "tex") return setTex(o, { [sub]: value });
