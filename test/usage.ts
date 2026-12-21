@@ -130,6 +130,14 @@ const base = await must("add_shape", { name: "base", parent: "giro", shape: { ty
 const [b0, b1] = limits(base, "base");
 near(b1[0] - b0[0], 1, 0.01, "diâmetro da base girada");
 
+// Lista resumida de uma cena grande.
+await must("clear_scene");
+await must("add_prefab", { kind: "house" });
+const brief = await must("describe_scene", { levels: 0 });
+assert.match(brief, /- casa \(grupo\).*, 7 dentro/);
+assert.doesNotMatch(brief, /casa_paredes/);
+assert.match(await must("describe_scene", { levels: 1 }), /casa_paredes/);
+
 await client.close();
 await rm(dir, { recursive: true, force: true });
 console.log("ok: tropeços de uso real");

@@ -862,13 +862,14 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "describe_scene",
     "read",
     "Lista a hierarquia da cena com posição, rotação, tamanho real, limites e material de cada objeto. " +
-      "Com target, só um grupo ou peça (bom em cena grande). Com animation e time, dá os limites de cada peça naquela pose (ex.: conferir se o pé encosta no chão em y=0).",
+      "Em cena grande, comece com levels 0 (só os grupos do topo, uma linha cada) e abra um deles com target. Com animation e time, dá os limites de cada peça naquela pose (ex.: conferir se o pé encosta no chão em y=0).",
     {
       target: z.string().optional().describe("Listar só este objeto ou grupo, com o que tem dentro"),
+      levels: z.number().int().min(0).optional().describe("Quantos níveis abrir: 0 = só o topo; sem ele, tudo"),
       animation: z.string().optional(),
       time: z.number().min(0).default(0),
     },
-    ({ target, animation, time }) => (animation ? describePose(animation, time, target) : describeScene(target)),
+    ({ target, levels, animation, time }) => (animation ? describePose(animation, time, target) : describeScene(target, levels)),
   );
 
   define(

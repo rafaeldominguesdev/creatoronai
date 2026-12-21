@@ -793,7 +793,7 @@ function worldBox(obj: THREE.Object3D): THREE.Box3 {
   return new THREE.Box3().setFromObject(obj, true);
 }
 
-function describeOne(obj: THREE.Object3D, depth: number, deep = true): string[] {
+function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): string[] {
   const pad = "  ".repeat(depth);
   const kind = obj instanceof THREE.Bone ? "osso" : obj instanceof THREE.Mesh ? (obj.userData.shape === "mesh" ? `malha editada de ${obj.userData.base ?? "forma"}` : obj.userData.shape ?? "mesh") : "grupo";
   const parts = [`${pad}- ${obj.name} (${kind}) pos ${v3(obj.position)}`];
@@ -826,8 +826,11 @@ function describeOne(obj: THREE.Object3D, depth: number, deep = true): string[] 
     parts.push(`${Math.round(ops.triangleCount(obj.geometry)).toLocaleString("pt-BR")} triângulos`);
   }
   const lines = [parts.join(", ")];
-  if (!deep) return lines;
-  for (const child of obj.children) lines.push(...describeOne(child, depth + 1));
+  if (levels <= 0) {
+    if (obj.children.length) lines[0] += `, ${obj.children.length} dentro`;
+    return lines;
+  }
+  for (const child of obj.children) lines.push(...describeOne(child, depth + 1, levels - 1));
   return lines;
 }
 
@@ -849,17 +852,14 @@ function sceneTotals(): string {
 // custava centenas de milhares de caracteres pra IA numa cena de 70 peças.
 export function describeChange(name: string): string {
   scene.updateMatrixWorld(true);
-  const obj = find(name);
-  const line = describeOne(obj, 0, false)[0];
-  const inside = obj.children.length ? `, ${obj.children.length} dentro` : "";
-  return `${line}${inside}\n${sceneTotals()}`;
+  return `${describeOne(find(name), 0, 0)[0]}\n${sceneTotals()}`;
 }
 
-export function describeScene(target?: string): string {
+export function describeScene(target?: string, levels = Infinity): string {
   if (scene.children.length === 0) return "A cena está vazia.";
   scene.updateMatrixWorld(true);
-  if (target) return describeOne(find(target), 0).join("\n");
-  const lines = scene.children.flatMap((c) => describeOne(c, 0));
+  if (target) return describeOne(find(target), 0, levels).join("\n");
+  const lines = scene.children.flatMap((c) => describeOne(c, 0, levels));
   lines.push("", sceneTotals());
   if (animations.size) {
     lines.push("", "Animações:");
