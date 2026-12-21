@@ -1,0 +1,95 @@
+// Roda dentro da janela: usa o editor como uma pessoa usaria e confere o resultado pela cena do app.
+(async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const $ = (s) => document.querySelector(s);
+  const key = (k, opts = {}) => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...opts }));
+  const describe = async () => (await window.creator.invoke("describe_scene", {})).content[0].text;
+  const checks = [];
+  const check = (name, ok, detail = "") => checks.push({ name, ok: Boolean(ok), detail });
+  const setField = async (key, value) => {
+    const inp = $(`#props input[data-key="${key}"]`);
+    if (!inp) return false;
+    inp.value = String(value);
+    inp.dispatchEvent(new Event("change", { bubbles: true }));
+    await wait(250);
+    return true;
+  };
+
+  await wait(800);
+  check("cena começa vazia", $("#empty") && !$("#empty").hidden);
+
+  key("A", { shiftKey: true });
+  await wait(100);
+  check("Shift+A abre o menu", !$("#add-menu").hidden);
+  [...document.querySelectorAll("#add-menu button")].find((b) => b.textContent.includes("Caixa")).click();
+  await wait(400);
+  check("menu fecha depois de escolher", $("#add-menu").hidden);
+  check("caixa aparece na lista e fica selecionada", $('.row.sel[data-name="caixa"]'));
+  check("propriedades mostram a caixa", $("#p-name")?.value === "caixa");
+
+  await setField("position.0", 2);
+  check("digitar posição X move a caixa", /caixa \(box\) pos \[2, 0\.5, 0\]/.test(await describe()));
+
+  await setField("spec.width", "1.5*2");
+  check("mudar largura (com conta) muda a medida", /caixa \(box\).*tamanho \[3, 1, 1\]/.test(await describe()));
+
+  const hex = $("#p-hex");
+  hex.value = "#ff5500";
+  hex.dispatchEvent(new Event("change", { bubbles: true }));
+  await wait(250);
+  check("mudar a cor", /caixa \(box\).*cor #ff5500/.test(await describe()));
+
+  $("#p-flat").click();
+  await wait(250);
+  check("marcar facetado", (await window.creator.invoke("describe_scene", {})).isError !== true);
+
+  const name = $("#p-name");
+  name.value = "bloco";
+  name.dispatchEvent(new Event("blur"));
+  await wait(300);
+  check("renomear pelo painel", /bloco \(box\)/.test(await describe()) && $('.row.sel[data-name="bloco"]'));
+
+  key("D", { shiftKey: true });
+  await wait(400);
+  check("Shift+D duplica", /bloco\.001 \(box\)/.test(await describe()));
+
+  key("x");
+  await wait(400);
+  check("X apaga a seleção", !/bloco\.001/.test(await describe()));
+
+  key("z", { metaKey: true });
+  await wait(400);
+  check("Cmd+Z desfaz o apagar", /bloco\.001/.test(await describe()));
+
+  key("z", { metaKey: true, shiftKey: true });
+  await wait(400);
+  check("Cmd+Shift+Z refaz", !/bloco\.001/.test(await describe()));
+
+  // Esqueleto na mão: osso, prender a peça pelo painel, e a lista mostra o vínculo.
+  key("Escape");
+  await wait(100);
+  key("A", { shiftKey: true });
+  await wait(100);
+  [...document.querySelectorAll("#add-menu button")].find((b) => b.textContent.includes("Osso")).click();
+  await wait(400);
+  check("adicionar osso", /osso \(osso\)/.test(await describe()));
+  document.querySelector('.row[data-name="bloco"]').click();
+  await wait(200);
+  const sel = $("#p-bone");
+  sel.value = "osso";
+  sel.dispatchEvent(new Event("change", { bubbles: true }));
+  await wait(400);
+  check("prender peça no osso pelo painel", /bloco \(box\).*presa no osso osso/.test(await describe()));
+
+  // A IA vê o que a pessoa selecionou.
+  document.querySelector('.row[data-name="bloco"]').click();
+  await wait(200);
+  const seen = (await window.creator.invoke("get_selection", {})).content[0].text;
+  check("a IA enxerga a seleção da pessoa", seen === "Selecionado: bloco", seen);
+
+  const log = document.querySelectorAll("#activity .entry.voce").length;
+  check("atividade registra as ações da pessoa", log >= 8, `${log} entradas`);
+  check("botão desfazer ligado", !$("#btn-undo").disabled);
+
+  return checks;
+})();

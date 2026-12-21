@@ -90,6 +90,22 @@ const r2 = await validate(espada);
 console.log(`espada: ${r2.info?.totalVertexCount} vértices, ${r2.info?.materialCount} materiais, ${r2.numWarnings} avisos`);
 console.log(soEspada);
 
+// Ações novas também valem pra IA: medidas, nome automático, desfazer, refazer e seleção.
+await must("add_shape", { shape: { type: "sphere", radius: 0.2 } });
+assert.match(await must("describe_scene"), /esfera \(sphere\)/);
+await must("update_shape", { name: "esfera", changes: { radius: 0.4 } });
+assert.match(await must("describe_scene"), /esfera \(sphere\).*tamanho \[0\.8, 0\.8, 0\.8\]/);
+await must("undo");
+assert.match(await must("describe_scene"), /esfera \(sphere\).*tamanho \[0\.4, 0\.4, 0\.4\]/);
+await must("redo");
+assert.match(await must("describe_scene"), /esfera \(sphere\).*tamanho \[0\.8, 0\.8, 0\.8\]/);
+await mustFail("update_shape", { name: "espada", changes: { radius: 1 } }, "não é uma forma");
+await must("duplicate_object", { name: "esfera" });
+assert.match(await must("describe_scene"), /esfera\.001 \(sphere\)/);
+await must("select_object", { name: "esfera.001" });
+assert.equal(await must("get_selection"), "Selecionado: esfera.001");
+await mustFail("select_object", { name: "nada" }, "Não existe");
+
 await must("clear_scene");
 assert.equal(await must("describe_scene"), "A cena está vazia.");
 await mustFail("render_view", {}, "vazia");
