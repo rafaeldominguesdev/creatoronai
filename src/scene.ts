@@ -27,6 +27,8 @@ export interface MaterialSpec {
   metalness: number;
   roughness: number;
   flat: boolean;
+  emissive?: string;
+  opacity?: number;
 }
 
 export interface Transform {
@@ -79,11 +81,19 @@ function buildGeometry(shape: ShapeSpec): THREE.BufferGeometry {
 }
 
 function buildMaterial(spec: MaterialSpec): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
+  const mat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(spec.color),
     metalness: spec.metalness,
     roughness: spec.roughness,
   });
+  if (spec.emissive !== undefined) mat.emissive.set(spec.emissive);
+  if (spec.opacity !== undefined) setOpacity(mat, spec.opacity);
+  return mat;
+}
+
+function setOpacity(mat: THREE.MeshStandardMaterial, opacity: number) {
+  mat.opacity = opacity;
+  mat.transparent = opacity < 1;
 }
 
 // glTF não guarda "flat shading"; o jeito de o visual facetado chegar na engine é separar os vértices por face.
@@ -303,15 +313,21 @@ export function loadProjectState(data: { scene: unknown; animations: unknown[] }
   }
 }
 
-export function checkpoint(label: string) {
-  undoStack.push(capture(label));
+export function checkpoint(label: string): object {
+  const snap = capture(label);
+  undoStack.push(snap);
   if (undoStack.length > HISTORY) undoStack.shift();
   redoStack.length = 0;
+  return snap;
 }
 
-// Desfaz a última mudança; se a mudança deu erro, o ponto salvo é descartado.
-export function dropCheckpoint() {
-  undoStack.pop();
+// A mudança deu erro: tira o ponto salvo e volta a cena, pra não sobrar mudança pela metade.
+export function dropCheckpoint(snap: object) {
+  const i = undoStack.indexOf(snap as Snapshot);
+  if (i < 0) return;
+  // Se outra mudança já entrou depois desta, voltar apagaria a dela.
+  if (i === undoStack.length - 1) restore(snap as Snapshot);
+  undoStack.splice(i, 1);
 }
 
 export function undo(): string {
@@ -383,6 +399,8 @@ export function updateObject(opts: {
   color?: string;
   metalness?: number;
   roughness?: number;
+  emissive?: string;
+  opacity?: number;
 } & Transform) {
   const obj = find(opts.name);
   if (opts.newName && opts.newName !== opts.name) {
@@ -404,13 +422,15 @@ export function updateObject(opts: {
     // attach mantém a posição no mundo ao trocar de pai.
     target.attach(obj);
   }
-  const wantsMaterial = opts.color !== undefined || opts.metalness !== undefined || opts.roughness !== undefined;
+  const wantsMaterial = [opts.color, opts.metalness, opts.roughness, opts.emissive, opts.opacity].some((v) => v !== undefined);
   if (wantsMaterial) {
     if (!(obj instanceof THREE.Mesh)) throw new Error(`"${obj.name}" é um grupo e não tem material`);
     const mat = obj.material as THREE.MeshStandardMaterial;
     if (opts.color !== undefined) mat.color.set(opts.color);
     if (opts.metalness !== undefined) mat.metalness = opts.metalness;
     if (opts.roughness !== undefined) mat.roughness = opts.roughness;
+    if (opts.emissive !== undefined) mat.emissive.set(opts.emissive);
+    if (opts.opacity !== undefined) setOpacity(mat, opts.opacity);
   }
 }
 
@@ -445,7 +465,10 @@ export function duplicateObject(opts: { name: string; newName: string } & Transf
   const renamed = new Map<string, string>();
   copy.traverse((o) => {
     if (o !== copy && o.name) {
-      const next = o instanceof THREE.Bone ? `${o.name}_${opts.newName}`.replace(/[^A-Za-z0-9_-]/g, "_") : `${o.name} (${opts.newName})`;
+      // "tronco_1_casca" copiado pra "tronco_2" vira "tronco_2_casca"; sem o nome do grupo no começo, vai com sufixo.
+      const own = o.name.startsWith(`${opts.name}_`) ? opts.newName + o.name.slice(opts.name.length) : null;
+      const plain = own ?? (o instanceof THREE.Bone ? `${o.name}_${opts.newName}` : `${o.name} (${opts.newName})`);
+      const next = freeName(plain).replace(o instanceof THREE.Bone ? /[^A-Za-z0-9_-]/g : /$^/, "_");
       renamed.set(o.name, next);
       o.name = next;
     } else if (o === copy) renamed.set(opts.name, opts.newName);
@@ -462,6 +485,64 @@ export function duplicateObject(opts: { name: string; newName: string } & Transf
   applyTransform(copy, opts);
   src.parent!.add(copy);
   return copy;
+}
+
+// Várias cópias em fila (step) e/ou em círculo (turn em volta de center), a partir do original.
+export function repeatObject(opts: { name: string; names: string[]; step?: Vec3; turn?: number; center?: Vec3; axis?: "x" | "y" | "z" }) {
+  const src = find(opts.name);
+  const center = new THREE.Vector3(...(opts.center ?? [0, 0, 0]));
+  const step = new THREE.Vector3(...(opts.step ?? [0, 0, 0]));
+  const axis = new THREE.Vector3(opts.axis === "x" ? 1 : 0, (opts.axis ?? "y") === "y" ? 1 : 0, opts.axis === "z" ? 1 : 0);
+  opts.names.forEach((newName, i) => {
+    const copy = duplicateObject({ name: opts.name, newName });
+    const q = new THREE.Quaternion().setFromAxisAngle(axis, deg((opts.turn ?? 0) * (i + 1)));
+    copy.position.copy(src.position).sub(center).applyQuaternion(q).add(center).addScaledVector(step, i + 1);
+    copy.quaternion.copy(q).multiply(src.quaternion);
+  });
+}
+
+// Vira a frente (+Z) do objeto pra outro objeto ou ponto do mundo, girando só em volta do eixo vertical.
+export function faceTo(name: string, to: string | Vec3) {
+  const obj = find(name);
+  scene.updateMatrixWorld(true);
+  const at = obj.getWorldPosition(new THREE.Vector3());
+  const goal = typeof to === "string" ? worldBox(find(to)).getCenter(new THREE.Vector3()) : new THREE.Vector3(...to);
+  const dir = goal.sub(at).setY(0);
+  if (dir.length() < 1e-4) throw new Error(`"${name}" já está em cima do ponto pra onde deveria virar`);
+  const world = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(dir.x, dir.z));
+  obj.quaternion.copy(obj.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
+}
+
+// Encosta a base do objeto na superfície de outro (terreno, mesa), na vertical do ponto de origem dele.
+export function restOn(name: string, targetName: string) {
+  const obj = find(name);
+  const target = find(targetName);
+  scene.updateMatrixWorld(true);
+  for (let p: THREE.Object3D | null = target; p; p = p.parent) {
+    if (p === obj) throw new Error(`"${targetName}" está dentro de "${name}"`);
+  }
+  const box = worldBox(obj);
+  if (box.isEmpty()) throw new Error(`"${name}" não tem peças pra apoiar`);
+  const at = obj.getWorldPosition(new THREE.Vector3());
+  const top = new THREE.Box3().setFromObject(target).max.y;
+  const ray = new THREE.Raycaster(new THREE.Vector3(at.x, top + 1, at.z), new THREE.Vector3(0, -1, 0));
+  const inside = new Set<THREE.Object3D>();
+  obj.traverse((o) => inside.add(o));
+  const hit = ray.intersectObject(target, true).find((h) => !inside.has(h.object));
+  if (!hit) throw new Error(`"${name}" está em x=${fmt(at.x)}, z=${fmt(at.z)} e "${targetName}" não passa por ali. Mude a posição.`);
+  const world = at.clone();
+  world.y += hit.point.y - box.min.y;
+  obj.position.copy(obj.parent!.worldToLocal(world));
+}
+
+// Desce ou sobe uma peça pra base ficar em y (no espaço do pai), depois que o relevo mudou o tamanho dela.
+export function seatPart(name: string, y: number) {
+  const obj = find(name) as THREE.Mesh;
+  obj.updateMatrix();
+  const geo = obj.geometry.clone().applyMatrix4(obj.matrix);
+  geo.computeBoundingBox();
+  obj.position.y += y - geo.boundingBox!.min.y;
+  geo.dispose();
 }
 
 // Formato que a janela usa pra reconstruir a cena com o ObjectLoader do three.js.
@@ -670,9 +751,11 @@ export function compile(forExport = false): THREE.Scene {
 }
 
 // Medidas numa pose da animação: o que a foto não mostra (pé no chão, peça atravessando outra).
-export function describePose(animation: string, time: number): string {
+export function describePose(animation: string, time: number, target?: string): string {
   const clip = animations.get(animation);
   if (!clip) throw new Error(`Não existe animação chamada "${animation}"`);
+  const only = new Set<string>();
+  if (target) find(target).traverse((o) => only.add(o.name));
   const posed = compile();
   const mixer = new THREE.AnimationMixer(posed);
   // Sem LoopOnce, pedir o último instante dá a volta e mostra a pose do começo.
@@ -682,7 +765,7 @@ export function describePose(animation: string, time: number): string {
   const lines = [`Pose de "${animation}" em ${fmt(Math.min(time, clip.duration))}s (limites no mundo, em metros):`];
   const all = new THREE.Box3();
   posed.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
+    if (!(o instanceof THREE.Mesh) || (target && !only.has(o.name))) return;
     // precise=true passa cada vértice pelos ossos, então a caixa segue a pose.
     const box = new THREE.Box3().expandByObject(o, true);
     all.union(box);
@@ -718,13 +801,18 @@ function mergeSkinned(out: THREE.Scene, skeleton: THREE.Skeleton) {
 const fmt = (n: number) => Number(n.toFixed(3));
 const v3 = (v: THREE.Vector3 | THREE.Euler, f = (n: number) => n) => `[${fmt(f(v.x))}, ${fmt(f(v.y))}, ${fmt(f(v.z))}]`;
 
-function describeOne(obj: THREE.Object3D, depth: number): string[] {
+// Caixa no mundo medida vértice por vértice: a rápida cresce quando a peça está girada.
+function worldBox(obj: THREE.Object3D): THREE.Box3 {
+  return new THREE.Box3().setFromObject(obj, true);
+}
+
+function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): string[] {
   const pad = "  ".repeat(depth);
   const kind = obj instanceof THREE.Bone ? "osso" : obj instanceof THREE.Mesh ? (obj.userData.shape === "mesh" ? `malha editada de ${obj.userData.base ?? "forma"}` : obj.userData.shape ?? "mesh") : "grupo";
   const parts = [`${pad}- ${obj.name} (${kind}) pos ${v3(obj.position)}`];
   if (obj.rotation.x || obj.rotation.y || obj.rotation.z) parts.push(`rot ${v3(obj.rotation, rad)}°`);
-  if (obj.scale.x !== 1 || obj.scale.y !== 1 || obj.scale.z !== 1) parts.push(`escala ${v3(obj.scale)}`);
-  const box = new THREE.Box3().setFromObject(obj);
+  if ([obj.scale.x, obj.scale.y, obj.scale.z].some((n) => fmt(n) !== 1)) parts.push(`escala ${v3(obj.scale)}`);
+  const box = worldBox(obj);
   if (!box.isEmpty()) {
     const size = box.getSize(new THREE.Vector3());
     parts.push(`tamanho ${v3(size)} de ${v3(box.min)} a ${v3(box.max)}`);
@@ -736,6 +824,8 @@ function describeOne(obj: THREE.Object3D, depth: number): string[] {
   if (obj instanceof THREE.Mesh) {
     const m = obj.material as THREE.MeshStandardMaterial;
     parts.push(`cor #${m.color.getHexString()} metal ${fmt(m.metalness)} rugosidade ${fmt(m.roughness)}`);
+    if (m.emissive.getHex()) parts.push(`luz própria #${m.emissive.getHexString()}`);
+    if (m.opacity < 1) parts.push(`opacidade ${fmt(m.opacity)}`);
     const tex = m.userData?.texture as TextureSpec | undefined;
     if (tex) parts.push(`textura ${tex.kind} (${tex.color} e ${tex.color2}, ${tex.scale} m)`);
     const smart = m.userData?.smart as SmartSpec | undefined;
@@ -749,17 +839,41 @@ function describeOne(obj: THREE.Object3D, depth: number): string[] {
     parts.push(`${Math.round(ops.triangleCount(obj.geometry)).toLocaleString("pt-BR")} triângulos`);
   }
   const lines = [parts.join(", ")];
-  for (const child of obj.children) lines.push(...describeOne(child, depth + 1));
+  if (levels <= 0) {
+    if (obj.children.length) lines[0] += `, ${obj.children.length} dentro`;
+    return lines;
+  }
+  for (const child of obj.children) lines.push(...describeOne(child, depth + 1, levels - 1));
   return lines;
 }
 
-export function describeScene(): string {
+function sceneTotals(): string {
+  const all = worldBox(scene);
+  let pieces = 0;
+  let tris = 0;
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    pieces++;
+    tris += ops.triangleCount(o.geometry);
+  });
+  const count = `${pieces} ${pieces === 1 ? "peça" : "peças"}, ${Math.round(tris).toLocaleString("pt-BR")} triângulos`;
+  if (all.isEmpty()) return `Cena inteira: ${count}.`;
+  return `Cena inteira: ${count}, tamanho ${v3(all.getSize(new THREE.Vector3()))} (m), de ${v3(all.min)} a ${v3(all.max)}. Tamanhos e limites no espaço do mundo.`;
+}
+
+// Resposta das ferramentas que mudam um objeto: só ele e o total. A lista inteira a cada chamada
+// custava centenas de milhares de caracteres pra IA numa cena de 70 peças.
+export function describeChange(name: string): string {
+  scene.updateMatrixWorld(true);
+  return `${describeOne(find(name), 0, 0)[0]}\n${sceneTotals()}`;
+}
+
+export function describeScene(target?: string, levels = Infinity): string {
   if (scene.children.length === 0) return "A cena está vazia.";
   scene.updateMatrixWorld(true);
-  const lines = scene.children.flatMap((c) => describeOne(c, 0));
-  const all = new THREE.Box3().setFromObject(scene);
-  const size = all.getSize(new THREE.Vector3());
-  lines.push("", `Cena inteira: tamanho ${v3(size)} (m), de ${v3(all.min)} a ${v3(all.max)}. Tamanhos e limites no espaço do mundo.`);
+  if (target) return describeOne(find(target), 0, levels).join("\n");
+  const lines = scene.children.flatMap((c) => describeOne(c, 0, levels));
+  lines.push("", sceneTotals());
   if (animations.size) {
     lines.push("", "Animações:");
     for (const clip of animations.values()) {

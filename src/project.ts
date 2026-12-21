@@ -1,6 +1,6 @@
 // Salvar e abrir projeto: a cena de origem e as animações num arquivo .creator (JSON).
-import { readFile, rename, writeFile } from "node:fs/promises";
-import { basename, extname, isAbsolute, resolve } from "node:path";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, isAbsolute, resolve } from "node:path";
 import { loadProjectState, projectState, scene } from "./scene.js";
 
 export const EXTENSION = "creator";
@@ -64,6 +64,7 @@ export function projectData() {
 
 // Grava num arquivo temporário e troca de nome: um erro no meio não estraga o projeto que já existia.
 async function writeAtomic(path: string, text: string) {
+  await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.tmp-${process.pid}`;
   await writeFile(tmp, text);
   await rename(tmp, path);

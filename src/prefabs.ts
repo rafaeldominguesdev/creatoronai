@@ -8,6 +8,7 @@ import {
   bindToBone,
   extrudeFaces,
   freeName,
+  seatPart,
   setTexture,
   subdivideMesh,
   type ShapeSpec,
@@ -23,14 +24,14 @@ interface Ctx {
   part: (suffix: string) => string;
 }
 
-type Mat = { color: string; metalness?: number; roughness?: number; flat?: boolean };
+type Mat = { color: string; metalness?: number; roughness?: number; flat?: boolean; emissive?: string };
 
 function shape(ctx: Ctx, suffix: string, spec: Record<string, unknown>, mat: Mat, t: { position?: Vec3; rotation?: Vec3; scale?: Vec3 } = {}, parent?: string): string {
   const name = ctx.part(suffix);
   addShape({
     name,
     shape: spec as unknown as ShapeSpec,
-    material: { color: mat.color, metalness: mat.metalness ?? 0, roughness: mat.roughness ?? 0.85, flat: mat.flat ?? true },
+    material: { color: mat.color, metalness: mat.metalness ?? 0, roughness: mat.roughness ?? 0.85, flat: mat.flat ?? true, emissive: mat.emissive },
     parent: parent ?? ctx.base,
     ...t,
   });
@@ -90,6 +91,7 @@ const recipes: Record<string, { label: string; build: (ctx: Ctx) => Promise<void
       });
       await subdivideMesh(r, 2, true);
       await addDetail(r, 0.09, 2.2, 5, Math.floor(ctx.rand() * 1000));
+      seatPart(r, -0.03);
       texture(r, "stone", "#a3a39e", "#5b5c60", 0.6, 1.4, Math.floor(ctx.rand() * 50));
     },
   },
@@ -178,8 +180,8 @@ const recipes: Record<string, { label: string; build: (ctx: Ctx) => Promise<void
       const h = shape(ctx, "cabo", cyl(0.03, 0.04, 0.6, 8), { color: "#5a3a20" }, { position: [0, 0.3, 0] });
       texture(h, "wood", "#6b4524", "#2f1d0d", 0.15, 1.5);
       shape(ctx, "suporte", cyl(0.065, 0.045, 0.1, 8), { color: "#3d4045", metalness: 0.8, roughness: 0.45 }, { position: [0, 0.64, 0] });
-      shape(ctx, "chama", { type: "cone", radius: 0.055, height: 0.2, segments: 7 }, { color: "#ffb03a", roughness: 0.4 }, { position: [0, 0.79, 0] });
-      shape(ctx, "miolo", { type: "cone", radius: 0.03, height: 0.12, segments: 6 }, { color: "#fff1b8", roughness: 0.4 }, { position: [0, 0.76, 0] });
+      shape(ctx, "chama", { type: "cone", radius: 0.055, height: 0.2, segments: 7 }, { color: "#ffb03a", roughness: 0.4, emissive: "#ff7a1a" }, { position: [0, 0.79, 0] });
+      shape(ctx, "miolo", { type: "cone", radius: 0.03, height: 0.12, segments: 6 }, { color: "#fff1b8", roughness: 0.4, emissive: "#ffd070" }, { position: [0, 0.76, 0] });
     },
   },
   fence: {

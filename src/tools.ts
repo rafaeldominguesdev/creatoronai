@@ -12,9 +12,13 @@ import {
   deleteAnimation,
   deleteObject,
   describePose,
+  describeChange,
   describeScene,
   dropCheckpoint,
   duplicateObject,
+  repeatObject,
+  restOn,
+  faceTo,
   setTexture,
   setSmart,
   freeName,
@@ -47,9 +51,23 @@ const vec2 = z.tuple([z.number(), z.number()]);
 
 const transform = {
   position: vec3.optional().describe("Posição em metros, relativa ao pai. Y aponta pra cima."),
-  rotation: vec3.optional().describe("Rotação em graus nos eixos X, Y, Z"),
+  rotation: vec3.optional().describe("Rotação em graus nos eixos X, Y, Z. Y positivo gira no sentido anti-horário visto de cima: a frente (+Z) vai pra +X"),
   scale: vec3.optional().describe("Escala em X, Y, Z (1 = tamanho original)"),
 };
+
+const look = {
+  emissive: z.string().optional().describe("Luz própria em hex (fogo, lampião, olho, painel); #000000 = sem"),
+  opacity: z.number().min(0).max(1).optional().describe("1 = sólido; menos que isso é transparente (vidro, água, fumaça)"),
+};
+const restOnField = z
+  .string()
+  .optional()
+  .describe("Nome do objeto (terreno, chão, mesa) onde apoiar: a base encosta na superfície dele naquele x/z, e o y é calculado");
+
+const faceToField = z
+  .union([z.string(), vec3])
+  .optional()
+  .describe("Vira a frente (+Z) pra um objeto (nome) ou ponto do mundo [x,y,z], sem calcular ângulo; gira só na horizontal e substitui rotation");
 
 const segments = (def: number) => z.number().int().min(3).max(128).default(def);
 
@@ -142,7 +160,7 @@ export interface Activity {
 
 export interface Hooks {
   // Depois de toda ação que muda a cena, pra janela redesenhar.
-  changed(): void;
+  changed(source: Source): void;
   // Devolve um PNG em base64 por vista pedida.
   render(req: RenderRequest): Promise<string[]>;
   // Cada ação feita, por quem e com que resultado.
@@ -212,14 +230,14 @@ export function createToolbox(hooks: Hooks): Toolbox {
       const text = err instanceof z.ZodError ? err.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") : String(err);
       return { content: [{ type: "text", text: `Argumentos inválidos: ${text}` }], isError: true };
     }
-    if (entry.kind === "change") checkpoint(summarize(name, args));
+    const point = entry.kind === "change" ? checkpoint(summarize(name, args)) : null;
     try {
       const out = await entry.run(args);
-      if (entry.kind !== "read") hooks.changed();
+      if (entry.kind !== "read") hooks.changed(source);
       hooks.activity({ source, agent: args.agent, tool: name, summary: summarize(name, args, out), ok: true, at: Date.now() });
       return { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
     } catch (err) {
-      if (entry.kind === "change") dropCheckpoint();
+      if (point) dropCheckpoint(point);
       const text = err instanceof Error ? err.message : String(err);
       hooks.activity({ source, agent: args.agent, tool: name, summary: summarize(name, args), ok: false, at: Date.now() });
       return { content: [{ type: "text", text }], isError: true };
@@ -244,6 +262,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "Cria um objeto 3D. Tipos: box, sphere, cylinder, cone, torus, capsule, " +
       "extrude (contorno 2D com espessura, bom pra lâminas e placas), lathe (perfil girado, bom pra cabos, vasos, garrafas) " +
       "e plane (chão deitado com divisões, bom pra terreno e piso). " +
+      "Pra peça inclinada ou ligando dois pontos (corda, viga, galho, lenha), use from e to em vez de calcular ângulo. " +
       "Sem name, ganha um nome livre tipo 'caixa.001'.",
     {
       name: z.string().optional().describe("Nome único do objeto"),
@@ -253,12 +272,32 @@ export function createToolbox(hooks: Hooks): Toolbox {
       roughness: z.number().min(0).max(1).default(0.8),
       flat: z.boolean().default(false).describe("Visual facetado (low-poly)"),
       parent: z.string().optional().describe("Nome do grupo ou objeto pai"),
+      ...look,
+      from: vec3.optional().describe("Ponto da base; com to, a peça (box, cylinder, cone ou capsule) vai de um ponto ao outro, no espaço do pai: o comprimento, a posição e a rotação são calculados"),
+      to: vec3.optional().describe("Ponto da ponta"),
       ...transform,
+      rest_on: restOnField,
     },
-    ({ name, shape, color, metalness, roughness, flat, parent, position, rotation, scale }) => {
+    ({ name, shape, color, metalness, roughness, flat, parent, from, to, position, rotation, scale, emissive, opacity, rest_on }) => {
       const finalName = name ?? freeName(shapeNames[shape.type]);
-      addShape({ name: finalName, shape, material: { color, metalness, roughness, flat }, parent, position, rotation, scale });
-      return `"${finalName}" criado.\n\n${describeScene()}`;
+      if (from || to) {
+        if (!from || !to) throw new Error("from e to andam juntos: mande os dois pontos");
+        if (position || rotation) throw new Error("Com from e to, não mande position nem rotation: elas são calculadas");
+        const a = new THREE.Vector3(...from);
+        const dir = new THREE.Vector3(...to).sub(a);
+        const length = dir.length();
+        if (length < 1e-6) throw new Error("from e to são o mesmo ponto");
+        if (shape.type === "box" || shape.type === "cylinder" || shape.type === "cone") shape = { ...shape, height: length };
+        else if (shape.type === "capsule") shape = { ...shape, length: Math.max(0, length - shape.radius * 2) };
+        else throw new Error("from e to valem pra box, cylinder, cone e capsule");
+        const euler = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize()));
+        const mid = a.addScaledVector(dir, 0.5);
+        position = [mid.x, mid.y, mid.z];
+        rotation = [euler.x, euler.y, euler.z].map((r) => THREE.MathUtils.radToDeg(r)) as [number, number, number];
+      }
+      addShape({ name: finalName, shape, material: { color, metalness, roughness, flat, emissive, opacity }, parent, position, rotation, scale });
+      if (rest_on) restOn(finalName, rest_on);
+      return `"${finalName}" criado.\n${describeChange(finalName)}`;
     },
   );
 
@@ -273,7 +312,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
     async ({ name, changes, flat }) => {
       await updateShape(name, changes, flat);
-      return `Medidas de "${name}" atualizadas.\n\n${describeScene()}`;
+      return `Medidas de "${name}" atualizadas.\n${describeChange(name)}`;
     },
   );
 
@@ -376,6 +415,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "Põe uma textura gerada pelo app (vai junto no .glb, com relevo). Tipos: wood (madeira), planks (tábuas), stone (pedra), brick (tijolo), " +
       "metal, grass (grama), dirt (terra), sand (areia), fabric (tecido), tiles (azulejo), checker (xadrez), noise. " +
       "color e color2 são as duas cores da textura; scale = tamanho de uma repetição em metros; bump = força do relevo. kind 'none' tira a textura. " +
+      "Quem colore é a textura: a cor da peça (color do update_object) fica sem efeito enquanto houver textura. " +
       "Num grupo, vale pra todas as peças dentro.",
     {
       name: z.string(),
@@ -607,10 +647,14 @@ export function createToolbox(hooks: Hooks): Toolbox {
       rotation: vec3.optional(),
       scale: vec3.optional(),
       seed: z.number().int().default(1),
+      face_to: faceToField,
+      rest_on: restOnField,
     },
     async (args) => {
       const name = await addPrefab(args);
-      return `Criado "${name}" (${prefabLabels[args.kind]}).`;
+      if (args.face_to) faceTo(name, args.face_to as string | [number, number, number]);
+      if (args.rest_on) restOn(name, args.rest_on);
+      return `Criado "${name}" (${prefabLabels[args.kind]}).\n${describeChange(name)}`;
     },
   );
 
@@ -638,29 +682,57 @@ export function createToolbox(hooks: Hooks): Toolbox {
       color: z.string().optional(),
       metalness: z.number().min(0).max(1).optional(),
       roughness: z.number().min(0).max(1).optional(),
+      ...look,
       ...transform,
+      face_to: faceToField,
+      rest_on: restOnField,
     },
     (args) => {
       updateObject(args);
-      return `"${args.newName ?? args.name}" atualizado.\n\n${describeScene()}`;
+      if (args.face_to) faceTo(args.newName ?? args.name, args.face_to as string | [number, number, number]);
+      if (args.rest_on) restOn(args.newName ?? args.name, args.rest_on);
+      return `"${args.newName ?? args.name}" atualizado.\n${describeChange(args.newName ?? args.name)}`;
     },
   );
 
   define(
     "duplicate_object",
     "change",
-    "Copia um objeto ou grupo (com tudo dentro). A cópia fica no mesmo pai; a transformação enviada substitui a da original.",
-    { name: z.string(), newName: z.string().optional(), ...transform },
+    "Copia um objeto ou grupo (com tudo dentro). A cópia fica no mesmo pai; a transformação enviada substitui a da original. " +
+      "Pra repetir em fila ou em círculo, use count com step e/ou turn (ex.: 8 pedras em roda: 1 original com count 7, turn 45 e center no meio da roda; estacas de cerca: count 5, step [0.4,0,0]).",
+    {
+      name: z.string(),
+      newName: z.string().optional().describe("Com count, vira a base: nome_1, nome_2..."),
+      ...transform,
+      count: z.number().int().min(1).max(200).default(1).describe("Quantas cópias, sem contar o original"),
+      step: vec3.optional().describe("Quanto cada cópia anda em relação à anterior, em metros, no espaço do pai"),
+      turn: z.number().optional().describe("Graus que cada cópia gira em volta de center, em relação à anterior"),
+      center: vec3.optional().describe("Centro do giro, no espaço do pai (padrão [0,0,0])"),
+      axis: z.enum(["x", "y", "z"]).default("y").describe("Eixo do giro"),
+      rest_on: restOnField,
+    },
     (args) => {
+      if (args.count > 1 || args.step || args.turn !== undefined) {
+        if (!args.step && args.turn === undefined) throw new Error("Com count, diga o espaçamento: step (fila) e/ou turn (círculo)");
+        if (args.position || args.rotation || args.scale) throw new Error("Com count, step ou turn, as cópias partem do original: não mande position, rotation nem scale");
+        const base = args.newName ?? args.name.replace(/(\.\d{3}|_\d+)$/, "");
+        const names: string[] = [];
+        for (let i = 1; names.length < args.count; i++) if (!scene.getObjectByName(`${base}_${i}`)) names.push(`${base}_${i}`);
+        repeatObject({ ...args, names });
+        if (args.rest_on) for (const n of names) restOn(n, args.rest_on);
+        const last = names[names.length - 1];
+        return `${names.length} cópia(s) de "${args.name}": ${names.join(", ")}. A última:\n${describeChange(last)}`;
+      }
       const newName = args.newName ?? freeName(args.name.replace(/\.\d{3}$/, ""));
       duplicateObject({ ...args, newName });
-      return `"${newName}" criado a partir de "${args.name}".\n\n${describeScene()}`;
+      if (args.rest_on) restOn(newName, args.rest_on);
+      return `"${newName}" criado a partir de "${args.name}".\n${describeChange(newName)}`;
     },
   );
 
   define("delete_object", "change", "Apaga um objeto ou grupo, com tudo que estiver dentro.", { name: z.string() }, ({ name }) => {
     const n = deleteObject(name);
-    return `"${name}" apagado (${n} objeto${n > 1 ? "s" : ""}).\n\n${describeScene()}`;
+    return `"${name}" apagado (${n} objeto${n > 1 ? "s" : ""}).`;
   });
 
   define("clear_scene", "change", "Apaga tudo e começa uma cena nova.", {}, () => {
@@ -736,7 +808,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     (args) => {
       const name = args.name ?? freeName("osso").replace(".", "_");
       addBone({ ...args, name });
-      return `Osso "${name}" criado.\n\n${describeScene()}`;
+      return `Osso "${name}" criado.\n${describeChange(name)}`;
     },
   );
 
@@ -804,9 +876,14 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "describe_scene",
     "read",
     "Lista a hierarquia da cena com posição, rotação, tamanho real, limites e material de cada objeto. " +
-      "Com animation e time, dá os limites de cada peça naquela pose (ex.: conferir se o pé encosta no chão em y=0).",
-    { animation: z.string().optional(), time: z.number().min(0).default(0) },
-    ({ animation, time }) => (animation ? describePose(animation, time) : describeScene()),
+      "Em cena grande, comece com levels 0 (só os grupos do topo, uma linha cada) e abra um deles com target. Com animation e time, dá os limites de cada peça naquela pose (ex.: conferir se o pé encosta no chão em y=0).",
+    {
+      target: z.string().optional().describe("Listar só este objeto ou grupo, com o que tem dentro"),
+      levels: z.number().int().min(0).optional().describe("Quantos níveis abrir: 0 = só o topo; sem ele, tudo"),
+      animation: z.string().optional(),
+      time: z.number().min(0).default(0),
+    },
+    ({ target, levels, animation, time }) => (animation ? describePose(animation, time, target) : describeScene(target, levels)),
   );
 
   define(
@@ -827,7 +904,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       "Vistas: front (de +Z), back, left, right, top, bottom, iso (diagonal de cima). A câmera enquadra sozinha.",
     {
       views: z.array(z.enum(["front", "back", "left", "right", "top", "bottom", "iso"])).min(1).max(6).default(["iso", "front"]),
-      target: z.string().optional().describe("Enquadrar só este objeto ou grupo"),
+      target: z.string().optional().describe("Fotografar só este objeto ou grupo, de perto; o resto da cena some da foto"),
       width: z.number().int().min(64).max(1024).default(512),
       height: z.number().int().min(64).max(1024).default(512),
       animation: z.string().optional().describe("Mostrar a pose desta animação"),

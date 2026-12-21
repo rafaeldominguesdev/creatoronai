@@ -11,6 +11,10 @@ function makeGrid(): THREE.Mesh {
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    // Um chão feito em y=0 cobre a grade em vez de brigar com ela.
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 8,
     extensions: { derivatives: true } as any,
     uniforms: {
       minor: { value: new THREE.Color("#262629") },
@@ -87,7 +91,7 @@ export function makeStage(renderer: THREE.WebGLRenderer): Stage {
   world.add(sun, sun.target);
   world.add(new THREE.HemisphereLight("#dfe7ff", "#3a3430", 0.55));
 
-  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.38 }));
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.38, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }));
   shadow.receiveShadow = true;
   shadow.name = "__shadow";
   shadow.position.y = -0.0005;
@@ -158,19 +162,26 @@ const viewDirs: Record<View, Vec3> = {
 
 // Põe a câmera olhando pro objeto pela direção pedida, longe o bastante pra caber inteiro.
 export function frame(camera: THREE.PerspectiveCamera, box: THREE.Box3, view: View, margin = 1.08) {
-  const sphere = box.getBoundingSphere(new THREE.Sphere());
-  const radius = Math.max(sphere.radius, 0.01);
-  const fov = THREE.MathUtils.degToRad(camera.fov);
-  const fit = Math.min(fov, 2 * Math.atan(Math.tan(fov / 2) * camera.aspect));
-  const dist = (radius / Math.sin(fit / 2)) * margin;
+  const center = box.getCenter(new THREE.Vector3());
   const dir = new THREE.Vector3(...viewDirs[view]).normalize();
   camera.up.set(0, 1, 0);
   if (view === "top") camera.up.set(0, 0, -1);
   if (view === "bottom") camera.up.set(0, 0, 1);
-  camera.position.copy(sphere.center).addScaledVector(dir, dist);
+  // Menor distância em que os 8 cantos da caixa cabem no quadro (a esfera em volta desperdiçava a foto numa cena larga).
+  const right = new THREE.Vector3().crossVectors(camera.up, dir).normalize();
+  const up = new THREE.Vector3().crossVectors(dir, right);
+  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / margin;
+  const tanH = tanV * camera.aspect;
+  let dist = 0.02;
+  const corner = new THREE.Vector3();
+  for (let i = 0; i < 8; i++) {
+    corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(center);
+    dist = Math.max(dist, corner.dot(dir) + Math.max(Math.abs(corner.dot(right)) / tanH, Math.abs(corner.dot(up)) / tanV));
+  }
+  camera.position.copy(center).addScaledVector(dir, dist);
   camera.near = Math.max(dist / 1000, 0.001);
   camera.far = dist * 200;
-  camera.lookAt(sphere.center);
+  camera.lookAt(center);
   camera.updateProjectionMatrix();
-  return sphere.center;
+  return center;
 }
