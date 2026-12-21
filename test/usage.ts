@@ -138,6 +138,15 @@ assert.match(brief, /- casa \(grupo\).*, 7 dentro/);
 assert.doesNotMatch(brief, /casa_paredes/);
 assert.match(await must("describe_scene", { levels: 1 }), /casa_paredes/);
 
+// Virar a frente pra outro objeto, também dentro de um grupo girado.
+await must("clear_scene");
+await must("add_shape", { name: "fogo", shape: { type: "sphere", radius: 0.2 }, position: [3, 0, 3] });
+assert.match(await must("add_prefab", { kind: "chest", face_to: "fogo" }), /rot \[0, 45, 0\]/);
+await must("add_group", { name: "giro", rotation: [0, 30, 0] });
+await must("add_shape", { name: "seta", parent: "giro", shape: { type: "box" } });
+assert.match(await must("update_object", { name: "seta", face_to: [5, 0, 0] }), /rot \[0, 60, 0\]/);
+await mustFail("update_object", { name: "seta", face_to: [0, 4, 0] }, "em cima do ponto");
+
 await client.close();
 await rm(dir, { recursive: true, force: true });
 console.log("ok: tropeços de uso real");

@@ -18,6 +18,7 @@ import {
   duplicateObject,
   repeatObject,
   restOn,
+  faceTo,
   setTexture,
   setSmart,
   freeName,
@@ -50,7 +51,7 @@ const vec2 = z.tuple([z.number(), z.number()]);
 
 const transform = {
   position: vec3.optional().describe("Posição em metros, relativa ao pai. Y aponta pra cima."),
-  rotation: vec3.optional().describe("Rotação em graus nos eixos X, Y, Z"),
+  rotation: vec3.optional().describe("Rotação em graus nos eixos X, Y, Z. Y positivo gira no sentido anti-horário visto de cima: a frente (+Z) vai pra +X"),
   scale: vec3.optional().describe("Escala em X, Y, Z (1 = tamanho original)"),
 };
 
@@ -62,6 +63,11 @@ const restOnField = z
   .string()
   .optional()
   .describe("Nome do objeto (terreno, chão, mesa) onde apoiar: a base encosta na superfície dele naquele x/z, e o y é calculado");
+
+const faceToField = z
+  .union([z.string(), vec3])
+  .optional()
+  .describe("Vira a frente (+Z) pra um objeto (nome) ou ponto do mundo [x,y,z], sem calcular ângulo; gira só na horizontal e substitui rotation");
 
 const segments = (def: number) => z.number().int().min(3).max(128).default(def);
 
@@ -638,10 +644,12 @@ export function createToolbox(hooks: Hooks): Toolbox {
       rotation: vec3.optional(),
       scale: vec3.optional(),
       seed: z.number().int().default(1),
+      face_to: faceToField,
       rest_on: restOnField,
     },
     async (args) => {
       const name = await addPrefab(args);
+      if (args.face_to) faceTo(name, args.face_to as string | [number, number, number]);
       if (args.rest_on) restOn(name, args.rest_on);
       return `Criado "${name}" (${prefabLabels[args.kind]}).\n${describeChange(name)}`;
     },
@@ -673,10 +681,12 @@ export function createToolbox(hooks: Hooks): Toolbox {
       roughness: z.number().min(0).max(1).optional(),
       ...look,
       ...transform,
+      face_to: faceToField,
       rest_on: restOnField,
     },
     (args) => {
       updateObject(args);
+      if (args.face_to) faceTo(args.newName ?? args.name, args.face_to as string | [number, number, number]);
       if (args.rest_on) restOn(args.newName ?? args.name, args.rest_on);
       return `"${args.newName ?? args.name}" atualizado.\n${describeChange(args.newName ?? args.name)}`;
     },

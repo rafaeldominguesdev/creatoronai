@@ -501,6 +501,18 @@ export function repeatObject(opts: { name: string; names: string[]; step?: Vec3;
   });
 }
 
+// Vira a frente (+Z) do objeto pra outro objeto ou ponto do mundo, girando só em volta do eixo vertical.
+export function faceTo(name: string, to: string | Vec3) {
+  const obj = find(name);
+  scene.updateMatrixWorld(true);
+  const at = obj.getWorldPosition(new THREE.Vector3());
+  const goal = typeof to === "string" ? worldBox(find(to)).getCenter(new THREE.Vector3()) : new THREE.Vector3(...to);
+  const dir = goal.sub(at).setY(0);
+  if (dir.length() < 1e-4) throw new Error(`"${name}" já está em cima do ponto pra onde deveria virar`);
+  const world = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(dir.x, dir.z));
+  obj.quaternion.copy(obj.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(world));
+}
+
 // Encosta a base do objeto na superfície de outro (terreno, mesa), na vertical do ponto de origem dele.
 export function restOn(name: string, targetName: string) {
   const obj = find(name);
