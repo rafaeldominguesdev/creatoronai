@@ -1227,6 +1227,8 @@ export function startEditor() {
     simplify_mesh: "simplificando",
     set_texture: "texturizando",
     add_prefab: "montando",
+    edit_mesh: "editando",
+    get_mesh: "lendo a malha de",
   };
 
   interface Cursor {
@@ -1329,6 +1331,8 @@ export function startEditor() {
     simplify_mesh: "simplificou",
     set_texture: "texturizou",
     add_prefab: "montou",
+    edit_mesh: "editou a malha de",
+    get_mesh: "leu a malha de",
   };
   function describe(a: Activity) {
     const verb = toolNames[a.tool] ?? a.tool;
