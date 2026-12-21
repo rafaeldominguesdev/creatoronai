@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { applySmartMaps } from "./smart-maps.js";
 
 // Texturas procedurais: geradas aqui a partir da receita guardada no material (userData.texture).
 // Tudo é repetível sem emenda, então a textura cobre qualquer tamanho de peça.
@@ -12,7 +13,7 @@ export interface TextureSpec {
   seed: number;
 }
 
-const SIZE = 512;
+export const SIZE = 512;
 
 // Ruído de valor periódico: repete a cada "period" células, então a imagem emenda nas bordas.
 function makeNoise(seed: number) {
@@ -144,26 +145,16 @@ const painters: Record<string, Painter> = {
 
 export const textureKinds = Object.keys(painters);
 
-const cache = new Map<string, { map: THREE.Texture; normal: THREE.Texture; orm: THREE.Texture }>();
-
-function draw(spec: TextureSpec) {
-  const key = JSON.stringify([spec.kind, spec.color, spec.color2, spec.seed]);
-  const hit = cache.get(key);
-  if (hit) return hit;
+// Cor e rugosidade/metal (RGBA, 0 a 255) e altura de uma receita, sem passar por canvas.
+export function paintPixels(spec: Pick<TextureSpec, "kind" | "color" | "color2" | "seed">) {
   const paint = painters[spec.kind] ?? painters.noise;
   const n = makeNoise(spec.seed);
   const c1 = new THREE.Color(spec.color);
   const c2 = new THREE.Color(spec.color2);
-  const colorCanvas = document.createElement("canvas");
-  colorCanvas.width = colorCanvas.height = SIZE;
-  const ctx = colorCanvas.getContext("2d")!;
-  const img = ctx.createImageData(SIZE, SIZE);
-  const height = new Float32Array(SIZE * SIZE);
+  const color = new Uint8ClampedArray(SIZE * SIZE * 4);
   // Rugosidade e metal no formato do glTF: verde = rugosidade, azul = metal (vermelho fica em branco).
-  const ormCanvas = document.createElement("canvas");
-  ormCanvas.width = ormCanvas.height = SIZE;
-  const octx = ormCanvas.getContext("2d")!;
-  const oimg = octx.createImageData(SIZE, SIZE);
+  const orm = new Uint8ClampedArray(SIZE * SIZE * 4);
+  const height = new Float32Array(SIZE * SIZE);
   const c = new THREE.Color();
   for (let y = 0; y < SIZE; y++) {
     for (let x = 0; x < SIZE; x++) {
@@ -171,19 +162,35 @@ function draw(spec: TextureSpec) {
       c.lerpColors(c1, c2, Math.min(1, Math.max(0, t)));
       if (tone !== undefined) c.multiplyScalar(0.88 + tone * 0.24);
       const i = (y * SIZE + x) * 4;
-      img.data[i] = Math.min(255, c.r * 255);
-      img.data[i + 1] = Math.min(255, c.g * 255);
-      img.data[i + 2] = Math.min(255, c.b * 255);
-      img.data[i + 3] = 255;
+      color[i] = Math.min(255, c.r * 255);
+      color[i + 1] = Math.min(255, c.g * 255);
+      color[i + 2] = Math.min(255, c.b * 255);
+      color[i + 3] = 255;
       height[y * SIZE + x] = h;
-      oimg.data[i] = 255;
-      oimg.data[i + 1] = Math.round(Math.min(1, Math.max(0.02, r ?? 1)) * 255);
-      oimg.data[i + 2] = Math.round(Math.min(1, Math.max(0, m ?? 1)) * 255);
-      oimg.data[i + 3] = 255;
+      orm[i] = 255;
+      orm[i + 1] = Math.round(Math.min(1, Math.max(0.02, r ?? 1)) * 255);
+      orm[i + 2] = Math.round(Math.min(1, Math.max(0, m ?? 1)) * 255);
+      orm[i + 3] = 255;
     }
   }
-  ctx.putImageData(img, 0, 0);
-  octx.putImageData(oimg, 0, 0);
+  return { color, orm, height };
+}
+
+const cache = new Map<string, { map: THREE.Texture; normal: THREE.Texture; orm: THREE.Texture }>();
+
+function draw(spec: TextureSpec) {
+  const key = JSON.stringify([spec.kind, spec.color, spec.color2, spec.seed]);
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { color, orm: ormPixels, height } = paintPixels(spec);
+  const canvasOf = (pixels: Uint8ClampedArray<ArrayBuffer>) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = SIZE;
+    canvas.getContext("2d")!.putImageData(new ImageData(pixels, SIZE, SIZE), 0, 0);
+    return canvas;
+  };
+  const colorCanvas = canvasOf(color);
+  const ormCanvas = canvasOf(ormPixels);
 
   // Mapa de normais a partir da altura (o glTF leva normal map, não bump map).
   const normalCanvas = document.createElement("canvas");
@@ -220,6 +227,7 @@ function draw(spec: TextureSpec) {
 
 // Aplica as texturas em todos os materiais que têm receita. A cor do material vira branca: quem colore é a textura.
 export function applyTextures(root: THREE.Object3D) {
+  applySmartMaps(root);
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.MeshStandardMaterial[];
