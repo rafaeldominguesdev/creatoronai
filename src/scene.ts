@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import * as ops from "./meshops.js";
 
 export type Vec3 = [number, number, number];
 export type Vec2 = [number, number];
@@ -108,9 +109,13 @@ export function freeName(base: string): string {
 }
 
 // Muda as medidas de uma forma já criada (só os campos enviados) e o visual facetado.
-export function updateShape(name: string, changes: Record<string, unknown>, flat?: boolean) {
+export async function updateShape(name: string, changes: Record<string, unknown>, flat?: boolean): Promise<void> {
   const obj = find(name);
-  if (!(obj instanceof THREE.Mesh) || !obj.userData.spec) throw new Error(`"${name}" não é uma forma`);
+  if (obj instanceof THREE.Mesh && !obj.userData.spec && flat !== undefined && Object.keys(changes).length === 0) {
+    obj.userData.flat = flat;
+    return editMesh(name, (geo) => ops.welded(geo)).then(() => undefined);
+  }
+  if (!(obj instanceof THREE.Mesh) || !obj.userData.spec) throw new Error(`"${name}" não é uma forma (malha editada só muda o facetado)`);
   const spec = { ...obj.userData.spec, ...changes, type: obj.userData.spec.type } as ShapeSpec;
   const useFlat = flat ?? Boolean(obj.userData.flat);
   let geo = buildGeometry(spec);
@@ -119,6 +124,66 @@ export function updateShape(name: string, changes: Record<string, unknown>, flat
   obj.geometry = geo;
   obj.userData.spec = spec;
   obj.userData.flat = useFlat;
+}
+
+// Edição de malha: a peça deixa de ser forma paramétrica e passa a guardar a geometria editada.
+async function editMesh(name: string, run: (geo: THREE.BufferGeometry, mesh: THREE.Mesh) => THREE.BufferGeometry | Promise<THREE.BufferGeometry>): Promise<THREE.Mesh> {
+  const obj = find(name);
+  if (!(obj instanceof THREE.Mesh)) throw new Error(`"${name}" não é uma peça com malha`);
+  const next = ops.finalize(await run(obj.geometry, obj), Boolean(obj.userData.flat));
+  obj.geometry.dispose();
+  obj.geometry = next;
+  if (obj.userData.spec) obj.userData.base = obj.userData.spec.type;
+  delete obj.userData.spec;
+  obj.userData.shape = "mesh";
+  return obj;
+}
+
+export async function extrudeFaces(name: string, sel: ops.FaceSelection, distance: number, inset: number): Promise<number> {
+  let faces = 0;
+  await editMesh(name, (geo) => {
+    const r = ops.extrudeFaces(geo, sel, distance, inset);
+    faces = r.faces;
+    return r.geo;
+  });
+  return faces;
+}
+
+// Centro e deslocamento chegam no espaço do mundo; a geometria vive no espaço da peça.
+export async function deformMesh(name: string, center: Vec3, radius: number, offset: Vec3): Promise<number> {
+  let moved = 0;
+  await editMesh(name, (geo, mesh) => {
+    scene.updateMatrixWorld(true);
+    const c = mesh.worldToLocal(new THREE.Vector3(...center));
+    const tip = mesh.worldToLocal(new THREE.Vector3(...center).add(new THREE.Vector3(...offset)));
+    const scale = mesh.getWorldScale(new THREE.Vector3());
+    const r = radius / Math.max(Math.min(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z)), 1e-6);
+    const out = ops.deform(geo, c, r, tip.sub(c));
+    moved = out.moved;
+    return out.geo;
+  });
+  return moved;
+}
+
+export async function subdivideMesh(name: string, levels: number, smooth: boolean) {
+  await editMesh(name, (geo) => ops.subdivide(geo, levels, smooth));
+}
+
+export async function addDetail(name: string, amount: number, frequency: number, octaves: number, seed: number) {
+  await editMesh(name, (geo) => ops.displace(geo, amount, frequency, octaves, seed));
+}
+
+export async function smoothMesh(name: string, iterations: number, strength: number) {
+  await editMesh(name, (geo) => ops.smooth(geo, iterations, strength));
+}
+
+export async function simplifyMesh(name: string, ratio: number) {
+  await editMesh(name, (geo) => ops.simplify(geo, ratio));
+}
+
+export function triangles(name: string): number {
+  const obj = find(name);
+  return obj instanceof THREE.Mesh ? ops.triangleCount(obj.geometry) : 0;
 }
 
 export function getShape(name: string): { spec: ShapeSpec; flat: boolean } | null {
@@ -560,7 +625,7 @@ const v3 = (v: THREE.Vector3 | THREE.Euler, f = (n: number) => n) => `[${fmt(f(v
 
 function describeOne(obj: THREE.Object3D, depth: number): string[] {
   const pad = "  ".repeat(depth);
-  const kind = obj instanceof THREE.Bone ? "osso" : obj instanceof THREE.Mesh ? obj.userData.shape ?? "mesh" : "grupo";
+  const kind = obj instanceof THREE.Bone ? "osso" : obj instanceof THREE.Mesh ? (obj.userData.shape === "mesh" ? `malha editada de ${obj.userData.base ?? "forma"}` : obj.userData.shape ?? "mesh") : "grupo";
   const parts = [`${pad}- ${obj.name} (${kind}) pos ${v3(obj.position)}`];
   if (obj.rotation.x || obj.rotation.y || obj.rotation.z) parts.push(`rot ${v3(obj.rotation, rad)}°`);
   if (obj.scale.x !== 1 || obj.scale.y !== 1 || obj.scale.z !== 1) parts.push(`escala ${v3(obj.scale)}`);
@@ -576,6 +641,7 @@ function describeOne(obj: THREE.Object3D, depth: number): string[] {
   if (obj instanceof THREE.Mesh) {
     const m = obj.material as THREE.MeshStandardMaterial;
     parts.push(`cor #${m.color.getHexString()} metal ${fmt(m.metalness)} rugosidade ${fmt(m.roughness)}`);
+    parts.push(`${Math.round(ops.triangleCount(obj.geometry)).toLocaleString("pt-BR")} triângulos`);
   }
   const lines = [parts.join(", ")];
   for (const child of obj.children) lines.push(...describeOne(child, depth + 1));

@@ -23,6 +23,13 @@ import {
   undo,
   updateObject,
   updateShape,
+  addDetail,
+  deformMesh,
+  extrudeFaces,
+  simplifyMesh,
+  smoothMesh,
+  subdivideMesh,
+  triangles,
 } from "./scene.js";
 
 // Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
@@ -241,10 +248,102 @@ export function createToolbox(hooks: Hooks): Toolbox {
       changes: z.record(z.string(), z.unknown()).default({}).describe("Campos da forma, ex.: { \"radius\": 0.3 }"),
       flat: z.boolean().optional(),
     },
-    ({ name, changes, flat }) => {
-      // Valida a forma resultante com o mesmo esquema do add_shape.
-      updateShape(name, changes, flat);
+    async ({ name, changes, flat }) => {
+      await updateShape(name, changes, flat);
       return `Medidas de "${name}" atualizadas.\n\n${describeScene()}`;
+    },
+  );
+
+  // Edição de malha: depois disso a peça vira "malha editada" e guarda a geometria de verdade.
+  const tri = (name: string) => `${Math.round(triangles(name)).toLocaleString("pt-BR")} triângulos`;
+
+  define(
+    "extrude_faces",
+    "change",
+    "Puxa faces pra fora (distance positiva) ou empurra pra dentro (negativa), criando paredes, como o extrudar do Blender. " +
+      "Escolha as faces pela direção que elas olham (direction, no espaço da peça, ex.: [0,1,0] = de cima) e/ou por uma caixa (min/max, no espaço da peça). " +
+      "inset < 1 encolhe a tampa antes (ex.: 0.6 pra fazer um botão, uma janela ou um buraco). Subdivida antes pra puxar só um pedaço.",
+    {
+      name: z.string(),
+      direction: vec3.optional().describe("Faces que olham pra cá (espaço da peça)"),
+      angle: z.number().min(0).max(180).default(30).describe("Tolerância em graus em volta da direção"),
+      min: vec3.optional().describe("Canto mínimo da caixa que escolhe faces (espaço da peça)"),
+      max: vec3.optional(),
+      distance: z.number().describe("Metros; negativo empurra pra dentro"),
+      inset: z.number().min(0.01).max(1).default(1),
+    },
+    async ({ name, direction, angle, min, max, distance, inset }) => {
+      if (!direction && !(min && max)) throw new Error("Diga quais faces: direction e/ou min+max");
+      const faces = await extrudeFaces(name, { direction, angle, min, max }, distance, inset);
+      return `${faces} face(s) de "${name}" ${distance >= 0 ? "puxadas pra fora" : "empurradas pra dentro"} ${Math.abs(distance)} m. Agora com ${tri(name)}.`;
+    },
+  );
+
+  define(
+    "deform_mesh",
+    "change",
+    "Puxa uma região da peça como argila: os vértices perto de center (no mundo) andam junto com offset, com queda suave até radius. " +
+      "Bom pra amassar, fazer barriga, nariz, morro, curvatura. Com poucos polígonos fica grosseiro: subdivida antes.",
+    {
+      name: z.string(),
+      center: vec3.describe("Centro da região, no mundo"),
+      radius: z.number().positive(),
+      offset: vec3.describe("Deslocamento no mundo, em metros"),
+    },
+    async ({ name, center, radius, offset }) => {
+      const n = await deformMesh(name, center, radius, offset);
+      return `${n} vértices de "${name}" puxados.`;
+    },
+  );
+
+  define(
+    "subdivide",
+    "change",
+    "Divide cada triângulo em 4 por nível (mais polígonos, mais detalhe). smooth=true arredonda as quinas (cubo vira bola); false mantém a forma exata.",
+    { name: z.string(), levels: z.number().int().min(1).max(5).default(1), smooth: z.boolean().default(true) },
+    async ({ name, levels, smooth }) => {
+      await subdivideMesh(name, levels, smooth);
+      return `"${name}" subdividido ${levels}x. Agora com ${tri(name)}.`;
+    },
+  );
+
+  define(
+    "add_detail",
+    "change",
+    "Relevo orgânico por ruído: empurra a superfície pra dentro e pra fora (pedra, rocha, casca de árvore, terreno, metal batido). " +
+      "amount = altura do relevo em metros; frequency = ondulações por metro; octaves = camadas de detalhe fino. Precisa de polígonos: subdivida antes.",
+    {
+      name: z.string(),
+      amount: z.number().positive().default(0.05),
+      frequency: z.number().positive().default(3),
+      octaves: z.number().int().min(1).max(8).default(4),
+      seed: z.number().int().default(1),
+    },
+    async ({ name, amount, frequency, octaves, seed }) => {
+      await addDetail(name, amount, frequency, octaves, seed);
+      return `Relevo aplicado em "${name}" (${tri(name)}).`;
+    },
+  );
+
+  define(
+    "smooth_mesh",
+    "change",
+    "Alisa a superfície (tira quinas e ruído). strength de 0 a 1 por passada.",
+    { name: z.string(), iterations: z.number().int().min(1).max(50).default(3), strength: z.number().min(0).max(1).default(0.5) },
+    async ({ name, iterations, strength }) => {
+      await smoothMesh(name, iterations, strength);
+      return `"${name}" alisado.`;
+    },
+  );
+
+  define(
+    "simplify_mesh",
+    "change",
+    "Reduz os polígonos mantendo a forma, pra ficar leve no jogo. ratio = fração dos vértices que fica (0.5 = metade).",
+    { name: z.string(), ratio: z.number().min(0.02).max(1).default(0.5) },
+    async ({ name, ratio }) => {
+      await simplifyMesh(name, ratio);
+      return `"${name}" simplificado. Agora com ${tri(name)}.`;
     },
   );
 
