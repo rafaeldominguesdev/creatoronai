@@ -112,6 +112,17 @@ const { json } = await validate(glb);
 assert.ok(json.materials.some((m: any) => m.emissiveFactor?.[0] === 1), "emissiveFactor no .glb");
 assert.ok(json.materials.some((m: any) => m.alphaMode === "BLEND"), "transparência no .glb");
 
+// Cena larga e baixa ocupa a foto, e a grade não risca um chão feito em y=0.
+await must("clear_scene");
+await must("add_shape", { name: "piso", shape: { type: "box", width: 3, height: 0.05, depth: 3 }, position: [0, -0.025, 0], color: "#ffffff" });
+const shot = await call("render_view", { views: ["iso"], width: 400, height: 400 });
+const px = pixels(Buffer.from(shot.content[1].data!, "base64"));
+const row = Array.from({ length: 400 }, (_, x) => px(x, 200));
+const lit = row.filter((v) => v > 110);
+assert.ok(lit.length > 330, `o piso ocupa ${lit.length} de 400 pixels de largura`);
+const middle = row.slice(100, 300);
+assert.ok(Math.max(...middle) - Math.min(...middle) < 25, `a grade risca o piso (${Math.min(...middle)} a ${Math.max(...middle)})`);
+
 await client.close();
 await rm(dir, { recursive: true, force: true });
 console.log("ok: tropeços de uso real");
