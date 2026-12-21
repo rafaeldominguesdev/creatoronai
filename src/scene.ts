@@ -414,6 +414,28 @@ export function compile(forExport = false): THREE.Scene {
   return out;
 }
 
+// Medidas numa pose da animação: o que a foto não mostra (pé no chão, peça atravessando outra).
+export function describePose(animation: string, time: number): string {
+  const clip = animations.get(animation);
+  if (!clip) throw new Error(`Não existe animação chamada "${animation}"`);
+  const posed = compile();
+  const mixer = new THREE.AnimationMixer(posed);
+  mixer.clipAction(clip).play();
+  mixer.setTime(Math.min(time, clip.duration));
+  posed.updateMatrixWorld(true);
+  const lines = [`Pose de "${animation}" em ${fmt(Math.min(time, clip.duration))}s (limites no mundo, em metros):`];
+  const all = new THREE.Box3();
+  posed.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    // precise=true passa cada vértice pelos ossos, então a caixa segue a pose.
+    const box = new THREE.Box3().expandByObject(o, true);
+    all.union(box);
+    lines.push(`- ${o.name}: de ${v3(box.min)} a ${v3(box.max)}`);
+  });
+  lines.push("", `Ponto mais baixo: y = ${fmt(all.min.y)}. Ponto mais alto: y = ${fmt(all.max.y)}.`);
+  return lines.join("\n");
+}
+
 function mergeSkinned(out: THREE.Scene, skeleton: THREE.Skeleton) {
   const parts: THREE.SkinnedMesh[] = [];
   out.traverse((o) => {

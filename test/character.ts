@@ -71,6 +71,14 @@ assert.match(desc, /hips \(osso\)/);
 assert.match(desc, /perna_e \(box\).*presa no osso leg_l/);
 assert.match(desc, /walk: 1s, ossos leg_l, leg_r, shoulder_l, shoulder_r/);
 
+// Medidas na pose: em 0.25s a perna esquerda gira 30° pra frente e o pé sobe.
+const rest = await must("describe_scene", { animation: "walk", time: 0 });
+assert.match(rest, /Ponto mais baixo: y = 0\.05\./);
+const step = await must("describe_scene", { animation: "walk", time: 0.25 });
+const legMin = Number(step.match(/- perna_e: de \[[^,]+, ([-\d.]+),/)![1]);
+assert.ok(legMin > 0.1, `o pé da perna esquerda deveria subir no passo (y mínimo ${legMin})`);
+await mustFail("describe_scene", { animation: "voar" }, "Não existe animação");
+
 // Fotos: repouso com ossos, e o meio do passo de lado.
 await shoot("boneco-repouso", { views: ["front", "iso"], bones: true });
 await shoot("boneco-passo", { views: ["left"], animation: "walk", time: 0.25 });

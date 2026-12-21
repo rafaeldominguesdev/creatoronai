@@ -12,6 +12,7 @@ import {
   clearScene,
   deleteObject,
   describeScene,
+  describePose,
   duplicateObject,
   exportGlb,
   updateObject,
@@ -307,8 +308,16 @@ server.registerTool(
 
 server.registerTool(
   "describe_scene",
-  { description: "Lista a hierarquia da cena com posição, rotação, tamanho real, limites e material de cada objeto." },
-  tool(() => describeScene(), false),
+  {
+    description:
+      "Lista a hierarquia da cena com posição, rotação, tamanho real, limites e material de cada objeto. " +
+      "Com animation e time, dá os limites de cada peça naquela pose (ex.: conferir se o pé encosta no chão em y=0).",
+    inputSchema: {
+      animation: z.string().optional(),
+      time: z.number().min(0).default(0),
+    },
+  },
+  tool(({ animation, time }) => (animation ? describePose(animation, time) : describeScene()), false),
 );
 
 server.registerTool(
