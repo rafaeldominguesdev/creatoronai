@@ -92,6 +92,26 @@
   await setField("tex.scale", 0.25);
   check("mudar a escala da textura", /bloco \(box\).*textura wood \([^)]*0\.25 m\)/.test(await describe()));
 
+  // Material inteligente pelo painel: escolher o preset e mexer no desgaste.
+  document.querySelector('.row[data-name="bloco"]').click();
+  await wait(200);
+  const smart = $("#p-smart");
+  smart.value = "painted_metal";
+  smart.dispatchEvent(new Event("change", { bubbles: true }));
+  await wait(800);
+  check("escolher material inteligente pelo painel", /bloco \(box\).*material inteligente painted_metal/.test(await describe()) && !/bloco \(box\).*textura wood/.test(await describe()));
+  const wearRange = $("#p-smart-wear");
+  check("painel mostra as intensidades", Boolean(wearRange) && Boolean($("#p-smart-top")));
+  wearRange.value = "0.9";
+  wearRange.dispatchEvent(new Event("change", { bubbles: true }));
+  await wait(800);
+  check("mudar o desgaste pelo painel", /bloco \(box\).*painted_metal \(Metal pintado gasto; desgaste 0\.9/.test(await describe()));
+  const texBack = $("#p-tex");
+  texBack.value = "wood";
+  texBack.dispatchEvent(new Event("change", { bubbles: true }));
+  await wait(400);
+  check("textura comum volta no lugar do material inteligente", /bloco \(box\).*textura wood/.test(await describe()) && !/bloco \(box\).*material inteligente/.test(await describe()));
+
   // Aba Malha: subdividir e extrudar pelo painel.
   document.querySelector('.row[data-name="bloco"]').click();
   await wait(200);
