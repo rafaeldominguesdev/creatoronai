@@ -46,6 +46,22 @@ const file = join(dir, "nova", "pasta", "bau.creator");
 await must("save_project", { path: file });
 assert.ok(existsSync(file));
 
+// Peça de um ponto a outro, sem a IA calcular ângulo.
+await must("clear_scene");
+const limits = (text: string, name: string) => {
+  const m = new RegExp(`- ${name} \\([^)]*\\).*de \\[([^\\]]+)\\] a \\[([^\\]]+)\\]`).exec(text)!;
+  return [m[1], m[2]].map((p) => p.split(",").map(Number));
+};
+const near = (a: number, b: number, tol: number, msg: string) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} longe de ${b}`);
+const rope = await must("add_shape", { name: "corda", shape: { type: "cylinder", radiusTop: 0.01, radiusBottom: 0.01 }, from: [-1.3, 0, 2], to: [0, 1.6, 1.3] });
+const [lo, hi] = limits(rope, "corda");
+[-1.3, 0, 1.3].forEach((v, i) => near(lo[i], v, 0.02, "corda, canto de baixo"));
+[0, 1.6, 2].forEach((v, i) => near(hi[i], v, 0.02, "corda, canto de cima"));
+const down = await must("add_shape", { name: "estaca", shape: { type: "cone", radius: 0.05 }, from: [0, 1, 0], to: [0, 0, 0] });
+assert.match(down, /tamanho \[[\d.]+, 1,/);
+await mustFail("add_shape", { shape: { type: "sphere" }, from: [0, 0, 0], to: [0, 1, 0] }, "valem pra box");
+await mustFail("add_shape", { shape: { type: "box" }, from: [0, 0, 0] }, "andam juntos");
+
 // Luz própria e transparência vão no .glb.
 await must("clear_scene");
 assert.match(await must("add_shape", { name: "chama", shape: { type: "cone" }, color: "#ff8800", emissive: "#ff6600" }), /luz própria #ff6600/);

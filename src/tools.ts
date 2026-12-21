@@ -248,6 +248,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "Cria um objeto 3D. Tipos: box, sphere, cylinder, cone, torus, capsule, " +
       "extrude (contorno 2D com espessura, bom pra lâminas e placas), lathe (perfil girado, bom pra cabos, vasos, garrafas) " +
       "e plane (chão deitado com divisões, bom pra terreno e piso). " +
+      "Pra peça inclinada ou ligando dois pontos (corda, viga, galho, lenha), use from e to em vez de calcular ângulo. " +
       "Sem name, ganha um nome livre tipo 'caixa.001'.",
     {
       name: z.string().optional().describe("Nome único do objeto"),
@@ -258,10 +259,27 @@ export function createToolbox(hooks: Hooks): Toolbox {
       flat: z.boolean().default(false).describe("Visual facetado (low-poly)"),
       parent: z.string().optional().describe("Nome do grupo ou objeto pai"),
       ...look,
+      from: vec3.optional().describe("Ponto da base; com to, a peça (box, cylinder, cone ou capsule) vai de um ponto ao outro, no espaço do pai: o comprimento, a posição e a rotação são calculados"),
+      to: vec3.optional().describe("Ponto da ponta"),
       ...transform,
     },
-    ({ name, shape, color, metalness, roughness, flat, parent, position, rotation, scale, emissive, opacity }) => {
+    ({ name, shape, color, metalness, roughness, flat, parent, from, to, position, rotation, scale, emissive, opacity }) => {
       const finalName = name ?? freeName(shapeNames[shape.type]);
+      if (from || to) {
+        if (!from || !to) throw new Error("from e to andam juntos: mande os dois pontos");
+        if (position || rotation) throw new Error("Com from e to, não mande position nem rotation: elas são calculadas");
+        const a = new THREE.Vector3(...from);
+        const dir = new THREE.Vector3(...to).sub(a);
+        const length = dir.length();
+        if (length < 1e-6) throw new Error("from e to são o mesmo ponto");
+        if (shape.type === "box" || shape.type === "cylinder" || shape.type === "cone") shape = { ...shape, height: length };
+        else if (shape.type === "capsule") shape = { ...shape, length: Math.max(0, length - shape.radius * 2) };
+        else throw new Error("from e to valem pra box, cylinder, cone e capsule");
+        const euler = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize()));
+        const mid = a.addScaledVector(dir, 0.5);
+        position = [mid.x, mid.y, mid.z];
+        rotation = [euler.x, euler.y, euler.z].map((r) => THREE.MathUtils.radToDeg(r)) as [number, number, number];
+      }
       addShape({ name: finalName, shape, material: { color, metalness, roughness, flat, emissive, opacity }, parent, position, rotation, scale });
       return `"${finalName}" criado.\n${describeChange(finalName)}`;
     },
