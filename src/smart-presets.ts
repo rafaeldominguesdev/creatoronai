@@ -10,6 +10,19 @@ export interface SmartSpec {
   dirt: number;
   top: number;
   seed: number;
+  // Lado da imagem em pixels (512, 1024 ou 2048); sem ele, sai do tamanho da peça.
+  resolution?: number;
+}
+
+// O que o app calcula de cada peça e a janela transforma em texturas. Viaja no userData da peça.
+export interface SmartMaps {
+  // Muda a cada cálculo novo: a janela guarda as texturas prontas por ele.
+  id: number;
+  size: number;
+  // 4 bytes por pixel: desgaste, sujeira, camada de cima e variação de tom (128 = neutro).
+  pixels: Uint8Array;
+  // Coordenada da textura de detalhe, em metros, por canto de triângulo.
+  detail: Float32Array;
 }
 
 export interface SmartLayer {
@@ -17,7 +30,7 @@ export interface SmartLayer {
   color: string;
   roughness: number;
   metalness: number;
-  // Textura de detalhe em tons de cinza (a cor vem do vértice).
+  // Textura de detalhe em tons de cinza (multiplica a cor da camada).
   detail: { kind: string; color: string; color2: string; scale: number; bump: number };
   soft?: boolean;
 }
@@ -83,7 +96,7 @@ export const smartPresets: Record<string, SmartPreset> = {
     base: { label: "pedra", color: "#6b6a63", roughness: 0.9, metalness: 0, detail: { kind: "noise", color: "#ffffff", color2: "#c4c4c4", scale: 0.35, bump: 1.4 } },
     wear: { label: "pedra gasta", color: "#a3a097", roughness: 0.85, metalness: 0, detail: { kind: "noise", color: "#ffffff", color2: "#d0d0d0", scale: 0.35, bump: 1 } },
     dirt: { label: "sujeira", color: "#3a372e", roughness: 0.95, metalness: 0, detail: grime, soft: true },
-    top: { label: "musgo", color: "#4f6a28", roughness: 1, metalness: 0, detail: { kind: "grass", color: "#ffffff", color2: "#808080", scale: 0.25, bump: 0.9 } },
+    top: { label: "musgo", color: "#4f6a28", roughness: 1, metalness: 0, detail: { kind: "grass", color: "#ffffff", color2: "#b0b0b0", scale: 0.25, bump: 0.9 } },
     defaults: { wear: 0.25, dirt: 0.6, top: 0.6 },
     edgeScale: 1.3,
     tone: 0.9,
@@ -126,5 +139,15 @@ export const smartPresets: Record<string, SmartPreset> = {
     noise: 4,
   },
 };
+
+export type SmartLayerName = "base" | "wear" | "dirt" | "top";
+
+// Camada do preset com as cores que a pessoa escolheu.
+export function layerOf(spec: SmartSpec, which: SmartLayerName): SmartLayer {
+  const layer = smartPresets[spec.preset][which];
+  if (which === "base" && spec.color) return { ...layer, color: spec.color };
+  if (which === "top" && spec.accent) return { ...layer, color: spec.accent };
+  return layer;
+}
 
 export const smartKinds = Object.keys(smartPresets);

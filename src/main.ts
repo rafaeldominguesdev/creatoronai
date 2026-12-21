@@ -3,7 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { fileURLToPath } from "node:url";
 import { basename, dirname, join } from "node:path";
 import { readFile, rm, writeFile } from "node:fs/promises";
-import { existsSync, fstatSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, fstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
 import { exportSnapshot, find, historyState, scene, snapshot, writeGlb } from "./scene.js";
 import { EXTENSION, countPieces, markDirty, onProjectStatus, projectData, projectStatus, writeRecovery } from "./project.js";
@@ -46,22 +46,48 @@ function addRecent(path: string) {
   buildMenu();
 }
 
-// Cópia automática: a cena é gravada alguns segundos depois de cada mudança.
-// A cópia da sessão anterior é guardada à parte ao abrir, pra não ser apagada pela sessão nova.
-const recoveryFile = join(app.getPath("userData"), "recuperacao.creator");
-const previousRecovery = join(app.getPath("userData"), "recuperacao-anterior.creator");
-let recoveryInfo: { pieces: number; savedAt: string; project: string | null } | null = null;
-try {
-  if (existsSync(recoveryFile)) {
-    const data = JSON.parse(readFileSync(recoveryFile, "utf8"));
-    if (data.pieces > 0) {
-      recoveryInfo = { pieces: data.pieces, savedAt: data.savedAt, project: data.project ?? null };
-      renameSync(recoveryFile, previousRecovery);
+// Cópia automática: a cena é gravada alguns segundos depois de cada mudança, num arquivo por sessão.
+// Cada sessão do Claude Code abre um app; com um arquivo só, uma apagaria a cópia da outra.
+const recoveryDir = join(app.getPath("userData"), "recuperacao");
+const recoveryFile = join(recoveryDir, `${Date.now()}-${process.pid}.creator`);
+let recoveryInfo: { path: string; pieces: number; savedAt: string; project: string | null } | null = null;
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Oferece a cópia mais nova de uma sessão que já fechou e guarda no máximo cinco.
+function findRecovery() {
+  mkdirSync(recoveryDir, { recursive: true });
+  const closed = readdirSync(recoveryDir)
+    .map((f) => ({ path: join(recoveryDir, f), m: /^(\d+)-(\d+)\.creator$/.exec(f) }))
+    .filter((f) => f.m && !alive(Number(f.m[2])))
+    .map((f) => ({ path: f.path, time: statSync(f.path).mtimeMs }))
+    .sort((x, y) => y.time - x.time);
+  for (const old of closed.slice(5)) rmSync(old.path, { force: true });
+  for (const { path } of closed.slice(0, 5)) {
+    try {
+      const data = JSON.parse(readFileSync(path, "utf8"));
+      if (data.pieces > 0) {
+        recoveryInfo = { path, pieces: data.pieces, savedAt: data.savedAt, project: data.project ?? null };
+        return;
+      }
+    } catch {
+      // Cópia estragada: tenta a anterior.
     }
   }
+}
+try {
+  findRecovery();
 } catch {
   recoveryInfo = null;
 }
+const pendingRecovery = () => (recoveryInfo && existsSync(recoveryInfo.path) ? recoveryInfo : null);
 let recoveryTimer: ReturnType<typeof setTimeout> | null = null;
 function scheduleRecovery() {
   if (recoveryTimer) clearTimeout(recoveryTimer);
@@ -222,7 +248,15 @@ const toolbox = createToolbox({
     else pushSceneSoon();
   },
   projectSaved: addRecent,
-  recoveryPath: () => (recoveryInfo && existsSync(previousRecovery) ? previousRecovery : null),
+  recoveryPath: () => pendingRecovery()?.path ?? null,
+  // A cena recuperada passa a ter a cópia desta sessão; a antiga sai pra não ser oferecida de novo.
+  recovered: async () => {
+    const old = pendingRecovery();
+    await writeRecovery(recoveryFile);
+    if (old) await rm(old.path, { force: true });
+    recoveryInfo = null;
+    pushProject();
+  },
   render,
   activity: (a) => {
     recent.push(a);
@@ -247,7 +281,7 @@ ipcMain.on("selection", (_e, name: string | null) => {
 // Projeto: título da janela, ponto de "não salvo" do macOS e a barra da janela acompanham.
 function pushProject() {
   const st = projectStatus();
-  send("project", { ...st, recent: recentProjects, recovery: recoveryInfo && existsSync(previousRecovery) ? recoveryInfo : null });
+  send("project", { ...st, recent: recentProjects, recovery: pendingRecovery() });
   if (viewer && !viewer.isDestroyed()) {
     viewer.setTitle(`${st.name} — CreatorOnAI`);
     viewer.setDocumentEdited(st.dirty);

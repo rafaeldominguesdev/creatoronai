@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { boneHelper, frame, loadInto, makeStage, type View } from "./stage.js";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { applyTextures } from "./textures.js";
 
 export interface RenderJob {
@@ -27,6 +28,8 @@ export function startRenderMode() {
       root.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
         const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.MeshStandardMaterial[];
+        // Peça com UV própria: junta os vértices repetidos, que só pesam no arquivo (os triângulos não mudam).
+        if (mats.some((m) => m.userData?.smart)) o.geometry = mergeVertices(o.geometry, 1e-6);
         const geo = o.geometry as THREE.BufferGeometry;
         if (!mats.some((m) => m.normalMap) || !geo.getAttribute("uv") || !geo.getAttribute("normal")) return;
         if (!geo.index) geo.setIndex(Array.from({ length: geo.getAttribute("position").count }, (_, i) => i));

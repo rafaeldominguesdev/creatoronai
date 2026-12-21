@@ -174,6 +174,7 @@ export interface Hooks {
   projectSaved?(path: string): void;
   // Cópia automática da última sessão que ficou sem salvar, se existir.
   recoveryPath?(): string | null;
+  recovered?(): Promise<void>;
 }
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -455,13 +456,14 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "set_smart_material",
     "change",
     "Material inteligente no estilo dos estúdios (Substance Painter): o app lê a forma da peça (quinas, cantos, oclusão, o que olha pra cima) " +
-      "e pinta sozinho desgaste nas quinas, sujeira nos cantos e poeira/musgo em cima, com rugosidade e metal certos em cada camada. Vai no .glb como cor de vértice + texturas. " +
+      "e pinta sozinho desgaste nas quinas, sujeira nos cantos e poeira/musgo em cima, com rugosidade e metal certos em cada camada. A malha não muda (mesmos triângulos): o resultado vai no .glb em três imagens só da peça (cor, rugosidade/metal e relevo). " +
       "Presets: painted_metal (metal pintado gasto: a tinta sai nas quinas e mostra o metal), rusty_iron (ferro enferrujado: ferrugem nos cantos e em cima), " +
       "old_wood (madeira velha: quinas claras gastas, cantos escuros), mossy_stone (pedra com musgo em cima e nos cantos), dirty_gold (ouro polido com sujeira nos cantos), " +
       "scratched_plastic (plástico arranhado nas quinas), dirty_fabric (tecido sujo). preset 'none' tira. " +
       "wear, dirt e top vão de 0 a 1 (desgaste, sujeira, poeira/musgo/ferrugem); sem eles, valem os do preset. color muda a cor de base (tinta, madeira, pedra), accent a da camada de cima. " +
       "Funciona melhor em peça com quinas (caixa, cilindro, extrusão, malha editada); numa esfera lisa só sujeira e poeira aparecem. " +
-      "Substitui a textura comum (set_texture). Num grupo, vale pra todas as peças dentro, e a oclusão leva em conta as peças vizinhas.",
+      "Substitui a textura comum (set_texture). Num grupo, vale pra todas as peças dentro, e a oclusão leva em conta as peças vizinhas. " +
+      "resolution é o lado das imagens em pixels; sem ela, sai do tamanho da peça. Chão ou parede de muitos metros fica borrado de perto: ali prefira set_texture, que se repete.",
     {
       name: z.string(),
       preset: z.enum(["none", ...smartKinds] as [string, ...string[]]),
@@ -471,14 +473,15 @@ export function createToolbox(hooks: Hooks): Toolbox {
       dirt: z.number().min(0).max(1).optional().describe("Sujeira nos cantos e embaixo, 0 a 1"),
       top: z.number().min(0).max(1).optional().describe("Poeira/musgo/ferrugem no que olha pra cima, 0 a 1"),
       seed: z.number().int().default(1).describe("Muda o desenho das manchas"),
+      resolution: z.union([z.literal(512), z.literal(1024), z.literal(2048)]).optional().describe("Lado das imagens da peça: 512 (leve), 1024 ou 2048 (nítido de perto)"),
     },
-    ({ name, preset, color, accent, wear, dirt, top, seed }) => {
+    ({ name, preset, color, accent, wear, dirt, top, seed, resolution }) => {
       if (preset === "none") {
         setSmart(name, null);
         return `Material inteligente tirado de "${name}".`;
       }
       const p = smartPresets[preset];
-      const spec = { preset, ...(color ? { color } : {}), ...(accent ? { accent } : {}), wear: wear ?? p.defaults.wear, dirt: dirt ?? p.defaults.dirt, top: top ?? p.defaults.top, seed };
+      const spec = { preset, ...(color ? { color } : {}), ...(accent ? { accent } : {}), wear: wear ?? p.defaults.wear, dirt: dirt ?? p.defaults.dirt, top: top ?? p.defaults.top, seed, ...(resolution ? { resolution } : {}) };
       const parts = setSmart(name, spec);
       return `${p.label} em ${parts.length} peça(s) de "${name}" (desgaste ${spec.wear}, sujeira ${spec.dirt}, ${p.topLabel.toLowerCase()} ${spec.top}). Confira com render_view.`;
     },
@@ -784,6 +787,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       const path = hooks.recoveryPath?.();
       if (!path) throw new Error("Não há cena pra recuperar");
       await openProject(path, { recovery: true });
+      await hooks.recovered?.();
       return `Cena recuperada (${countPieces()} peças). Salve com save_project pra não perder.`;
     },
   );

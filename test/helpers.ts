@@ -1,9 +1,14 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { resolve } from "node:path";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import validator from "gltf-validator";
+
+// Pasta de dados própria: os testes não podem mexer nos recentes nem na cópia automática de quem usa o app.
+process.env.CREATORONAI_USER_DATA ??= mkdtempSync(join(tmpdir(), "creatoronai-teste-"));
 
 // Sobe o app como o Claude Code sobe, só que sem mostrar a janela.
 // CREATORONAI_BIN aponta pro app empacotado; sem ela, usa o código de desenvolvimento.

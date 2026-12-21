@@ -251,6 +251,8 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .ptabs button[aria-selected="true"] { color: var(--accent); background: var(--accent-weak); }
 .op { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; margin-bottom: 8px; }
 .op .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 6px; }
+.op .fields .wide { grid-column: 1 / -1; }
+.op .fields select { font-family: inherit; }
 .op label { display: flex; flex-direction: column; gap: 3px; color: var(--text-3); font-size: 10.5px; }
 .op input[type="number"], .op select { height: 26px; border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--bg-2); padding: 0 6px; font: 11.5px var(--mono); color: var(--text); min-width: 0; user-select: text; }
 .op .btn { border-color: var(--line-strong); background: var(--bg-2); align-self: end; }
@@ -275,6 +277,10 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .btn.primary:hover:not(:disabled) { background: var(--accent-hover, #ff7a45); }
 .mark path[fill="#ff5b1f"] { fill: var(--accent); }
 .prow .lbl .unit { color: var(--text-3); font: 10.5px var(--mono); margin-left: 2px; }
+.op label > span { white-space: nowrap; }
+.op label .unit { font: 10px var(--mono); margin-left: 1px; }
+.op input::-webkit-inner-spin-button { display: none; }
+[data-ptab="mesh"] .prow { grid-template-columns: 96px 1fr; }
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { transition: none !important; animation: none !important; }
 .no-ai-cursors .ai-cursor { display: none; }
 .no-ai-names .ai-cursor .tag { display: none; }

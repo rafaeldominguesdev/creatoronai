@@ -66,9 +66,16 @@ await new Promise((r) => setTimeout(r, 2600));
 await app.client.close();
 
 app = await connect();
+// Outra sessão aberta ao mesmo tempo, com a própria cena, não apaga a cópia da que fechou nem a de ninguém.
+const other = await connect();
+await other.must("add_shape", { name: "da_outra", shape: { type: "box" } });
+await new Promise((r) => setTimeout(r, 2600));
 assert.match(await app.must("recover_last_scene"), /Cena recuperada \(\d+ peças\)/);
 assert.match(await app.must("describe_scene"), /nao_salvo/);
 assert.match(await app.must("get_project"), /"Sem título" \(sem arquivo\), com alterações não salvas/);
+// Recuperou: não oferece a mesma cópia de novo. A da outra sessão só vale depois que ela fechar.
+await app.mustFail("recover_last_scene", {}, "Não há cena");
 await app.client.close();
+await other.client.close();
 
 console.log("ok: salvar e abrir projeto");

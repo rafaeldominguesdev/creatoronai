@@ -89,26 +89,30 @@ function load(): Prefs {
 
 export const prefs: Prefs = load();
 
-// Unidade só de exibição: a cena e a IA continuam em metros.
-const lengthKey = (key: string) => /^position\.\d$|^spec\.(width|height|depth|radius|radiusTop|radiusBottom|tube|length|bevel)$/.test(key);
+// Unidade só de exibição: a cena, os arquivos e a IA continuam em metros.
+export const isLength = (key: string) =>
+  /^position\.\d$|^spec\.(width|height|depth|radius|radiusTop|radiusBottom|tube|length|bevel)$|^tex\.scale$|^mesh\.(distance|amount)$|^edit\.(distance|width)$|^moveStep$/.test(key);
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+// Duas casas a mais que o mostrado em cm, pra ida e volta entre unidades não perder nada.
+const round8 = (n: number) => Math.round(n * 1e8) / 1e8;
 
 export function shown(key: string, v: number): number {
-  return lengthKey(key) && prefs.unit === "cm" ? round6(v * 100) : v;
+  return isLength(key) && prefs.unit === "cm" ? round6(v * 100) : v;
 }
 
-export function stored(key: string, v: number): number {
-  return lengthKey(key) && prefs.unit === "cm" ? round6(v / 100) : v;
+// "unit" é a unidade em que o número foi escrito, quando ela pode não ser mais a atual.
+export function stored(key: string, v: number, unit: Unit = prefs.unit): number {
+  return isLength(key) && unit === "cm" ? round8(v / 100) : v;
 }
 
 // Passo do arrastar num campo, já na unidade mostrada; campos inteiros continuam inteiros.
 export function fieldStep(key: string, step: number): number {
-  const base = lengthKey(key) && prefs.unit === "cm" ? step * 100 : step;
-  return step >= 1 && !lengthKey(key) ? Math.max(1, Math.round(base * prefs.dragStep)) : round6(base * prefs.dragStep);
+  const base = shown(key, step);
+  return step >= 1 && !isLength(key) ? Math.max(1, Math.round(base * prefs.dragStep)) : round6(base * prefs.dragStep);
 }
 
 export function unitTag(key: string): string {
-  return lengthKey(key) ? ` <span class="unit">${prefs.unit}</span>` : "";
+  return isLength(key) ? ` <span class="unit">${prefs.unit}</span>` : "";
 }
 
 export interface SettingsHooks {
@@ -161,14 +165,14 @@ type Control =
   | { kind: "select"; options: [string, string][] }
   | { kind: "range"; min: number; max: number; step: number; fmt: (v: number) => string }
   | { kind: "swatches" }
-  | { kind: "snap"; step: keyof Prefs; min: number; unit: () => string; toShown?: (v: number) => number; toStored?: (v: number) => number }
+  | { kind: "snap"; step: keyof Prefs; min: number; unit: () => string }
   | { kind: "folder" }
   | { kind: "html"; render: () => string };
 
 interface Row {
   key: keyof Prefs | string;
   label: string;
-  hint: string;
+  hint: string | (() => string);
   control: Control;
 }
 
@@ -187,8 +191,6 @@ interface Section {
 }
 
 const fill = (v: number, min: number, max: number) => `${((v - min) / (max - min)) * 100}%`;
-const lenShown = (v: number) => (prefs.unit === "cm" ? round6(v * 100) : v);
-const lenStored = (v: number) => (prefs.unit === "cm" ? round6(v / 100) : v);
 
 export function startSettings(h: SettingsHooks) {
   let status = { standalone: true, client: null as string | null, connectCmd: "" };
@@ -266,7 +268,7 @@ export function startSettings(h: SettingsHooks) {
               hint: "Material mostra as texturas; arame mostra os polígonos.",
               control: { kind: "select", options: [["material", "Material"], ["solid", "Sólido"], ["wire", "Arame"], ["xray", "Raio-X"]] },
             },
-            { key: "showGrid", label: "Grade no chão", hint: "Linhas a cada 10 cm e a cada metro, com os eixos X e Z.", control: { kind: "toggle" } },
+            { key: "showGrid", label: "Grade no chão", hint: () => `Linhas a cada ${prefs.unit === "cm" ? "10 cm e a cada 100 cm" : "0,1 m e a cada 1 m"}, com os eixos X e Z.`, control: { kind: "toggle" } },
             { key: "showShadow", label: "Sombra no chão", hint: "Ajuda a ver se a peça encosta no chão.", control: { kind: "toggle" } },
             {
               key: "quality",
@@ -301,7 +303,7 @@ export function startSettings(h: SettingsHooks) {
               key: "snapMove",
               label: "Mover em passos",
               hint: "A peça anda de passo em passo ao arrastar a seta.",
-              control: { kind: "snap", step: "moveStep", min: 0.001, unit: () => prefs.unit, toShown: lenShown, toStored: lenStored },
+              control: { kind: "snap", step: "moveStep", min: 0.001, unit: () => prefs.unit },
             },
             { key: "snapRotate", label: "Girar em passos", hint: "Gira de tantos em tantos graus.", control: { kind: "snap", step: "rotateStep", min: 1, unit: () => "°" } },
             { key: "snapScale", label: "Escalar em passos", hint: "A escala muda de tanto em tanto.", control: { kind: "snap", step: "scaleStep", min: 0.01, unit: () => "×" } },
@@ -428,10 +430,8 @@ export function startSettings(h: SettingsHooks) {
           )
           .join("")}<span class="set-sw-name">${accents.find((a) => a.id === val)?.label ?? ""}</span></div>`;
       case "snap": {
-        const step = Number(prefs[c.step]);
-        const shownStep = c.toShown ? c.toShown(step) : step;
         return (
-          `<div class="set-snap"><label class="set-num"><input type="number" id="${id}-step" data-step="${c.step}" value="${shownStep}" min="${c.toShown ? c.toShown(c.min) : c.min}" step="any" aria-label="Passo de ${r.label.toLowerCase()}" ${val ? "" : "disabled"}><span>${c.unit()}</span></label>` +
+          `<div class="set-snap"><label class="set-num"><input type="number" id="${id}-step" data-step="${c.step}" value="${shown(c.step, Number(prefs[c.step]))}" min="${shown(c.step, c.min)}" step="any" aria-label="Passo de ${r.label.toLowerCase()}" ${val ? "" : "disabled"}><span>${c.unit()}</span></label>` +
           `<input type="checkbox" role="switch" class="set-switch" id="${id}" data-pref="${r.key}" ${val ? "checked" : ""} ${desc}></div>`
         );
       }
@@ -457,7 +457,7 @@ export function startSettings(h: SettingsHooks) {
         const rows = g.rows
           .map((r) =>
             r.label
-              ? `<div class="set-row"><div class="set-text"><label id="s-${r.key}-l" for="s-${r.key}">${r.label}</label><p id="s-${r.key}-h">${r.hint}</p></div><div class="set-ctl">${controlHtml(r)}</div></div>`
+              ? `<div class="set-row"><div class="set-text"><label id="s-${r.key}-l" for="s-${r.key}">${r.label}</label><p id="s-${r.key}-h">${typeof r.hint === "function" ? r.hint() : r.hint}</p></div><div class="set-ctl">${controlHtml(r)}</div></div>`
               : `<div class="set-row set-free">${controlHtml(r)}</div>`,
           )
           .join("");
@@ -625,10 +625,9 @@ export function startSettings(h: SettingsHooks) {
       const key = t.dataset.step as keyof Prefs;
       const row = sections.flatMap((s) => s.groups.flatMap((g) => g.rows)).find((r) => r.control.kind === "snap" && r.control.step === key)!;
       const c = row.control as Extract<Control, { kind: "snap" }>;
-      let v = Number(t.value.replace(",", "."));
-      if (c.toStored) v = c.toStored(v);
+      const v = stored(key, Number(t.value.replace(",", ".")));
       if (!Number.isFinite(v) || v < c.min) {
-        t.value = String(c.toShown ? c.toShown(Number(prefs[key])) : prefs[key]);
+        t.value = String(shown(key, Number(prefs[key])));
         return;
       }
       set(key, v as never);

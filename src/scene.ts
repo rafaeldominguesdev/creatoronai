@@ -683,7 +683,7 @@ export function compile(forExport = false): THREE.Scene {
   scene.updateMatrixWorld(true);
   const out = scene.clone(true);
   out.updateMatrixWorld(true);
-  applySmart(out, forExport);
+  applySmart(out);
   const skeletons = new Map<THREE.Bone, THREE.Skeleton>();
   const bound: THREE.Mesh[] = [];
   out.traverse((o) => {
@@ -743,7 +743,7 @@ export function compile(forExport = false): THREE.Scene {
     out.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
-      if (!mats.some((m) => m.userData?.texture)) o.geometry.deleteAttribute("uv");
+      if (!mats.some((m) => m.userData?.texture || m.userData?.smart)) o.geometry.deleteAttribute("uv");
     });
   }
   out.animations = [...animations.values()];
@@ -778,10 +778,11 @@ export function describePose(animation: string, time: number, target?: string): 
 function mergeSkinned(out: THREE.Scene, skeleton: THREE.Skeleton) {
   const parts: THREE.SkinnedMesh[] = [];
   out.traverse((o) => {
-    if (o instanceof THREE.SkinnedMesh && o.skeleton === skeleton) parts.push(o);
+    // Peça com material inteligente tem imagens só dela: fica numa malha separada.
+    if (o instanceof THREE.SkinnedMesh && o.skeleton === skeleton && !o.userData.smartMaps) parts.push(o);
   });
   if (parts.length < 2) return;
-  // Peça com vários materiais (material inteligente) ou atributos diferentes não junta: fica uma malha por peça.
+  // Peça com vários materiais ou atributos diferentes não junta: fica uma malha por peça.
   if (parts.some((p) => Array.isArray(p.material))) return;
   const holder = parts[0].parent!;
   if (parts.some((p) => p.parent !== holder)) return;
@@ -832,7 +833,7 @@ function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): str
     if (smart && preset) {
       const cores = [smart.color, smart.accent].filter(Boolean).join(" e ");
       parts.push(
-        `material inteligente ${smart.preset} (${preset.label}${cores ? `, ${cores}` : ""}; desgaste ${fmt(smart.wear)}, sujeira ${fmt(smart.dirt)}, ${preset.topLabel.toLowerCase()} ${fmt(smart.top)})`,
+        `material inteligente ${smart.preset} (${preset.label}${cores ? `, ${cores}` : ""}; desgaste ${fmt(smart.wear)}, sujeira ${fmt(smart.dirt)}, ${preset.topLabel.toLowerCase()} ${fmt(smart.top)}${smart.resolution ? `, imagem de ${smart.resolution} px` : ""})`,
       );
     }
     parts.push(`${Math.round(ops.triangleCount(obj.geometry)).toLocaleString("pt-BR")} triângulos`);

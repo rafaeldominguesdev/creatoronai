@@ -39,7 +39,7 @@ assert.match(await must("add_prefab", { kind: "pine", position: [3, 0, 0] }), /^
 const t0 = Date.now();
 await must("set_smart_material", { name: "bau", preset: "old_wood" });
 const ms = Date.now() - t0;
-assert.ok(ms < 500, `set_smart_material sem janela levou ${ms} ms`);
+assert.ok(ms < 1500, `set_smart_material sem janela levou ${ms} ms`);
 
 // Salvar em pasta que ainda não existe cria a pasta, como o export_glb.
 const file = join(dir, "nova", "pasta", "bau.creator");
