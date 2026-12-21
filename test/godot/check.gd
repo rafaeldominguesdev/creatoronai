@@ -48,6 +48,24 @@ func check(path: String) -> bool:
 			var moved = pose(skeletons) != start
 			print("  ", a, ": ", snappedf(anim.length, 0.01), "s, ", anim.get_track_count(), " trilhas, mexe os ossos: ", moved)
 			ok = ok and moved
+	# Cor de vértice (materiais inteligentes) tem que virar cor do material, e o mapa de rugosidade/metal tem que chegar.
+	var colored := 0
+	var albedo := 0
+	var rough := 0
+	for m in meshes:
+		for s in m.mesh.get_surface_count():
+			var mat = m.mesh.surface_get_material(s)
+			if mat is BaseMaterial3D and mat.roughness_texture != null:
+				rough += 1
+			if m.mesh.surface_get_format(s) & Mesh.ARRAY_FORMAT_COLOR:
+				colored += 1
+				if mat is BaseMaterial3D and mat.vertex_color_use_as_albedo:
+					albedo += 1
+	if rough > 0:
+		print("  ", rough, " superfície(s) com mapa de rugosidade/metal")
+	if colored > 0:
+		print("  ", colored, " superfície(s) com cor de vértice, ", albedo, " usando como cor")
+		ok = ok and albedo == colored
 	print("  ", meshes.size(), " malha(s), ", skeletons.size(), " esqueleto(s) com ", bones, " ossos")
 	print("OK " if ok else "FALHA ", path)
 	root.get_parent().remove_child(root)

@@ -2,7 +2,7 @@
 # Importa .glb numa Godot de verdade. Sem argumentos, usa os gerados pelo `npm test`.
 # Uso: sh test/godot.sh [arquivo.glb ...]
 root="$(cd "$(dirname "$0")/.." && pwd)"
-[ $# -eq 0 ] && set -- "$root/out/espada.glb" "$root/out/boneco.glb"
+[ $# -eq 0 ] && set -- "$root/out/espada.glb" "$root/out/boneco.glb" "$root/out/materiais.glb"
 dest="$root/test/godot"
 # A Godot extrai as texturas de cada .glb como .png ao importar; tudo isso é descartável.
 clean() { rm -f "$dest"/*.glb "$dest"/*.glb.import "$dest"/*.png "$dest"/*.png.import; }
