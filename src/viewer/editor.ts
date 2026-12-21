@@ -9,6 +9,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
 import { applyTextures, textureKinds } from "./textures.js";
+import { openSettings, startSettings } from "./settings.js";
 import type { Activity, ToolResult } from "./viewer.js";
 
 type Tool = "select" | "translate" | "rotate" | "scale";
@@ -931,7 +932,11 @@ export function startEditor() {
     if (m) void run(tool, { name: m.name, ...args });
   };
   const menus: Record<string, Item[]> = {
-    file: [{ label: "Exportar .glb…", key: "⌘E", icon: "download", run: () => void exportFile() }],
+    file: [
+      { label: "Exportar .glb…", key: "⌘E", icon: "download", run: () => void exportFile() },
+      { sep: true },
+      { label: "Ajustes…", key: "⌘,", run: openSettings },
+    ],
     edit: [
       { label: "Desfazer", key: "⌘Z", icon: "undo", run: () => void run("undo"), enabled: () => Boolean(history.undo) },
       { label: "Refazer", key: "⇧⌘Z", icon: "redo", run: () => void run("redo"), enabled: () => Boolean(history.redo) },
@@ -1484,6 +1489,7 @@ export function startEditor() {
     viewHelper.render(renderer);
   });
 
+  startSettings({ renderer, composer, outline, camera, orbit, gizmo, grid, shadow: stage.shadow, setShading, resize, refresh: renderProps, toast });
   setTool("translate");
   renderOutliner();
   renderProps();
