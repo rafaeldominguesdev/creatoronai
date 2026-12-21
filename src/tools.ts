@@ -32,6 +32,7 @@ import {
   subdivideMesh,
   triangles,
 } from "./scene.js";
+import { EXTENSION, countPieces, openProject, projectStatus, resetProject, saveProject } from "./project.js";
 import { addPrefab, prefabKinds, prefabLabels } from "./prefabs.js";
 import { editTopology, meshTopology } from "./scene.js";
 import * as topo from "./topology.js";
@@ -151,6 +152,10 @@ export interface Hooks {
   // O que a pessoa selecionou na janela, e pedir pra janela selecionar algo.
   getSelection(): string | null;
   setSelection(name: string | null): void;
+  // Projeto salvo ou aberto: entra na lista de recentes.
+  projectSaved?(path: string): void;
+  // Cópia automática da última sessão que ficou sem salvar, se existir.
+  recoveryPath?(): string | null;
 }
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -178,7 +183,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
         "Pra animar: crie ossos com add_bone (cada osso na junta, ex.: ombro), prenda as peças com bind_to_bone e crie add_animation com quadros-chave por osso. " +
         "Sempre confira com render_view (fotos) e describe_scene (medidas). " +
         "Uma pessoa pode estar modelando junto pela janela: releia a cena antes de mudar algo e use get_selection pra saber o que ela selecionou. " +
-        "Errou? undo desfaz a última mudança (sua ou da pessoa). Exporte com export_glb pra Godot e Unity.",
+        "Errou? undo desfaz a última mudança (sua ou da pessoa). Exporte com export_glb pra Godot e Unity. " +
+        "Pra continuar outro dia, salve o projeto com save_project e abra com open_project.",
     },
   );
 
@@ -658,6 +664,59 @@ export function createToolbox(hooks: Hooks): Toolbox {
     clearScene();
     return "Cena limpa.";
   });
+
+  const statusText = () => {
+    const s = projectStatus();
+    const state = s.dirty ? "com alterações não salvas" : s.path ? "tudo salvo" : "nada salvo ainda";
+    return `Projeto "${s.name}" (${s.path ?? "sem arquivo"}), ${state}.`;
+  };
+
+  define(
+    "save_project",
+    "read",
+    `Salva o projeto inteiro (peças, malhas editadas, materiais, ossos e animações) num arquivo .${EXTENSION}, pra continuar depois com open_project. ` +
+      "Sem path, grava no arquivo atual do projeto. Diferente de export_glb, que gera o arquivo pra engine.",
+    { path: z.string().optional().describe(`Caminho absoluto do arquivo .${EXTENSION}; sem ele, usa o arquivo atual`) },
+    async ({ path }) => {
+      const out = await saveProject(path);
+      hooks.projectSaved?.(out.path);
+      return `Projeto salvo em ${out.path} (${countPieces()} peças, ${Math.max(1, Math.round(out.bytes / 1024))} KB).`;
+    },
+  );
+
+  define(
+    "open_project",
+    "change",
+    `Abre um projeto .${EXTENSION} salvo antes, trocando a cena atual (undo volta pra cena anterior).`,
+    { path: z.string().describe(`Caminho absoluto do arquivo .${EXTENSION}`) },
+    async ({ path }) => {
+      await openProject(path);
+      hooks.projectSaved?.(projectStatus().path!);
+      const anims = animations.size ? `, ${animations.size} animação(ões)` : "";
+      return `Projeto aberto: ${projectStatus().path} (${countPieces()} peças${anims}).`;
+    },
+  );
+
+  define("new_project", "change", "Começa um projeto novo e vazio (undo volta pra cena anterior).", {}, () => {
+    clearScene();
+    resetProject();
+    return "Projeto novo, cena vazia.";
+  });
+
+  define(
+    "recover_last_scene",
+    "change",
+    "Recupera a cena da última vez que o app fechou sem salvar (o app guarda uma cópia automática). Ela volta como projeto sem arquivo.",
+    {},
+    async () => {
+      const path = hooks.recoveryPath?.();
+      if (!path) throw new Error("Não há cena pra recuperar");
+      await openProject(path, { recovery: true });
+      return `Cena recuperada (${countPieces()} peças). Salve com save_project pra não perder.`;
+    },
+  );
+
+  define("get_project", "read", "Diz qual é o arquivo do projeto e se há alterações não salvas.", {}, () => statusText());
 
   define(
     "add_bone",

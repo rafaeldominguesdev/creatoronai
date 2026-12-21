@@ -285,6 +285,24 @@ function restore(snap: Snapshot) {
   }
 }
 
+// Projeto salvo em arquivo: a cena de origem (não a compilada) e as animações.
+export function projectState(): { scene: unknown; animations: unknown[] } {
+  const { scene: sc, animations: an } = capture("");
+  return { scene: sc, animations: an };
+}
+
+// Troca a cena inteira pela de um projeto (o histórico de desfazer é marcado por quem chama).
+export function loadProjectState(data: { scene: unknown; animations: unknown[] }) {
+  const loaded = new THREE.ObjectLoader().parse(data.scene as any);
+  for (const child of [...scene.children]) child.removeFromParent();
+  for (const child of [...loaded.children]) scene.add(child);
+  animations.clear();
+  for (const json of data.animations) {
+    const clip = THREE.AnimationClip.parse(json as THREE.AnimationClipJSON);
+    animations.set(clip.name, clip);
+  }
+}
+
 export function checkpoint(label: string) {
   undoStack.push(capture(label));
   if (undoStack.length > HISTORY) undoStack.shift();
