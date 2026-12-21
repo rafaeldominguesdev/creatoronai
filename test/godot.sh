@@ -4,8 +4,8 @@
 root="$(cd "$(dirname "$0")/.." && pwd)"
 [ $# -eq 0 ] && set -- "$root/out/espada.glb" "$root/out/boneco.glb" "$root/out/materiais.glb"
 dest="$root/test/godot"
-# A Godot extrai as texturas de cada .glb como .png ao importar; tudo isso é descartável.
-clean() { rm -f "$dest"/*.glb "$dest"/*.glb.import "$dest"/*.png "$dest"/*.png.import; }
+# A Godot extrai as texturas de cada .glb como .png ou .jpg ao importar; tudo isso é descartável.
+clean() { rm -f "$dest"/*.glb "$dest"/*.glb.import "$dest"/*.png "$dest"/*.png.import "$dest"/*.jpg "$dest"/*.jpg.import; }
 clean
 names=""
 for f in "$@"; do
