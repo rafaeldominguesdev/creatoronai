@@ -12,7 +12,7 @@ import { applyTextures, textureKinds } from "./textures.js";
 import { createEditMode } from "./editmode.js";
 import { fieldStep, openSettings, prefs, shown, startSettings, stored, unitTag } from "./settings.js";
 import { smartKinds, smartPresets, type SmartSpec } from "../smart-presets.js";
-import type { Activity, ToolResult } from "./viewer.js";
+import type { Activity, ProjectInfo, ToolResult } from "./viewer.js";
 
 type Tool = "select" | "translate" | "rotate" | "scale";
 
@@ -1022,12 +1022,23 @@ export function startEditor() {
     const m = meshSel();
     if (m) void run(tool, { name: m.name, ...args });
   };
+  let project: ProjectInfo = { path: null, name: "Sem título", dirty: false, savedAt: null, recent: [], recovery: null };
   const menus: Record<string, Item[]> = {
-    file: [
+    get file(): Item[] {
+      return [
+      { label: "Novo projeto", key: "⌘N", icon: "file", run: () => void projectCmd("new") },
+      { label: "Abrir…", key: "⌘O", run: () => void projectCmd("open") },
+      ...project.recent.slice(0, 5).map((p) => ({ label: `  ${p.split("/").pop()}`, run: () => void projectCmd("open-path", p) })),
+      { sep: true },
+      { label: "Salvar", key: "⌘S", run: () => void projectCmd("save") },
+      { label: "Salvar como…", key: "⇧⌘S", run: () => void projectCmd("save-as") },
+      ...(project.recovery ? [{ label: "Recuperar a última cena", run: () => void projectCmd("recover") }] : []),
+      { sep: true },
       { label: "Exportar .glb…", key: "⌘E", icon: "download", run: () => void exportFile() },
       { sep: true },
       { label: "Ajustes…", key: "⌘,", run: openSettings },
-    ],
+      ];
+    },
     edit: [
       { label: "Desfazer", key: "⌘Z", icon: "undo", run: () => void run("undo"), enabled: () => Boolean(history.undo) },
       { label: "Refazer", key: "⇧⌘Z", icon: "redo", run: () => void run("redo"), enabled: () => Boolean(history.redo) },
@@ -1180,6 +1191,31 @@ export function startEditor() {
   }
   $("btn-undo").addEventListener("click", () => void run("undo"));
   $("btn-redo").addEventListener("click", () => void run("redo"));
+  // Projeto: salvar, abrir e recuperar passam pelas mesmas ferramentas da IA.
+  async function projectCmd(cmd: string, arg?: string) {
+    const res = await window.creator.project(cmd, arg);
+    if (!res) return;
+    if (res.isError) toast(res.content[0]?.text ?? "Erro no projeto", true);
+    else if (cmd !== "new") toast(res.content[0]?.text ?? "Pronto");
+  }
+  window.creator.onProject((p) => {
+    project = p;
+    $("proj-name").textContent = p.name;
+    $("proj").title = p.path ?? "Projeto ainda não salvo";
+    $("proj-dot").hidden = !p.dirty;
+    const rec = $("empty-recover") as HTMLButtonElement;
+    rec.hidden = !p.recovery;
+    const info = $("empty-recover-info");
+    info.hidden = !p.recovery;
+    if (p.recovery) {
+      const when = new Date(p.recovery.savedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+      info.textContent = `${p.recovery.pieces} peças, de ${when}${p.recovery.project ? ` (${p.recovery.project.split("/").pop()})` : ""}`;
+    }
+  });
+  $("empty-open").addEventListener("click", () => void projectCmd("open"));
+  $("empty-recover").addEventListener("click", () => void projectCmd("recover"));
+  void window.creator.project("status");
+
   async function exportFile() {
     const res = await window.creator.exportDialog();
     if (!res) return;
@@ -1527,6 +1563,12 @@ export function startEditor() {
     if (mod && e.key.toLowerCase() === "e" && !typing) {
       e.preventDefault();
       return void exportFile();
+    }
+    // No app o menu nativo já pega estes atalhos; aqui vale pro teste e se o menu não existir.
+    if (mod && !typing && ["s", "o", "n"].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      const k = e.key.toLowerCase();
+      return void projectCmd(k === "s" ? (e.shiftKey ? "save-as" : "save") : k === "o" ? "open" : "new");
     }
     if (edit.active && !typing && mod && !e.shiftKey) {
       const k = e.key.toLowerCase();

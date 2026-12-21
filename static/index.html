@@ -27,6 +27,7 @@
     <path d="M16.04 21.99 L21.29 18.17 L14.53 17.33Z" fill="#9a9aa1" stroke="#111113" stroke-width="0.5" stroke-linejoin="round"/>
     <path d="M21.29 18.17 L17.33 15.29 L14.53 17.33Z" fill="#7a7a82" stroke="#111113" stroke-width="0.5" stroke-linejoin="round"/></svg>
       <span>CreatorOnAI</span>
+      <span id="proj" class="proj" title="Projeto"><span id="proj-name">Sem título</span><i id="proj-dot" class="proj-dot" hidden aria-label="alterações não salvas"></i></span>
     </div>
     <nav id="menubar" class="menubar" aria-label="Menus">
       <button data-menu="file" aria-haspopup="menu">Arquivo</button>
@@ -79,6 +80,11 @@
       <div id="empty" class="empty" hidden>
         <p class="empty-title">Cena vazia</p>
         <p>Peça um modelo ao Claude Code ou comece na mão com <kbd>⇧A</kbd>.</p>
+        <div class="empty-actions">
+          <button id="empty-open" class="btn">Abrir projeto…</button>
+          <button id="empty-recover" class="btn" hidden>Recuperar a última cena</button>
+        </div>
+        <p id="empty-recover-info" class="empty-hint" hidden></p>
       </div>
     </section>
 

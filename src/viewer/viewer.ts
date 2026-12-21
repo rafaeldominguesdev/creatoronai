@@ -29,6 +29,8 @@ declare global {
       invoke(tool: string, args: Record<string, unknown>): Promise<ToolResult>;
       setSelection(name: string | null): void;
       exportDialog(): Promise<ToolResult | null>;
+      onProject(fn: (s: ProjectInfo) => void): void;
+      project(cmd: string, arg?: string): Promise<ToolResult | null>;
       getPrefs(): Promise<Record<string, unknown>>;
       setPrefs(prefs: Record<string, unknown>): Promise<Record<string, unknown>>;
       chooseFolder(current: string): Promise<string | null>;
@@ -46,4 +48,13 @@ if (mode === "render") {
   startRenderMode();
 } else {
   startEditor();
+}
+
+export interface ProjectInfo {
+  path: string | null;
+  name: string;
+  dirty: boolean;
+  savedAt: number | null;
+  recent: string[];
+  recovery: { pieces: number; savedAt: string; project: string | null } | null;
 }
