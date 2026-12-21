@@ -12,6 +12,7 @@ import {
   deleteAnimation,
   deleteObject,
   describePose,
+  describeChange,
   describeScene,
   dropCheckpoint,
   duplicateObject,
@@ -257,7 +258,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     ({ name, shape, color, metalness, roughness, flat, parent, position, rotation, scale }) => {
       const finalName = name ?? freeName(shapeNames[shape.type]);
       addShape({ name: finalName, shape, material: { color, metalness, roughness, flat }, parent, position, rotation, scale });
-      return `"${finalName}" criado.\n\n${describeScene()}`;
+      return `"${finalName}" criado.\n${describeChange(finalName)}`;
     },
   );
 
@@ -272,7 +273,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
     async ({ name, changes, flat }) => {
       await updateShape(name, changes, flat);
-      return `Medidas de "${name}" atualizadas.\n\n${describeScene()}`;
+      return `Medidas de "${name}" atualizadas.\n${describeChange(name)}`;
     },
   );
 
@@ -607,7 +608,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
     async (args) => {
       const name = await addPrefab(args);
-      return `Criado "${name}" (${prefabLabels[args.kind]}).`;
+      return `Criado "${name}" (${prefabLabels[args.kind]}).\n${describeChange(name)}`;
     },
   );
 
@@ -639,7 +640,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
     (args) => {
       updateObject(args);
-      return `"${args.newName ?? args.name}" atualizado.\n\n${describeScene()}`;
+      return `"${args.newName ?? args.name}" atualizado.\n${describeChange(args.newName ?? args.name)}`;
     },
   );
 
@@ -651,13 +652,13 @@ export function createToolbox(hooks: Hooks): Toolbox {
     (args) => {
       const newName = args.newName ?? freeName(args.name.replace(/\.\d{3}$/, ""));
       duplicateObject({ ...args, newName });
-      return `"${newName}" criado a partir de "${args.name}".\n\n${describeScene()}`;
+      return `"${newName}" criado a partir de "${args.name}".\n${describeChange(newName)}`;
     },
   );
 
   define("delete_object", "change", "Apaga um objeto ou grupo, com tudo que estiver dentro.", { name: z.string() }, ({ name }) => {
     const n = deleteObject(name);
-    return `"${name}" apagado (${n} objeto${n > 1 ? "s" : ""}).\n\n${describeScene()}`;
+    return `"${name}" apagado (${n} objeto${n > 1 ? "s" : ""}).`;
   });
 
   define("clear_scene", "change", "Apaga tudo e começa uma cena nova.", {}, () => {
@@ -732,7 +733,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     (args) => {
       const name = args.name ?? freeName("osso").replace(".", "_");
       addBone({ ...args, name });
-      return `Osso "${name}" criado.\n\n${describeScene()}`;
+      return `Osso "${name}" criado.\n${describeChange(name)}`;
     },
   );
 
@@ -800,9 +801,13 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "describe_scene",
     "read",
     "Lista a hierarquia da cena com posição, rotação, tamanho real, limites e material de cada objeto. " +
-      "Com animation e time, dá os limites de cada peça naquela pose (ex.: conferir se o pé encosta no chão em y=0).",
-    { animation: z.string().optional(), time: z.number().min(0).default(0) },
-    ({ animation, time }) => (animation ? describePose(animation, time) : describeScene()),
+      "Com target, só um grupo ou peça (bom em cena grande). Com animation e time, dá os limites de cada peça naquela pose (ex.: conferir se o pé encosta no chão em y=0).",
+    {
+      target: z.string().optional().describe("Listar só este objeto ou grupo, com o que tem dentro"),
+      animation: z.string().optional(),
+      time: z.number().min(0).default(0),
+    },
+    ({ target, animation, time }) => (animation ? describePose(animation, time, target) : describeScene(target)),
   );
 
   define(

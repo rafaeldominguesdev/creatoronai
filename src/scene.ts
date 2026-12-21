@@ -670,9 +670,11 @@ export function compile(forExport = false): THREE.Scene {
 }
 
 // Medidas numa pose da animação: o que a foto não mostra (pé no chão, peça atravessando outra).
-export function describePose(animation: string, time: number): string {
+export function describePose(animation: string, time: number, target?: string): string {
   const clip = animations.get(animation);
   if (!clip) throw new Error(`Não existe animação chamada "${animation}"`);
+  const only = new Set<string>();
+  if (target) find(target).traverse((o) => only.add(o.name));
   const posed = compile();
   const mixer = new THREE.AnimationMixer(posed);
   // Sem LoopOnce, pedir o último instante dá a volta e mostra a pose do começo.
@@ -682,7 +684,7 @@ export function describePose(animation: string, time: number): string {
   const lines = [`Pose de "${animation}" em ${fmt(Math.min(time, clip.duration))}s (limites no mundo, em metros):`];
   const all = new THREE.Box3();
   posed.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
+    if (!(o instanceof THREE.Mesh) || (target && !only.has(o.name))) return;
     // precise=true passa cada vértice pelos ossos, então a caixa segue a pose.
     const box = new THREE.Box3().expandByObject(o, true);
     all.union(box);
@@ -717,7 +719,7 @@ function mergeSkinned(out: THREE.Scene, skeleton: THREE.Skeleton) {
 const fmt = (n: number) => Number(n.toFixed(3));
 const v3 = (v: THREE.Vector3 | THREE.Euler, f = (n: number) => n) => `[${fmt(f(v.x))}, ${fmt(f(v.y))}, ${fmt(f(v.z))}]`;
 
-function describeOne(obj: THREE.Object3D, depth: number): string[] {
+function describeOne(obj: THREE.Object3D, depth: number, deep = true): string[] {
   const pad = "  ".repeat(depth);
   const kind = obj instanceof THREE.Bone ? "osso" : obj instanceof THREE.Mesh ? (obj.userData.shape === "mesh" ? `malha editada de ${obj.userData.base ?? "forma"}` : obj.userData.shape ?? "mesh") : "grupo";
   const parts = [`${pad}- ${obj.name} (${kind}) pos ${v3(obj.position)}`];
@@ -748,17 +750,41 @@ function describeOne(obj: THREE.Object3D, depth: number): string[] {
     parts.push(`${Math.round(ops.triangleCount(obj.geometry)).toLocaleString("pt-BR")} triângulos`);
   }
   const lines = [parts.join(", ")];
+  if (!deep) return lines;
   for (const child of obj.children) lines.push(...describeOne(child, depth + 1));
   return lines;
 }
 
-export function describeScene(): string {
+function sceneTotals(): string {
+  const all = new THREE.Box3().setFromObject(scene);
+  let pieces = 0;
+  let tris = 0;
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    pieces++;
+    tris += ops.triangleCount(o.geometry);
+  });
+  const count = `${pieces} ${pieces === 1 ? "peça" : "peças"}, ${Math.round(tris).toLocaleString("pt-BR")} triângulos`;
+  if (all.isEmpty()) return `Cena inteira: ${count}.`;
+  return `Cena inteira: ${count}, tamanho ${v3(all.getSize(new THREE.Vector3()))} (m), de ${v3(all.min)} a ${v3(all.max)}. Tamanhos e limites no espaço do mundo.`;
+}
+
+// Resposta das ferramentas que mudam um objeto: só ele e o total. A lista inteira a cada chamada
+// custava centenas de milhares de caracteres pra IA numa cena de 70 peças.
+export function describeChange(name: string): string {
+  scene.updateMatrixWorld(true);
+  const obj = find(name);
+  const line = describeOne(obj, 0, false)[0];
+  const inside = obj.children.length ? `, ${obj.children.length} dentro` : "";
+  return `${line}${inside}\n${sceneTotals()}`;
+}
+
+export function describeScene(target?: string): string {
   if (scene.children.length === 0) return "A cena está vazia.";
   scene.updateMatrixWorld(true);
+  if (target) return describeOne(find(target), 0).join("\n");
   const lines = scene.children.flatMap((c) => describeOne(c, 0));
-  const all = new THREE.Box3().setFromObject(scene);
-  const size = all.getSize(new THREE.Vector3());
-  lines.push("", `Cena inteira: tamanho ${v3(size)} (m), de ${v3(all.min)} a ${v3(all.max)}. Tamanhos e limites no espaço do mundo.`);
+  lines.push("", sceneTotals());
   if (animations.size) {
     lines.push("", "Animações:");
     for (const clip of animations.values()) {
