@@ -1,0 +1,5 @@
+; Projeto mínimo só pra conferir que os .glb do CreatorOnAI importam na Godot.
+config_version=5
+
+[application]
+config/name="CreatorOnAI teste"
