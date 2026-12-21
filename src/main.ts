@@ -207,8 +207,17 @@ ipcMain.handle("choose-folder", async (_e, current: string) => {
   return res.canceled ? null : res.filePaths[0] ?? null;
 });
 
+// No desenvolvimento app.getVersion() devolve a versão do Electron; o package.json do projeto é a fonte certa.
+function appVersion(): string {
+  try {
+    return JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")).version;
+  } catch {
+    return app.getVersion();
+  }
+}
+
 ipcMain.handle("app-info", () => ({
-  version: app.getVersion(),
+  version: appVersion(),
   electron: process.versions.electron,
   chrome: process.versions.chrome,
   node: process.versions.node,
