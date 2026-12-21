@@ -81,6 +81,17 @@
   await wait(400);
   check("prender peça no osso pelo painel", /bloco \(box\).*presa no osso osso/.test(await describe()));
 
+  // Textura pelo painel.
+  document.querySelector('.row[data-name="bloco"]').click();
+  await wait(200);
+  const tex = $("#p-tex");
+  tex.value = "wood";
+  tex.dispatchEvent(new Event("change", { bubbles: true }));
+  await wait(400);
+  check("escolher textura pelo painel", /bloco \(box\).*textura wood/.test(await describe()));
+  await setField("tex.scale", 0.25);
+  check("mudar a escala da textura", /bloco \(box\).*textura wood \([^)]*0\.25 m\)/.test(await describe()));
+
   // A IA vê o que a pessoa selecionou.
   document.querySelector('.row[data-name="bloco"]').click();
   await wait(200);

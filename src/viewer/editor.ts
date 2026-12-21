@@ -8,6 +8,7 @@ import { OutlinePass } from "three/examples/jsm/postprocessing/OutlinePass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
+import { applyTextures, textureKinds } from "./textures.js";
 import type { Activity, ToolResult } from "./viewer.js";
 
 type Tool = "select" | "translate" | "rotate" | "scale";
@@ -256,6 +257,7 @@ export function startEditor() {
     const t = action?.time ?? 0;
     gizmo.detach();
     clips = loadInto(content, data);
+    applyTextures(content);
     bones?.removeFromParent();
     bones?.dispose();
     bones = boneHelper(content);
@@ -419,6 +421,7 @@ export function startEditor() {
           `<div class="prow"><span class="lbl">Cor</span><div class="color-row"><input type="color" id="p-color" value="${hex}" aria-label="Cor"><input class="hex" id="p-hex" value="${hex}" aria-label="Cor em hex"></div></div>` +
           `<div class="prow"><span class="lbl">Metal</span><div class="slider"><input type="range" id="p-metal" min="0" max="1" step="0.01" value="${m.metalness}"><output>${m.metalness.toFixed(2)}</output></div></div>` +
           `<div class="prow"><span class="lbl">Rugosidade</span><div class="slider"><input type="range" id="p-rough" min="0" max="1" step="0.01" value="${m.roughness}"><output>${m.roughness.toFixed(2)}</output></div></div>` +
+          textureRows(m) +
           `</div>`,
       );
       const boneNames = listNames((x) => x instanceof THREE.Bone);
@@ -444,6 +447,34 @@ export function startEditor() {
     );
     body.innerHTML = parts.join("");
     wireProps(o);
+  }
+
+  const textureNames: Record<string, string> = {
+    wood: "Madeira",
+    planks: "Tábuas",
+    stone: "Pedra",
+    brick: "Tijolo",
+    metal: "Metal",
+    grass: "Grama",
+    dirt: "Terra",
+    sand: "Areia",
+    fabric: "Tecido",
+    tiles: "Azulejo",
+    checker: "Xadrez",
+    noise: "Ruído",
+  };
+
+  function textureRows(m: THREE.MeshStandardMaterial) {
+    const tex = m.userData?.texture as { kind: string; color: string; color2: string; scale: number; bump: number } | undefined;
+    const options = `<option value="none">Nenhuma</option>${textureKinds.map((k) => `<option value="${k}" ${tex?.kind === k ? "selected" : ""}>${textureNames[k] ?? k}</option>`).join("")}`;
+    let rows = `<div class="prow"><span class="lbl">Textura</span><select class="sel" id="p-tex">${options}</select></div>`;
+    if (tex) {
+      rows +=
+        `<div class="prow"><span class="lbl">Cores</span><div class="color-row"><input type="color" id="p-tex-c1" value="${tex.color}" aria-label="Cor clara"><input type="color" id="p-tex-c2" value="${tex.color2}" aria-label="Cor escura"></div></div>` +
+        `<div class="prow"><span class="lbl">Escala (m)</span><div class="single">${numField("tex.scale", "", tex.scale, 0.05)}</div></div>` +
+        `<div class="prow"><span class="lbl">Relevo</span><div class="slider"><input type="range" id="p-tex-bump" min="0" max="3" step="0.05" value="${tex.bump}"><output>${tex.bump.toFixed(2)}</output></div></div>`;
+    }
+    return rows;
   }
 
   function sceneInfo() {
@@ -486,6 +517,7 @@ export function startEditor() {
   function commitField(o: THREE.Object3D, key: string, value: number) {
     const [group, sub] = key.split(".");
     if (group === "spec") return run("update_shape", { name: o.name, changes: { [sub]: value } });
+    if (group === "tex") return setTex(o, { [sub]: value });
     const t = sourceTransform(o);
     const v = [...t[group as keyof typeof t]] as Vec3;
     v[Number(sub)] = value;
@@ -581,6 +613,16 @@ export function startEditor() {
       }
     }
 
+    const texSel = document.getElementById("p-tex") as HTMLSelectElement | null;
+    texSel?.addEventListener("change", () => void run("set_texture", { name: o.name, kind: texSel.value }));
+    for (const [id, key] of [["p-tex-c1", "color"], ["p-tex-c2", "color2"]] as const) {
+      const el = document.getElementById(id) as HTMLInputElement | null;
+      el?.addEventListener("change", () => void setTex(o, { [key]: el.value }));
+    }
+    const bump = document.getElementById("p-tex-bump") as HTMLInputElement | null;
+    bump?.addEventListener("input", () => ((bump.nextElementSibling as HTMLOutputElement).textContent = Number(bump.value).toFixed(2)));
+    bump?.addEventListener("change", () => void setTex(o, { bump: Number(bump.value) }));
+
     const bone = document.getElementById("p-bone") as HTMLSelectElement | null;
     bone?.addEventListener("change", () => {
       void (bone.value ? run("bind_to_bone", { target: o.name, bone: bone.value }) : run("unbind", { target: o.name }));
@@ -591,6 +633,15 @@ export function startEditor() {
 
     $("p-dup").addEventListener("click", duplicate);
     $("p-del").addEventListener("click", remove);
+  }
+
+  // Muda um campo da textura mantendo os outros (set_texture recebe a receita inteira).
+  function setTex(o: THREE.Object3D, change: Record<string, unknown>) {
+    const mesh = o as THREE.Mesh;
+    const m = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+    const tex = m.userData?.texture;
+    if (!tex) return Promise.resolve(null);
+    return run("set_texture", { name: o.name, kind: tex.kind, color: tex.color, color2: tex.color2, scale: tex.scale, bump: tex.bump, seed: tex.seed, ...change });
   }
 
   async function duplicate() {
