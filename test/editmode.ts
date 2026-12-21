@@ -47,6 +47,27 @@ out = await must("edit_mesh", { name: "tabua", op: "loop_cut", edges: [longEdge]
 assert.match(out, /Corte em loop em 4 face/);
 assert.deepEqual(counts(await must("get_mesh", { name: "tabua" })), { v: 20, e: 36, f: 18, q: 18 }, "3 cortes no anel de 4 faces");
 
+// Corte com posição: a 20% do primeiro vértice da aresta, igual no anel todo.
+await must("add_shape", { name: "regua", shape: { type: "box", width: 2, height: 0.2, depth: 0.5 }, position: [2, 0.1, -2], flat: true });
+mesh = await must("get_mesh", { name: "regua" });
+const vpos = (text: string, v: number) => /\((.*)\)/.exec(new RegExp(`v${v} \\([^)]*\\)`).exec(text)![0])![1].split(", ").map(Number);
+const [ea, eb] = /Arestas: (.*)/.exec(mesh)![1].split(" ").map((e) => e.split("-").map(Number)).find(([a, b]) => Math.abs(vpos(mesh, a)[0] - vpos(mesh, b)[0]) > 1.9)!;
+const startX = vpos(mesh, ea)[0];
+out = await must("edit_mesh", { name: "regua", op: "loop_cut", edges: [[ea, eb]], position: 0.2 });
+const cutVerts = /vértices \[([^\]]*)\]/.exec(out)![1].split(", ").map(Number);
+mesh = await must("get_mesh", { name: "regua" });
+const xs = [...new Set(cutVerts.map((v) => Math.round(vpos(mesh, v)[0] * 1000) / 1000))];
+assert.deepEqual(xs, [Math.round((startX + Math.sign(-startX) * 0.4) * 1000) / 1000], `corte a 20% da ponta, igual no anel todo (${xs})`);
+
+// Extrusão pelas normais: as laterais de um cilindro crescem por igual (a região inteira não sai pra um lado só).
+await must("add_shape", { name: "pilar", shape: { type: "cylinder", radiusTop: 0.3, radiusBottom: 0.3, height: 0.6, segments: 12 }, position: [0, 0.3, -2], flat: true });
+const sides = await must("get_mesh", { name: "pilar", direction: [0, 1, 0], angle: 100, limit: 2000 });
+const sideFaces = [...sides.matchAll(/f(\d+) \[[^\]]+\] centro \([^)]*\) normal \(([-\d.]+), ([-\d.]+), ([-\d.]+)\)/g)].filter((m) => Math.abs(Number(m[3])) < 0.01).map((m) => Number(m[1]));
+assert.equal(sideFaces.length, 12, "12 faces na lateral do cilindro");
+await must("edit_mesh", { name: "pilar", op: "extrude", faces: sideFaces, distance: 0.1, along_normals: true });
+const pilar = /pilar \(malha editada de cylinder\).*tamanho \[([\d.]+), [\d.]+, ([\d.]+)\]/.exec(await must("describe_scene"))!;
+assert.ok(Math.abs(Number(pilar[1]) - 0.8) < 0.01 && Math.abs(Number(pilar[2]) - Number(pilar[1])) < 0.01, `cilindro cresce por igual (${pilar[1]} x ${pilar[2]})`);
+
 // Chanfro em todas as arestas de cima de uma caixa.
 await must("add_shape", { name: "bloco", shape: { type: "box", width: 0.6, height: 0.6, depth: 0.6 }, position: [-2, 0.3, 0], flat: true });
 mesh = await must("get_mesh", { name: "bloco" });

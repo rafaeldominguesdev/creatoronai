@@ -278,7 +278,7 @@ export function selectionCenter(t: Topology, s: Selection): THREE.Vector3 {
 
 // Extrudar a região: a tampa sai pela normal média, com paredes nas bordas. inset < 1 encolhe a tampa.
 // individual = cada face sai pela própria normal, cada uma com as suas paredes.
-export function extrude(t: Topology, s: Selection, distance: number, inset = 1, individual = false): EditResult {
+export function extrude(t: Topology, s: Selection, distance: number, inset = 1, individual = false, alongNormals = false): EditResult {
   const faces = selectedFaces(t, s);
   if (!faces.length) throw new Error("Escolha faces (ou vértices que formem faces) pra extrudar");
   const groups = individual ? faces.map((f) => [f]) : [faces];
@@ -295,9 +295,19 @@ export function extrude(t: Topology, s: Selection, distance: number, inset = 1, 
     const centroid = new THREE.Vector3();
     for (const v of used) centroid.add(v3(t, v));
     centroid.divideScalar(used.size);
+    // Pelas normais: cada vértice anda pela média das normais das faces dele (acompanha parede inclinada ou curva).
+    const vertexNormal = new Map<number, THREE.Vector3>();
+    if (alongNormals) {
+      for (const f of group) {
+        const n = faceNormal(t, f);
+        for (const v of t.loops[f]) vertexNormal.set(v, (vertexNormal.get(v) ?? new THREE.Vector3()).add(n));
+      }
+      for (const n of vertexNormal.values()) n.normalize();
+    }
     const moved = new Map<number, number>();
     for (const v of used) {
-      const p = v3(t, v).sub(centroid).multiplyScalar(inset).add(centroid).addScaledVector(normal, distance);
+      const dir = alongNormals ? vertexNormal.get(v) ?? normal : normal;
+      const p = v3(t, v).sub(centroid).multiplyScalar(inset).add(centroid).addScaledVector(dir, distance);
       moved.set(v, pos.length / 3);
       pos.push(p.x, p.y, p.z);
     }
@@ -462,7 +472,8 @@ export function subdivideFaces(t: Topology, s: Selection): EditResult {
 }
 
 // Corte em loop: anda pelo anel de quadrados a partir de uma aresta e corta todos no meio (ou em "cuts" partes).
-export function loopCut(t: Topology, edge: [number, number], cuts = 1): EditResult {
+// position (só com 1 corte): onde o corte cai, de 0 a 1, medido a partir do primeiro vértice da aresta dada.
+export function loopCut(t: Topology, edge: [number, number], cuts = 1, position = 0.5): EditResult {
   const edgeFaces = new Map<string, number[]>();
   t.loops.forEach((l, f) => {
     for (let i = 0; i < l.length; i++) {
@@ -477,6 +488,8 @@ export function loopCut(t: Topology, edge: [number, number], cuts = 1): EditResu
   // Cada face do anel guarda por qual aresta entrou.
   const ring = new Map<number, number>(); // face -> índice da aresta de entrada no loop
   const crossed = new Set<string>([start]);
+  // Sentido de cada aresta cruzada (de onde a posição é medida), pra o corte ficar do mesmo lado no anel todo.
+  const from = new Map<string, number>([[start, edge[0]]]);
   const ends: [number, number][] = []; // triângulos no fim do anel: face, índice da aresta
   const walk = (fromEdge: string, face: number) => {
     let ek = fromEdge;
@@ -491,6 +504,8 @@ export function loopCut(t: Topology, edge: [number, number], cuts = 1): EditResu
       ring.set(f, i);
       const exit = ekey(l[(i + 2) % 4], l[(i + 3) % 4]);
       crossed.add(exit);
+      // O lado de l[i] na entrada corresponde ao lado de l[i+3] na saída.
+      from.set(exit, from.get(ek) === l[i] ? l[(i + 3) % 4] : l[(i + 2) % 4]);
       const next = (edgeFaces.get(exit) ?? []).find((g) => g !== f);
       if (next === undefined) return;
       ek = exit;
@@ -501,11 +516,14 @@ export function loopCut(t: Topology, edge: [number, number], cuts = 1): EditResu
   if (!ring.size) throw new Error("Corte em loop precisa de faces de 4 lados em volta da aresta");
   const pos = t.pos.slice();
   const pts = new Map<string, number[]>(); // aresta -> pontos do menor pro maior vértice
+  const fractions = cuts === 1 ? [THREE.MathUtils.clamp(position, 0.01, 0.99)] : Array.from({ length: cuts }, (_, c) => (c + 1) / (cuts + 1));
   for (const k of crossed) {
     const [a, b] = k.split("_").map(Number);
     const list: number[] = [];
-    for (let c = 1; c <= cuts; c++) {
-      const p = v3(t, a).lerp(v3(t, b), c / (cuts + 1));
+    for (const frac of fractions) {
+      // Fração medida a partir do vértice "from" da aresta; guardada do menor pro maior vértice.
+      const s0 = from.get(k) === a ? frac : 1 - frac;
+      const p = v3(t, a).lerp(v3(t, b), s0);
       list.push(pos.length / 3);
       pos.push(p.x, p.y, p.z);
     }

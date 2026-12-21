@@ -415,7 +415,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "read",
     "Lê a malha de uma peça como no modo de edição do Blender: vértices numerados com posição, faces (quadrados ou triângulos) com os vértices, centro e normal, e arestas. " +
       "Coordenadas no espaço da peça (sem a posição/rotação/escala do objeto). Use os números no edit_mesh. " +
-      "Malha grande: filtre com direction (faces que olham pra lá) e/ou min/max (caixa no espaço da peça).",
+      "Malha grande: filtre com direction (faces que olham pra lá) e/ou min/max (caixa no espaço DA PEÇA, não do mundo; entra a face cujo CENTRO está dentro). " +
+      "Lembre: operações que criam ou apagam geometria renumeram tudo; a resposta do edit_mesh traz a seleção nova, e pra outras partes rode get_mesh de novo.",
     {
       name: z.string(),
       direction: vec3.optional(),
@@ -468,10 +469,10 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "Edita partes da malha, como no modo de edição do Blender. Escolha com vertices, edges ([a,b]) e/ou faces (números do get_mesh). Operações:\n" +
       "- move: offset [x,y,z] em metros; falloff > 0 leva os vizinhos junto (edição proporcional)\n" +
       "- rotate: rotation [x,y,z] em graus, em volta do centro da seleção; scale: factor [x,y,z]\n" +
-      "- extrude: faces saem pela normal (distance; negativo afunda); individual = cada face sai sozinha\n" +
+      "- extrude: faces saem pela normal (distance; negativo afunda); individual = cada face sai sozinha; along_normals = cada vértice anda pela própria normal (acompanha parede inclinada ou curva, como o Extrude Along Normals do Blender)\n" +
       "- inset: face menor dentro (amount de 0 a 1, fração que encolhe)\n" +
       "- bevel: chanfra as arestas (width em metros); com faces, chanfra a borda delas\n" +
-      "- loop_cut: corta o anel de quadrados que passa pela aresta (edges com 1 aresta), cuts = quantos cortes\n" +
+      "- loop_cut: corta o anel de quadrados que passa pela aresta (edges com 1 aresta), cuts = quantos cortes; com 1 corte, position (0 a 1) diz onde, medido a partir do primeiro vértice da aresta\n" +
       "- subdivide: divide só as faces escolhidas\n" +
       "- delete, merge (junta vértices no centro), fill (3 ou 4 vértices viram face), flip (vira a face)\n" +
       "- mirror: fica o lado keep ('+' ou '-') do eixo axis e copia pro outro, soldando no meio (simetria). Não precisa de seleção.\n" +
@@ -491,6 +492,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
       width: z.number().positive().optional(),
       cuts: z.number().int().min(1).max(32).default(1),
       individual: z.boolean().default(false),
+      along_normals: z.boolean().default(false),
+      position: z.number().min(0.01).max(0.99).default(0.5),
       axis: z.enum(["x", "y", "z"]).default("x"),
       keep: z.enum(["+", "-"]).default("+"),
     },
@@ -516,7 +519,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
             return topo.transformVerts(t, sel, (p) => p.sub(c).multiply(f).add(c), a.falloff);
           }
           case "extrude":
-            return topo.extrude(t, sel, a.distance ?? 0.1, 1, a.individual);
+            return topo.extrude(t, sel, a.distance ?? 0.1, 1, a.individual, a.along_normals);
           case "inset":
             return topo.inset(t, sel, a.amount ?? 0.25, a.individual);
           case "bevel":
@@ -524,7 +527,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
           case "loop_cut": {
             const e = a.edges?.[0];
             if (!e) throw new Error("loop_cut precisa de uma aresta em edges");
-            return topo.loopCut(t, e as [number, number], a.cuts);
+            return topo.loopCut(t, e as [number, number], a.cuts, a.position);
           }
           case "subdivide":
             return topo.subdivideFaces(t, sel);
