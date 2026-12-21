@@ -154,6 +154,7 @@ export function startEditor() {
     run: (t, a) => run(t, a),
     toast: (t, e) => toast(t, e),
     tool: () => tool,
+    setTool: (t) => setTool(t),
     xray: () => shading === "wire" || shading === "xray",
     changed: () => editChanged(),
   });
@@ -483,7 +484,9 @@ export function startEditor() {
     parts.push(`</div></div>`);
 
     const spec = o.userData.spec as Record<string, unknown> | undefined;
-    if (spec) {
+    const editing = edit.active && o.name === edit.name;
+    if (editing) parts.push(edit.panelHtml());
+    else if (spec) {
       const fields = shapeFields[spec.type as string] ?? [];
       const rows = fields
         .map(([key, label, step]) => `<div class="prow"><span class="lbl">${label}</span><div class="single">${numField(`spec.${key}`, "", Number(spec[key]), step)}</div></div>`)
@@ -491,7 +494,7 @@ export function startEditor() {
       const pts = Array.isArray(spec.points) ? `<p class="note">Contorno com ${(spec.points as unknown[]).length} pontos. Peça ao Claude pra redesenhar.</p>` : "";
       parts.push(`<div data-ptab="mesh"><div class="sec"><div class="sec-title">Forma</div>${rows}${pts}${flatBox(o)}</div></div>`);
     }
-    if (o instanceof THREE.Mesh) parts.push(meshSection(o, Boolean(spec)));
+    if (o instanceof THREE.Mesh && !editing) parts.push(meshSection(o, Boolean(spec)));
 
     if (o instanceof THREE.Mesh) {
       const m = realMats(o)[0];
@@ -529,7 +532,8 @@ export function startEditor() {
     body.innerHTML = parts.join("");
     renderPtabs();
     wireProps(o);
-    wireMesh(o);
+    if (editing) edit.wirePanel(body);
+    else wireMesh(o);
   }
 
   // Abas de propriedades: a escolha fica entre seleções, como no Blender.
@@ -989,6 +993,8 @@ export function startEditor() {
       { label: "Enquadrar", key: "F", icon: "focus", run: () => focusOn(selected) },
     ],
     mesh: [
+      { label: "Modo de edição", key: "Tab", icon: "editMode", run: () => toggleEdit(), enabled: () => Boolean(meshSel()) && !isSkinned(meshSel()) },
+      { sep: true },
       { label: "Subdividir e arredondar", icon: "subdivide", run: meshOp("subdivide", { levels: 1, smooth: true }), enabled: () => Boolean(meshSel()) },
       { label: "Subdividir sem arredondar", icon: "subdivide", run: meshOp("subdivide", { levels: 1, smooth: false }), enabled: () => Boolean(meshSel()) },
       { sep: true },
@@ -1014,6 +1020,8 @@ export function startEditor() {
       { label: "Chão", icon: "grid", run: () => $("tool-grid").click(), checked: () => grid.visible },
     ],
   };
+  // No modo de edição, o menu Malha mostra as operações de vértice, aresta e face.
+  const menuFor = (name: string): Item[] => (name === "mesh" && edit.active ? edit.menuItems(() => toggleEdit()) : menus[name]);
   const barPop = $("bar-pop");
   let barOpen: string | null = null;
   function openBar(name: string) {
@@ -1029,7 +1037,7 @@ export function startEditor() {
       $("btn-add").setAttribute("aria-expanded", "true");
       return;
     }
-    barPop.innerHTML = menus[name]
+    barPop.innerHTML = menuFor(name)
       .map((it, i) => {
         if (it.sep) return `<div class="msep"></div>`;
         const on = it.checked?.();
@@ -1064,7 +1072,7 @@ export function startEditor() {
     if (!b || b.disabled) return;
     const name = barOpen!;
     closeBar();
-    menus[name][Number(b.dataset.i)].run?.();
+    menuFor(name)[Number(b.dataset.i)].run?.();
   });
   document.addEventListener("pointerdown", (e) => {
     const t = e.target as HTMLElement;
@@ -1466,6 +1474,15 @@ export function startEditor() {
       e.preventDefault();
       return void exportFile();
     }
+    if (edit.active && !typing && mod && !e.shiftKey) {
+      const k = e.key.toLowerCase();
+      if (k === "b" || (k === "r" && e.ctrlKey)) {
+        e.preventDefault();
+        if (k === "b") void edit.ops.bevel();
+        else void edit.ops.loopCut(mouse.x, mouse.y);
+        return;
+      }
+    }
     if (typing || mod) return;
     if (!barPop.hidden && e.key === "Escape") return closeBar();
     if (e.key === "Tab") {
@@ -1518,6 +1535,26 @@ export function startEditor() {
     }
     if (k === "a" && !e.shiftKey) {
       edit.selectAll();
+      return true;
+    }
+    if (e.shiftKey && k === "n") {
+      void edit.ops.flip();
+      return true;
+    }
+    // Duplicar a peça inteira não faz sentido aqui dentro.
+    if (e.shiftKey && k === "d") return true;
+    if (e.shiftKey) return false;
+    const act: Record<string, () => unknown> = {
+      e: edit.ops.extrude,
+      i: edit.ops.inset,
+      x: edit.ops.delete,
+      delete: edit.ops.delete,
+      backspace: edit.ops.delete,
+      m: edit.ops.merge,
+      f: edit.ops.fill,
+    };
+    if (act[k]) {
+      void act[k]();
       return true;
     }
     return false;

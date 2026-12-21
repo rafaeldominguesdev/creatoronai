@@ -3,11 +3,21 @@ import type { TransformControls } from "three/examples/jsm/controls/TransformCon
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { topology, type Topology } from "../topology.js";
 import type { ToolResult } from "./viewer.js";
+import { icon } from "./icons.js";
 
 // Modo de edição da janela: vértices, arestas e faces da peça, com os mesmos números do get_mesh.
 // Tudo que muda a malha passa pelo edit_mesh, a mesma ferramenta da IA.
 
 export type EditKind = "vert" | "edge" | "face";
+
+export interface MenuItem {
+  label?: string;
+  key?: string;
+  icon?: string;
+  run?: () => void;
+  enabled?: () => boolean;
+  sep?: true;
+}
 
 export interface EditCtx {
   world: THREE.Scene;
@@ -19,6 +29,7 @@ export interface EditCtx {
   run(tool: string, args: Record<string, unknown>): Promise<ToolResult | null>;
   toast(text: string, err?: boolean): void;
   tool(): string;
+  setTool(t: "translate"): void;
   xray(): boolean;
   changed(): void;
 }
@@ -573,6 +584,134 @@ export function createEditMode(ctx: EditCtx) {
     return { faces: [...sel.faces] };
   }
 
+  // Operações: os mesmos parâmetros do edit_mesh, com os valores do painel.
+  const params = { distance: 0.1, amount: 0.25, width: 0.05, cuts: 1, keep: "+" };
+  const hasSel = () => active && selectedVerts().size > 0;
+
+  async function op(name: string, extra: Record<string, unknown> = {}): Promise<boolean> {
+    if (!active) return false;
+    if (!hasSel()) {
+      ctx.toast("Selecione vértices, arestas ou faces antes");
+      return false;
+    }
+    return runEdit({ ...selArgs(), op: name, ...extra });
+  }
+
+  const ops = {
+    // Como o E do Blender: a tampa fica selecionada e o gizmo de mover já vem pronto.
+    extrude: async () => {
+      if (await op("extrude", { distance: params.distance })) ctx.setTool("translate");
+    },
+    inset: () => op("inset", { amount: params.amount }),
+    bevel: () => op("bevel", { width: params.width }),
+    subdivide: () => op("subdivide"),
+    delete: () => op("delete"),
+    merge: () => op("merge"),
+    fill: () => op("fill"),
+    flip: () => op("flip"),
+    mirror: (axis: "x" | "y" | "z") => (active ? runEdit({ op: "mirror", axis, keep: params.keep }) : Promise.resolve(false)),
+    // Corte em loop na aresta escolhida ou na que está embaixo do mouse.
+    loopCut: (x?: number, y?: number) => {
+      let edge: [number, number] | null = kind === "edge" && sel.edges.size ? unkey([...sel.edges][0]) : null;
+      if (!edge && x !== undefined && y !== undefined) {
+        const k = pick(x, y, "edge");
+        if (typeof k === "string") edge = unkey(k);
+      }
+      if (!edge) {
+        ctx.toast("Aponte o mouse pra uma aresta, ou selecione uma, pro corte em loop");
+        return Promise.resolve(false);
+      }
+      return runEdit({ op: "loop_cut", edges: [edge], cuts: params.cuts });
+    },
+  };
+
+  function menuItems(leave: () => void): MenuItem[] {
+    const edgeSel = () => kind === "edge" && sel.edges.size > 0;
+    return [
+      { label: "Extrudar", key: "E", icon: "extrudeUp", run: () => void ops.extrude(), enabled: hasSel },
+      { label: "Inserir face", key: "I", icon: "inset", run: () => void ops.inset(), enabled: hasSel },
+      { label: "Chanfrar", key: "⌃B", icon: "bevel", run: () => void ops.bevel(), enabled: hasSel },
+      { label: "Corte em loop na aresta", key: "⌃R", icon: "loopCut", run: () => void ops.loopCut(), enabled: edgeSel },
+      { label: "Subdividir seleção", icon: "subdivide", run: () => void ops.subdivide(), enabled: hasSel },
+      { sep: true },
+      { label: "Juntar vértices", key: "M", icon: "merge", run: () => void ops.merge(), enabled: hasSel },
+      { label: "Preencher", key: "F", icon: "fill", run: () => void ops.fill(), enabled: hasSel },
+      { label: "Virar faces", key: "⇧N", icon: "flip", run: () => void ops.flip(), enabled: hasSel },
+      { label: "Apagar", key: "X", icon: "trash", run: () => void ops.delete(), enabled: hasSel },
+      { sep: true },
+      { label: "Espelhar em X", icon: "mirror", run: () => void ops.mirror("x") },
+      { label: "Espelhar em Y", icon: "mirror", run: () => void ops.mirror("y") },
+      { label: "Espelhar em Z", icon: "mirror", run: () => void ops.mirror("z") },
+      { sep: true },
+      { label: "Selecionar tudo ou nada", key: "A", run: () => selectAll() },
+      { label: "Sair do modo de edição", key: "Tab", icon: "editMode", run: leave },
+    ];
+  }
+
+  // Aba Malha das propriedades no modo de edição.
+  function panelHtml(): string {
+    if (!topo) return "";
+    const nf = topo.faces.length;
+    const nv = topo.pos.length / 3;
+    const modes: [EditKind, string, string][] = [["vert", "Vértice", "vertMode"], ["edge", "Aresta", "edgeMode"], ["face", "Face", "faceMode"]];
+    const field = (id: string, label: string, value: number, step: number, min: number, max = "") =>
+      `<label>${label}<input type="number" id="${id}" value="${value}" step="${step}" min="${min}" ${max ? `max="${max}"` : ""}></label>`;
+    const opRow = (fieldHtml: string, id: string, ic: string, label: string, k: string) =>
+      `<div class="op"><div class="fields">${fieldHtml}</div><button class="btn" id="${id}">${icon(ic, 14)}${label}<kbd>${k}</kbd></button></div>`;
+    const btn = (id: string, ic: string, label: string, k = "", cls = "") => `<button class="btn ${cls}" id="${id}">${icon(ic, 14)}${label}${k ? `<kbd>${k}</kbd>` : ""}</button>`;
+    return (
+      `<div data-ptab="mesh"><div class="sec"><div class="sec-title">Modo de edição</div>` +
+      `<div class="emodes" role="radiogroup" aria-label="Selecionar por">${modes
+        .map(([k, l, ic]) => `<button role="radio" data-emode="${k}" aria-checked="${k === kind}">${icon(ic, 14)}${l}</button>`)
+        .join("")}</div>` +
+      `<div class="stat-line"><span id="e-count">${countText()}</span><b>${nv.toLocaleString("pt-BR")} vértices · ${nf.toLocaleString("pt-BR")} faces</b></div>` +
+      `</div><div class="sec"><div class="sec-title">Operações</div>` +
+      opRow(field("e-distance", "Distância (m)", params.distance, 0.01, -100), "e-extrude", "extrudeUp", "Extrudar", "E") +
+      opRow(field("e-amount", "Quanto encolhe (0 a 1)", params.amount, 0.05, 0.01, "0.99"), "e-inset", "inset", "Inserir", "I") +
+      opRow(field("e-width", "Largura (m)", params.width, 0.01, 0.001), "e-bevel", "bevel", "Chanfrar", "⌃B") +
+      opRow(field("e-cuts", "Cortes", params.cuts, 1, 1, "32"), "e-loopcut", "loopCut", "Corte em loop", "⌃R") +
+      `<div class="ebtns">${btn("e-subdivide", "subdivide", "Subdividir")}${btn("e-merge", "merge", "Juntar", "M")}${btn("e-fill", "fill", "Preencher", "F")}${btn("e-flip", "flip", "Virar", "⇧N")}${btn("e-delete", "trash", "Apagar", "X", "danger")}</div>` +
+      `</div><div class="sec"><div class="sec-title">Espelhar</div>` +
+      `<div class="op"><div class="fields"><label>Fica o lado<select id="e-keep"><option value="+" ${params.keep === "+" ? "selected" : ""}>positivo (+)</option><option value="-" ${params.keep === "-" ? "selected" : ""}>negativo (−)</option></select></label></div>` +
+      `<div class="ebtns mirror">${btn("e-mx", "mirror", "X")}${btn("e-my", "mirror", "Y")}${btn("e-mz", "mirror", "Z")}</div></div>` +
+      `<p class="note">Tab ou Esc sai. 1, 2 e 3 trocam vértice, aresta e face; A seleciona tudo. Corte em loop precisa de uma aresta selecionada (ou use ⌃R com o mouse em cima dela).</p>` +
+      `</div></div>`
+    );
+  }
+
+  function wirePanel(root: HTMLElement) {
+    root.querySelectorAll<HTMLButtonElement>(".emodes [data-emode]").forEach((b) => b.addEventListener("click", () => setKind(b.dataset.emode as EditKind)));
+    const num = (id: string, key: "distance" | "amount" | "width" | "cuts", lo: number, hi: number, int = false) => {
+      const el = root.querySelector<HTMLInputElement>(`#${id}`);
+      el?.addEventListener("change", () => {
+        let v = Number(el.value.replace(",", "."));
+        if (!Number.isFinite(v)) v = params[key];
+        v = Math.min(Math.max(int ? Math.round(v) : v, lo), hi);
+        params[key] = v;
+        el.value = String(v);
+      });
+    };
+    num("e-distance", "distance", -100, 100);
+    num("e-amount", "amount", 0.01, 0.99);
+    num("e-width", "width", 0.001, 100);
+    num("e-cuts", "cuts", 1, 32, true);
+    const keep = root.querySelector<HTMLSelectElement>("#e-keep");
+    keep?.addEventListener("change", () => (params.keep = keep.value));
+    const on = (id: string, fn: () => unknown) => root.querySelector(`#${id}`)?.addEventListener("click", () => void fn());
+    on("e-extrude", ops.extrude);
+    on("e-inset", ops.inset);
+    on("e-bevel", ops.bevel);
+    on("e-loopcut", () => ops.loopCut());
+    on("e-subdivide", ops.subdivide);
+    on("e-merge", ops.merge);
+    on("e-fill", ops.fill);
+    on("e-flip", ops.flip);
+    on("e-delete", ops.delete);
+    on("e-mx", () => ops.mirror("x"));
+    on("e-my", () => ops.mirror("y"));
+    on("e-mz", () => ops.mirror("z"));
+  }
+
   dom.ownerDocument.querySelectorAll<HTMLButtonElement>("[data-emode]").forEach((b) => b.addEventListener("click", () => setKind(b.dataset.emode as EditKind)));
 
   return {
@@ -587,6 +726,10 @@ export function createEditMode(ctx: EditCtx) {
     },
     enter,
     exit,
+    ops,
+    menuItems,
+    panelHtml,
+    wirePanel,
     ownsGizmo,
     syncGizmo,
     dragStart,
