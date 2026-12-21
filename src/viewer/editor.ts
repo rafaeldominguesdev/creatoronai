@@ -240,7 +240,7 @@ export function startEditor() {
   }
   function stepCamera(dt: number) {
     if (!camGoal.active) return;
-    const k = 1 - Math.exp(-dt * 7);
+    const k = prefs.reduceMotion ? 1 : 1 - Math.exp(-dt * 7);
     camera.position.lerp(camGoal.pos, k);
     orbit.target.lerp(camGoal.target, k);
     camera.up.lerp(camGoal.up, k).normalize();
@@ -272,7 +272,7 @@ export function startEditor() {
     $("empty").hidden = !box.isEmpty();
     stage.fitShadow(box);
     if (box.isEmpty()) userCamera = false;
-    else if (!userCamera) {
+    else if (!userCamera && prefs.followAI) {
       glideTo((cam) => frame(cam, box, "iso", 1.35));
     }
     renderTimeline(playingClip, t);
@@ -1286,7 +1286,7 @@ export function startEditor() {
     const h = host.clientHeight;
     for (const c of cursors.values()) {
       if (!c.el.classList.contains("on")) continue;
-      if (performance.now() - c.seen > 3500) {
+      if (performance.now() - c.seen > prefs.cursorTime * 1000) {
         c.el.classList.remove("on");
         continue;
       }
@@ -1299,7 +1299,7 @@ export function startEditor() {
       goal.add(c.offset);
       if (c.at.x < 0) c.at.copy(goal).add(new THREE.Vector2(90, 70));
       // Aproxima com amortecimento: rápido no começo, suave na chegada.
-      c.at.lerp(goal, 1 - Math.exp(-dt * 9));
+      c.at.lerp(goal, prefs.reduceMotion ? 1 : 1 - Math.exp(-dt * 9));
       c.el.style.transform = `translate(${c.at.x}px, ${c.at.y}px)`;
     }
   }
