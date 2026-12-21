@@ -104,8 +104,26 @@ export function makeStage(renderer: THREE.WebGLRenderer): Stage {
   content.name = "__content";
   world.add(content);
 
+  // Terreno (peça larga e baixa) com vale abaixo de zero: a grade desce pra baixo dele, senão cobriria o vale.
+  // Peça comum que afunda continua cortada pela grade em y=0, e assim dá pra ver que afundou.
+  function fitFloor() {
+    let floor = 0;
+    const box = new THREE.Box3();
+    const size = new THREE.Vector3();
+    content.traverseVisible((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      box.setFromObject(o);
+      box.getSize(size);
+      const side = Math.min(size.x, size.z);
+      if (box.min.y < floor && box.max.y > 0 && side >= 3 && size.y < side / 3) floor = box.min.y;
+    });
+    grid.position.y = floor;
+    shadow.position.y = floor - 0.0005;
+  }
+
   // A câmera de sombra acompanha o tamanho do que está na cena, pra sombra ficar nítida.
   function fitShadow(box: THREE.Box3) {
+    fitFloor();
     const size = box.isEmpty() ? 2 : Math.max(box.getSize(new THREE.Vector3()).length(), 1);
     const center = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
     const cam = sun.shadow.camera;
