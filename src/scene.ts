@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as ops from "./meshops.js";
+import * as topo from "./topology.js";
 
 export type Vec3 = [number, number, number];
 export type Vec2 = [number, number];
@@ -141,6 +142,25 @@ async function editMesh(name: string, run: (geo: THREE.BufferGeometry, mesh: THR
   delete obj.userData.spec;
   obj.userData.shape = "mesh";
   return obj;
+}
+
+// Modo de edição: a malha vista como vértices, arestas e faces numerados (mesmos números na janela).
+export function meshTopology(name: string): { topology: topo.Topology; mesh: THREE.Mesh } {
+  const obj = find(name);
+  if (!(obj instanceof THREE.Mesh)) throw new Error(`"${name}" não é uma peça com malha`);
+  return { topology: topo.topology(obj.geometry), mesh: obj };
+}
+
+export async function editTopology(name: string, sel: topo.Selection, op: (t: topo.Topology) => topo.EditResult): Promise<{ info: string; selection: topo.Selection; topology: topo.Topology }> {
+  let result: topo.EditResult | null = null;
+  const obj = await editMesh(name, (geo) => {
+    const t = topo.topology(geo);
+    topo.checkSelection(t, sel);
+    result = op(t);
+    return topo.toGeometry(result.mesh);
+  });
+  const t = topo.topology(obj.geometry);
+  return { info: result!.info, selection: topo.resolveSelection(t, result!), topology: t };
 }
 
 export async function extrudeFaces(name: string, sel: ops.FaceSelection, distance: number, inset: number): Promise<number> {

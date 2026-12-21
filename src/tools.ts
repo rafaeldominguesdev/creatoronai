@@ -32,6 +32,9 @@ import {
   triangles,
 } from "./scene.js";
 import { addPrefab, prefabKinds, prefabLabels } from "./prefabs.js";
+import { editTopology, meshTopology } from "./scene.js";
+import * as topo from "./topology.js";
+import * as THREE from "three";
 
 // Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
 // é o mesmo código, então tudo que a pessoa faz na mão a IA também consegue fazer.
@@ -396,6 +399,149 @@ export function createToolbox(hooks: Hooks): Toolbox {
       const [c1, c2] = palette[kind];
       const parts = setTexture(name, { kind, color: color ?? c1, color2: color2 ?? c2, scale, bump, seed });
       return `Textura ${kind} em ${parts.length} peça(s) de "${name}".`;
+    },
+  );
+
+  // Modo de edição: vértices (v), arestas (a-b) e faces (f) numerados, no espaço da peça.
+  const fmt3 = (x: number, y: number, z: number) => `(${[x, y, z].map((n) => Math.round(n * 1000) / 1000).join(", ")})`;
+  const describeSelection = (t: topo.Topology, sel: topo.Selection) => {
+    if (sel.faces?.length) return `faces [${sel.faces.slice(0, 60).join(", ")}${sel.faces.length > 60 ? ", ..." : ""}]`;
+    if (sel.vertices?.length) return `vértices [${sel.vertices.slice(0, 60).join(", ")}${sel.vertices.length > 60 ? ", ..." : ""}]`;
+    return "nada";
+  };
+
+  define(
+    "get_mesh",
+    "read",
+    "Lê a malha de uma peça como no modo de edição do Blender: vértices numerados com posição, faces (quadrados ou triângulos) com os vértices, centro e normal, e arestas. " +
+      "Coordenadas no espaço da peça (sem a posição/rotação/escala do objeto). Use os números no edit_mesh. " +
+      "Malha grande: filtre com direction (faces que olham pra lá) e/ou min/max (caixa no espaço da peça).",
+    {
+      name: z.string(),
+      direction: vec3.optional(),
+      angle: z.number().min(0).max(180).default(30),
+      min: vec3.optional(),
+      max: vec3.optional(),
+      limit: z.number().int().min(1).max(2000).default(400),
+    },
+    ({ name, direction, angle, min, max, limit }) => {
+      const { topology: t } = meshTopology(name);
+      const dir = direction ? new THREE.Vector3(...direction).normalize() : null;
+      const cos = Math.cos(THREE.MathUtils.degToRad(angle));
+      const box = min && max ? new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)) : null;
+      const faces: number[] = [];
+      for (let f = 0; f < t.faces.length; f++) {
+        if (dir && topo.faceNormal(t, f).dot(dir) < cos) continue;
+        if (box && !box.containsPoint(topo.faceCenter(t, f))) continue;
+        faces.push(f);
+      }
+      const filtered = Boolean(dir || box);
+      const verts = filtered ? [...new Set(faces.flatMap((f) => t.loops[f]))].sort((a, b) => a - b) : Array.from({ length: t.pos.length / 3 }, (_, i) => i);
+      const quads = t.loops.filter((l) => l.length === 4).length;
+      const head =
+        `"${name}": ${t.pos.length / 3} vértices, ${t.edges.length} arestas, ${t.faces.length} faces (${quads} quadrados, ${t.faces.length - quads} triângulos)` +
+        (filtered ? `; o filtro pegou ${faces.length} faces e ${verts.length} vértices` : "");
+      if (faces.length + verts.length > limit) {
+        return `${head}.\nGrande demais pra listar (${faces.length + verts.length} itens, limite ${limit}). Filtre com direction ou min/max, ou aumente limit.`;
+      }
+      const vset = new Set(verts);
+      const edges = t.edges.filter(([a, b]) => vset.has(a) && vset.has(b));
+      const lines = [
+        head,
+        "Vértices:",
+        ...verts.map((v) => `v${v} ${fmt3(t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2])}`),
+        "Faces:",
+        ...faces.map((f) => {
+          const c = topo.faceCenter(t, f);
+          const n = topo.faceNormal(t, f);
+          return `f${f} [${t.loops[f].join(" ")}] centro ${fmt3(c.x, c.y, c.z)} normal ${fmt3(n.x, n.y, n.z)}`;
+        }),
+        `Arestas: ${edges.map(([a, b]) => `${a}-${b}`).join(" ")}`,
+      ];
+      return lines.join("\n");
+    },
+  );
+
+  define(
+    "edit_mesh",
+    "change",
+    "Edita partes da malha, como no modo de edição do Blender. Escolha com vertices, edges ([a,b]) e/ou faces (números do get_mesh). Operações:\n" +
+      "- move: offset [x,y,z] em metros; falloff > 0 leva os vizinhos junto (edição proporcional)\n" +
+      "- rotate: rotation [x,y,z] em graus, em volta do centro da seleção; scale: factor [x,y,z]\n" +
+      "- extrude: faces saem pela normal (distance; negativo afunda); individual = cada face sai sozinha\n" +
+      "- inset: face menor dentro (amount de 0 a 1, fração que encolhe)\n" +
+      "- bevel: chanfra as arestas (width em metros); com faces, chanfra a borda delas\n" +
+      "- loop_cut: corta o anel de quadrados que passa pela aresta (edges com 1 aresta), cuts = quantos cortes\n" +
+      "- subdivide: divide só as faces escolhidas\n" +
+      "- delete, merge (junta vértices no centro), fill (3 ou 4 vértices viram face), flip (vira a face)\n" +
+      "- mirror: fica o lado keep ('+' ou '-') do eixo axis e copia pro outro, soldando no meio (simetria). Não precisa de seleção.\n" +
+      "A resposta traz o que fica selecionado depois (ex.: a tampa da extrusão), pra encadear. Os números mudam depois de operações que criam ou apagam geometria: use os da resposta ou rode get_mesh de novo.",
+    {
+      name: z.string(),
+      op: z.enum(["move", "rotate", "scale", "extrude", "inset", "bevel", "loop_cut", "subdivide", "delete", "merge", "fill", "flip", "mirror"]),
+      vertices: z.array(z.number().int()).optional(),
+      edges: z.array(z.tuple([z.number().int(), z.number().int()])).optional(),
+      faces: z.array(z.number().int()).optional(),
+      offset: vec3.optional(),
+      rotation: vec3.optional(),
+      factor: vec3.optional(),
+      falloff: z.number().min(0).default(0),
+      distance: z.number().optional(),
+      amount: z.number().min(0.01).max(0.99).optional(),
+      width: z.number().positive().optional(),
+      cuts: z.number().int().min(1).max(32).default(1),
+      individual: z.boolean().default(false),
+      axis: z.enum(["x", "y", "z"]).default("x"),
+      keep: z.enum(["+", "-"]).default("+"),
+    },
+    async (a) => {
+      const sel: topo.Selection = { vertices: a.vertices, edges: a.edges as [number, number][] | undefined, faces: a.faces };
+      const out = await editTopology(a.name, sel, (t) => {
+        switch (a.op) {
+          case "move": {
+            if (!a.offset) throw new Error("move precisa de offset");
+            const o = new THREE.Vector3(...a.offset);
+            return topo.transformVerts(t, sel, (p) => p.add(o), a.falloff);
+          }
+          case "rotate": {
+            if (!a.rotation) throw new Error("rotate precisa de rotation");
+            const c = topo.selectionCenter(t, sel);
+            const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...a.rotation.map((d) => THREE.MathUtils.degToRad(d)) as [number, number, number]));
+            return topo.transformVerts(t, sel, (p) => p.sub(c).applyQuaternion(q).add(c), a.falloff);
+          }
+          case "scale": {
+            if (!a.factor) throw new Error("scale precisa de factor");
+            const c = topo.selectionCenter(t, sel);
+            const f = new THREE.Vector3(...a.factor);
+            return topo.transformVerts(t, sel, (p) => p.sub(c).multiply(f).add(c), a.falloff);
+          }
+          case "extrude":
+            return topo.extrude(t, sel, a.distance ?? 0.1, 1, a.individual);
+          case "inset":
+            return topo.inset(t, sel, a.amount ?? 0.25, a.individual);
+          case "bevel":
+            return topo.bevel(t, sel, a.width ?? 0.05);
+          case "loop_cut": {
+            const e = a.edges?.[0];
+            if (!e) throw new Error("loop_cut precisa de uma aresta em edges");
+            return topo.loopCut(t, e as [number, number], a.cuts);
+          }
+          case "subdivide":
+            return topo.subdivideFaces(t, sel);
+          case "delete":
+            return topo.deleteFaces(t, sel);
+          case "merge":
+            return topo.merge(t, sel);
+          case "fill":
+            return topo.fill(t, sel);
+          case "flip":
+            return topo.flip(t, sel);
+          case "mirror":
+            return topo.mirror(t, a.axis, a.keep);
+        }
+      });
+      const t = out.topology;
+      return `${out.info}. "${a.name}" agora tem ${t.pos.length / 3} vértices e ${t.faces.length} faces. Selecionado depois: ${describeSelection(t, out.selection)}.`;
     },
   );
 
