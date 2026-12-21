@@ -3,6 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { writeFile } from "node:fs/promises";
+import { fstatSync } from "node:fs";
 import { createServer, type RenderRequest } from "./tools.js";
 import { describeScene, find, snapshot, updateObject, type Vec3 } from "./scene.js";
 
@@ -10,6 +11,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const staticDir = join(here, "..", "static");
 // Sem janela visível: usado nos testes e quando a pessoa não quer ver.
 const headless = process.env.CREATORONAI_HEADLESS === "1";
+
+// O Claude Code fala com o app por um pipe; aberto pelo Finder, a entrada é /dev/null e não há IA do outro lado.
+const stdin = fstatSync(0);
+const standalone = !stdin.isFIFO() && !stdin.isSocket();
 
 let viewer: BrowserWindow | null = null;
 let renderer: BrowserWindow | null = null;
@@ -50,7 +55,13 @@ function pushScene() {
 function openViewer() {
   if (headless || (viewer && !viewer.isDestroyed())) return;
   viewer = makeWindow("viewer", true);
-  viewer.webContents.once("did-finish-load", pushScene);
+  viewer.webContents.once("did-finish-load", () => {
+    if (standalone) {
+      const cmd = app.isPackaged ? `"${process.execPath}"` : `"${process.execPath}" "${join(here, "main.js")}"`;
+      viewer?.webContents.send("standalone", cmd);
+    }
+    pushScene();
+  });
   viewer.on("closed", () => (viewer = null));
   // Depuração: CREATORONAI_CAPTURE=arquivo.png grava um print da janela depois de abrir.
   const capture = process.env.CREATORONAI_CAPTURE;
@@ -101,10 +112,21 @@ app.on("activate", openViewer);
 // Sem await no topo: no ESM do Electron o "ready" só dispara depois que este arquivo termina de carregar.
 app.whenReady().then(async () => {
   if (process.platform === "darwin" && headless) app.dock?.hide();
-  openViewer();
+  if (standalone) {
+    openViewer();
+    app.on("window-all-closed", () => app.quit());
+    return;
+  }
   renderer = makeWindow("render", false);
 
-  const server = createServer({ changed: pushScene, render });
+  // A janela só aparece quando a IA começa a modelar, não a cada sessão nova do Claude Code.
+  const server = createServer({
+    changed: () => {
+      openViewer();
+      pushScene();
+    },
+    render,
+  });
   const transport = new StdioServerTransport();
   transport.onclose = () => app.quit();
   process.stdin.on("end", () => app.quit());

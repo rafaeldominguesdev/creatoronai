@@ -25,6 +25,7 @@ declare global {
       onRender(fn: (job: RenderJob) => void): void;
       rendered(id: number, result: string[] | { error: string }): void;
       userEdit(edit: { name: string; position: Vec3; rotation: Vec3; scale: Vec3 }): void;
+      onStandalone(fn: (bin: string) => void): void;
     };
   }
 }
@@ -271,6 +272,21 @@ function startViewerMode() {
     buttons.forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
   }
   buttons.forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode as any)));
+  // Aberto sem o Claude Code: explica como ligar, em vez de uma cena vazia sem saída.
+  window.creator.onStandalone((bin) => {
+    empty.innerHTML = "";
+    buttons.forEach((b) => (b.style.display = "none"));
+    const box = document.createElement("div");
+    box.className = "connect";
+    const title = document.createElement("p");
+    title.textContent = "O CreatorOnAI é usado pelo Claude Code. Pra ligar, rode no terminal:";
+    const cmd = document.createElement("code");
+    cmd.textContent = `claude mcp add creatoronai -- ${bin}`;
+    const after = document.createElement("p");
+    after.textContent = "Depois abra o Claude Code e peça, por exemplo: \"faz uma espada low-poly pro meu jogo\".";
+    box.append(title, cmd, after);
+    empty.append(box);
+  });
   window.addEventListener("keydown", (e) => {
     if (e.key === "w") setMode("translate");
     if (e.key === "e") setMode("rotate");
