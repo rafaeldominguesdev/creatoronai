@@ -4,29 +4,82 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
 <title>CreatorOnAI</title>
-<style>
-  html, body { margin: 0; height: 100%; background: #111317; overflow: hidden; font: 12px/1.4 -apple-system, system-ui, sans-serif; color: #c9ced6; }
-  canvas { display: block; }
-  #bar { position: fixed; top: 0; left: 0; right: 0; height: 36px; display: flex; align-items: center; gap: 4px; padding: 0 12px 0 84px; border-bottom: 1px solid #1f2329; background: #15171c; -webkit-app-region: drag; }
-  #bar button { -webkit-app-region: no-drag; background: transparent; color: #9aa1ab; border: 1px solid transparent; border-radius: 4px; padding: 3px 8px; font: inherit; cursor: pointer; }
-  #bar button:hover { color: #e6e9ee; }
-  #bar button.on { color: #e6e9ee; border-color: #2c313a; background: #1c1f25; }
-  #anim { -webkit-app-region: no-drag; margin-left: 12px; background: #1c1f25; color: #c9ced6; border: 1px solid #2c313a; border-radius: 4px; padding: 2px 6px; font: inherit; }
-  #sel { margin-left: auto; color: #7d8590; }
-  .connect { max-width: 560px; text-align: center; color: #9aa1ab; pointer-events: auto; }
-  .connect code { display: block; margin: 12px 0; padding: 10px 12px; background: #1c1f25; border: 1px solid #2c313a; border-radius: 6px; color: #e6e9ee; font: 12px ui-monospace, Menlo, monospace; user-select: all; word-break: break-all; }
-  #empty { position: fixed; inset: 36px 0 0 0; display: flex; align-items: center; justify-content: center; color: #5c636e; pointer-events: none; }
-</style>
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
-<div id="bar">
-  <button data-mode="translate" class="on" title="Mover (W)">Mover</button>
-  <button data-mode="rotate" title="Girar (E)">Girar</button>
-  <button data-mode="scale" title="Escalar (R)">Escalar</button>
-  <select id="anim" style="display:none" title="Animação"></select>
-  <span id="sel"></span>
+<div id="app">
+  <header id="top">
+    <div class="brand">
+      <svg class="mark" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 20.5 7.25v9.5L12 21.5 3.5 16.75v-9.5z"/><path d="M12 12 20.5 7.25M12 12v9.5M12 12 3.5 7.25" opacity=".45"/></svg>
+      <span>CreatorOnAI</span>
+    </div>
+    <nav class="menu" aria-label="Ações">
+      <button id="btn-add" class="btn" aria-haspopup="menu"><span data-icon="plus"></span>Adicionar<kbd>⇧A</kbd></button>
+      <span class="sep"></span>
+      <button id="btn-undo" class="btn icon-only" aria-label="Desfazer" data-tip="Desfazer (⌘Z)"><span data-icon="undo"></span></button>
+      <button id="btn-redo" class="btn icon-only" aria-label="Refazer" data-tip="Refazer (⇧⌘Z)"><span data-icon="redo"></span></button>
+      <span class="sep"></span>
+      <button id="btn-export" class="btn"><span data-icon="download"></span>Exportar .glb</button>
+    </nav>
+    <div class="spacer"></div>
+    <button id="conn" class="conn" aria-haspopup="dialog"></button>
+  </header>
+
+  <main id="body">
+    <section id="viewport" aria-label="Área 3D">
+      <div id="canvas-host"></div>
+      <div id="tools" class="tools" role="toolbar" aria-label="Ferramentas">
+        <button data-tool="select" aria-label="Selecionar" data-tip="Selecionar (Q)"><span data-icon="pointer"></span></button>
+        <button data-tool="translate" aria-label="Mover" data-tip="Mover (G)"><span data-icon="move"></span></button>
+        <button data-tool="rotate" aria-label="Girar" data-tip="Girar (R)"><span data-icon="rotate"></span></button>
+        <button data-tool="scale" aria-label="Escalar" data-tip="Escalar (S)"><span data-icon="scale"></span></button>
+        <span class="tsep"></span>
+        <button id="tool-frame" aria-label="Enquadrar" data-tip="Enquadrar (F)"><span data-icon="focus"></span></button>
+        <button id="tool-bones" aria-label="Mostrar ossos" data-tip="Ossos (B)" aria-pressed="true"><span data-icon="bone"></span></button>
+        <button id="tool-grid" aria-label="Mostrar chão" data-tip="Chão" aria-pressed="true"><span data-icon="grid"></span></button>
+      </div>
+      <div class="vp-label"><span id="vp-view">Perspectiva</span><span id="vp-sel"></span></div>
+      <div id="empty" class="empty" hidden>
+        <p class="empty-title">Cena vazia</p>
+        <p>Peça um modelo ao Claude Code ou comece na mão com <kbd>⇧A</kbd>.</p>
+      </div>
+    </section>
+
+    <aside id="side">
+      <div class="panel outliner">
+        <div class="tabs" role="tablist">
+          <button role="tab" data-tab="scene" aria-selected="true"><span data-icon="layers"></span>Cena<span id="count" class="count"></span></button>
+          <button role="tab" data-tab="activity" aria-selected="false"><span data-icon="activity"></span>Atividade<span id="act-count" class="count"></span></button>
+        </div>
+        <div id="outliner" class="tree" role="tree" aria-label="Objetos da cena"></div>
+        <div id="activity" class="log" hidden></div>
+      </div>
+      <div class="panel props">
+        <div class="panel-head">Propriedades</div>
+        <div id="props" class="props-body"></div>
+      </div>
+    </aside>
+  </main>
+
+  <footer id="timeline" hidden>
+    <select id="tl-clip" aria-label="Animação"></select>
+    <button id="tl-play" class="btn icon-only" aria-label="Tocar"><span data-icon="play"></span></button>
+    <span id="tl-time" class="mono">0.00 s</span>
+    <div id="tl-track" class="track" aria-label="Linha do tempo"><div id="tl-keys"></div><div id="tl-head" class="head"></div></div>
+  </footer>
+
+  <div id="status">
+    <span id="st-last"></span>
+    <span class="spacer"></span>
+    <span id="st-undo" class="dim"></span>
+  </div>
 </div>
-<div id="empty">Cena vazia. Peça ao Claude Code pra modelar algo.</div>
+
+<div id="add-menu" class="popover menu-pop" role="menu" hidden></div>
+<div id="conn-pop" class="popover conn-pop" role="dialog" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<div id="tip" class="tip" hidden></div>
+
 <script type="module" src="../dist/viewer.js"></script>
 </body>
 </html>

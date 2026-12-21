@@ -1,0 +1,980 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import { ViewHelper } from "three/examples/jsm/helpers/ViewHelper.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { OutlinePass } from "three/examples/jsm/postprocessing/OutlinePass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
+import { icon, shapeIcon } from "./icons.js";
+import type { Activity, ToolResult } from "./viewer.js";
+
+type Tool = "select" | "translate" | "rotate" | "scale";
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+const degs = (e: THREE.Euler): Vec3 => [r3(THREE.MathUtils.radToDeg(e.x)), r3(THREE.MathUtils.radToDeg(e.y)), r3(THREE.MathUtils.radToDeg(e.z))];
+const vec = (v: THREE.Vector3): Vec3 => [r3(v.x), r3(v.y), r3(v.z)];
+
+function esc(s: string) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+// Conta simples nos campos ("0.5*2", "1/3", "-(2+1)"), sem eval: a janela proíbe código dinâmico.
+export function calc(src: string): number {
+  const s = src.replace(/,/g, ".").replace(/\s+/g, "");
+  let i = 0;
+  const num = (): number => {
+    if (s[i] === "(") {
+      i++;
+      const v = sum();
+      if (s[i++] !== ")") throw new Error("parêntese");
+      return v;
+    }
+    if (s[i] === "-") {
+      i++;
+      return -num();
+    }
+    if (s[i] === "+") {
+      i++;
+      return num();
+    }
+    const m = /^\d*\.?\d+(e[-+]?\d+)?/i.exec(s.slice(i));
+    if (!m) throw new Error("número");
+    i += m[0].length;
+    return Number(m[0]);
+  };
+  const prod = (): number => {
+    let v = num();
+    while (s[i] === "*" || s[i] === "/") v = s[i++] === "*" ? v * num() : v / num();
+    return v;
+  };
+  const sum = (): number => {
+    let v = prod();
+    while (s[i] === "+" || s[i] === "-") v = s[i++] === "+" ? v + prod() : v - prod();
+    return v;
+  };
+  const v = sum();
+  if (i !== s.length) throw new Error("sobrou texto");
+  return v;
+}
+
+function fillIcons(root: ParentNode = document) {
+  root.querySelectorAll<HTMLElement>("[data-icon]").forEach((el) => {
+    el.outerHTML = icon(el.dataset.icon!);
+  });
+}
+
+function kindOf(o: THREE.Object3D): { label: string; icon: string } {
+  if (o instanceof THREE.Bone) return { label: "Osso", icon: "bone" };
+  if (o instanceof THREE.Mesh) {
+    const shape = o.userData.shape as string | undefined;
+    const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno" };
+    return { label: shape ? names[shape] ?? shape : "Malha", icon: shapeIcon[shape ?? ""] ?? "box" };
+  }
+  return { label: "Grupo", icon: "group" };
+}
+
+export function startEditor() {
+  fillIcons();
+
+  // Área 3D
+  const host = $("canvas-host");
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  host.appendChild(renderer.domElement);
+  const stage = makeStage(renderer);
+  const { world, content, grid } = stage;
+
+  // Fundo em degradê, mais claro em cima, como um estúdio.
+  const bg = document.createElement("canvas");
+  bg.width = 2;
+  bg.height = 256;
+  const g = bg.getContext("2d")!;
+  const grad = g.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, "#2b2f36");
+  grad.addColorStop(0.6, "#1e2126");
+  grad.addColorStop(1, "#17191d");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 2, 256);
+  const bgTex = new THREE.CanvasTexture(bg);
+  bgTex.colorSpace = THREE.SRGBColorSpace;
+  world.background = bgTex;
+
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 1000);
+  camera.position.set(3, 2.4, 3.6);
+  const orbit = new OrbitControls(camera, renderer.domElement);
+  orbit.target.set(0, 0.6, 0);
+  orbit.enableDamping = true;
+  orbit.dampingFactor = 0.12;
+
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(world, camera));
+  const outline = new OutlinePass(new THREE.Vector2(1, 1), world, camera);
+  outline.visibleEdgeColor.set("#f0883e");
+  outline.hiddenEdgeColor.set("#7a4a24");
+  outline.edgeStrength = 4;
+  outline.edgeThickness = 1;
+  outline.edgeGlow = 0;
+  composer.addPass(outline);
+  composer.addPass(new OutputPass());
+
+  const viewHelper = new ViewHelper(camera, renderer.domElement);
+  viewHelper.center = orbit.target;
+  renderer.autoClear = false;
+
+  const gizmo = new TransformControls(camera, renderer.domElement);
+  gizmo.setSize(0.85);
+  world.add(gizmo.getHelper());
+
+  // Estado
+  let selected: string | null = null;
+  let tool: Tool = "translate";
+  let clips: THREE.AnimationClip[] = [];
+  let mixer: THREE.AnimationMixer | null = null;
+  let action: THREE.AnimationAction | null = null;
+  let playing = false;
+  let bones: THREE.SkeletonHelper | null = null;
+  let showBones = true;
+  let userCamera = false;
+  let history = { undo: null as string | null, redo: null as string | null };
+  const collapsed = new Set<string>();
+  const timer = new THREE.Timer();
+
+  // Ações: sempre pelas mesmas ferramentas da IA.
+  async function run(tool: string, args: Record<string, unknown> = {}): Promise<ToolResult | null> {
+    const res = await window.creator.invoke(tool, args);
+    if (res.isError) {
+      toast(res.content[0]?.text ?? "Erro", true);
+      return null;
+    }
+    return res;
+  }
+
+  function createdName(res: ToolResult | null): string | null {
+    const m = res?.content[0]?.text?.match(/^(?:Grupo |Osso )?"([^"]+)"/);
+    return m ? m[1] : null;
+  }
+
+  let toastTimer = 0;
+  function toast(text: string, err = false) {
+    const el = $("toast");
+    el.textContent = text;
+    el.classList.toggle("err", err);
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => (el.hidden = true), err ? 4200 : 2200);
+  }
+
+  function obj(name: string | null): THREE.Object3D | null {
+    return name ? content.getObjectByName(name) ?? null : null;
+  }
+
+  function isSkinned(o: THREE.Object3D | null): o is THREE.SkinnedMesh {
+    return o instanceof THREE.SkinnedMesh;
+  }
+
+  // Seleção
+  function select(name: string | null, fromMain = false) {
+    selected = name && obj(name) ? name : null;
+    const o = obj(selected);
+    outline.selectedObjects = o ? [o] : [];
+    // Peça presa em osso é movida pelo osso; a malha de pele não tem transformação própria.
+    if (o && tool !== "select" && !isSkinned(o)) gizmo.attach(o);
+    else gizmo.detach();
+    $("vp-sel").textContent = selected ?? "";
+    if (!fromMain) window.creator.setSelection(selected);
+    renderOutliner();
+    renderProps();
+  }
+
+  function setTool(t: Tool) {
+    tool = t;
+    if (t !== "select") gizmo.setMode(t);
+    document.querySelectorAll<HTMLButtonElement>("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
+    select(selected, true);
+  }
+
+  gizmo.addEventListener("dragging-changed", (e) => {
+    orbit.enabled = !e.value;
+    if (e.value) {
+      stopAnimation();
+      return;
+    }
+    const o = gizmo.object;
+    if (o) void run("update_object", { name: o.name, position: vec(o.position), rotation: degs(o.rotation), scale: vec(o.scale) });
+  });
+  gizmo.addEventListener("objectChange", () => renderPropsValues());
+
+  // Clique sem arrastar seleciona; clique no vazio desmarca.
+  const ray = new THREE.Raycaster();
+  let down: { x: number; y: number } | null = null;
+  renderer.domElement.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
+  renderer.domElement.addEventListener("pointerup", (e) => {
+    if (!down || gizmo.dragging) return;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+    down = null;
+    if (moved > 4) return;
+    if (viewHelper.handleClick(e)) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObjects(content.children, true).find((h) => h.object.visible);
+    select(hit ? hit.object.name : null);
+  });
+  orbit.addEventListener("start", () => (userCamera = true));
+
+  // Cena vinda do app
+  window.creator.onScene(({ data, history: h, selection }) => {
+    history = h;
+    const playingClip = action?.getClip().name ?? null;
+    const t = action?.time ?? 0;
+    gizmo.detach();
+    clips = loadInto(content, data);
+    bones?.removeFromParent();
+    bones?.dispose();
+    bones = boneHelper(content);
+    if (bones) {
+      bones.visible = showBones;
+      world.add(bones);
+    }
+    world.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(content);
+    $("empty").hidden = !box.isEmpty();
+    stage.fitShadow(box);
+    if (box.isEmpty()) userCamera = false;
+    else if (!userCamera) {
+      orbit.target.copy(frame(camera, box, "iso", 1.35));
+    }
+    renderTimeline(playingClip, t);
+    select(selection ?? (selected && obj(selected) ? selected : null), true);
+    renderHistory();
+    renderCount();
+  });
+
+  window.creator.onSelect((name) => select(name, true));
+
+  // Lista da cena
+  function effectiveChildren(): Map<THREE.Object3D, THREE.Object3D[]> {
+    // Peças presas em osso aparecem dentro do grupo original, não da malha de pele.
+    const map = new Map<THREE.Object3D, THREE.Object3D[]>();
+    const add = (p: THREE.Object3D, c: THREE.Object3D) => map.set(p, [...(map.get(p) ?? []), c]);
+    content.traverse((o) => {
+      if (o === content) return;
+      const srcParent = o.userData.source?.parent as string | undefined;
+      const parent = srcParent ? content.getObjectByName(srcParent) ?? o.parent! : o.parent!;
+      add(parent, o);
+    });
+    return map;
+  }
+
+  function renderOutliner() {
+    const tree = $("outliner");
+    const kids = effectiveChildren();
+    const rows: string[] = [];
+    const walk = (o: THREE.Object3D, depth: number) => {
+      const children = kids.get(o) ?? [];
+      const k = kindOf(o);
+      const open = !collapsed.has(o.name);
+      const twisty = children.length
+        ? `<button class="tw" data-toggle="${esc(o.name)}" aria-label="${open ? "Recolher" : "Expandir"}">${icon(open ? "chevronDown" : "chevronRight", 12)}</button>`
+        : `<span class="tw"></span>`;
+      const meta = o.userData.bone ? `${icon("link", 12)}` : "";
+      rows.push(
+        `<div class="row${o.name === selected ? " sel" : ""}" role="treeitem" aria-selected="${o.name === selected}" data-name="${esc(o.name)}" style="padding-left:${6 + depth * 14}px">` +
+          `${twisty}<span class="ic">${icon(k.icon, 14)}</span><span class="nm">${esc(o.name)}</span><span class="meta">${meta}</span></div>`,
+      );
+      if (open) for (const c of children) walk(c, depth + 1);
+    };
+    for (const c of kids.get(content) ?? []) walk(c, 0);
+    tree.innerHTML = rows.length ? rows.join("") : `<div class="tree-empty">Nenhum objeto ainda.</div>`;
+  }
+
+  $("outliner").addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    const toggle = t.closest<HTMLElement>("[data-toggle]");
+    if (toggle) {
+      const n = toggle.dataset.toggle!;
+      collapsed.has(n) ? collapsed.delete(n) : collapsed.add(n);
+      renderOutliner();
+      return;
+    }
+    const row = t.closest<HTMLElement>(".row");
+    if (row) select(row.dataset.name!);
+  });
+  $("outliner").addEventListener("dblclick", (e) => {
+    const row = (e.target as HTMLElement).closest<HTMLElement>(".row");
+    if (row) focusOn(row.dataset.name!);
+  });
+
+  function renderCount() {
+    let objs = 0;
+    content.traverse((o) => {
+      if (o !== content) objs++;
+    });
+    $("count").textContent = objs ? String(objs) : "";
+  }
+
+  // Propriedades
+  function sourceTransform(o: THREE.Object3D): { position: Vec3; rotation: Vec3; scale: Vec3 } {
+    const src = o.userData.source;
+    if (src) return { position: src.position.map(r3), rotation: src.rotation.map(r3), scale: src.scale.map(r3) };
+    return { position: vec(o.position), rotation: degs(o.rotation), scale: vec(o.scale) };
+  }
+
+  function numField(key: string, axis: string, value: number, step: number, cls = "") {
+    return `<div class="num"><span class="ax ${cls}" data-scrub="${key}" data-step="${step}">${axis}</span><input data-key="${key}" value="${r3(value)}" inputmode="decimal" aria-label="${esc(key)}"></div>`;
+  }
+
+  function vecRow(label: string, key: string, v: Vec3, step: number) {
+    return `<div class="prow"><span class="lbl">${label}</span><div class="vec">${["x", "y", "z"].map((a, i) => numField(`${key}.${i}`, a.toUpperCase(), v[i], step, a)).join("")}</div></div>`;
+  }
+
+  function listNames(pred: (o: THREE.Object3D) => boolean, exclude?: THREE.Object3D) {
+    const out: string[] = [];
+    content.traverse((o) => {
+      if (o === content || !pred(o)) return;
+      if (exclude) {
+        let p: THREE.Object3D | null = o;
+        while (p) {
+          if (p === exclude) return;
+          p = p.parent;
+        }
+      }
+      out.push(o.name);
+    });
+    return out;
+  }
+
+  const shapeFields: Record<string, [string, string, number][]> = {
+    box: [["width", "Largura", 0.01], ["height", "Altura", 0.01], ["depth", "Profundidade", 0.01]],
+    sphere: [["radius", "Raio", 0.01], ["segments", "Segmentos", 1]],
+    cylinder: [["radiusTop", "Raio em cima", 0.01], ["radiusBottom", "Raio embaixo", 0.01], ["height", "Altura", 0.01], ["segments", "Segmentos", 1]],
+    cone: [["radius", "Raio", 0.01], ["height", "Altura", 0.01], ["segments", "Segmentos", 1]],
+    torus: [["radius", "Raio", 0.01], ["tube", "Tubo", 0.01], ["radialSegments", "Seg. do tubo", 1], ["tubularSegments", "Seg. do anel", 1]],
+    capsule: [["radius", "Raio", 0.01], ["length", "Comprimento", 0.01], ["segments", "Segmentos", 1]],
+    extrude: [["depth", "Espessura", 0.005], ["bevel", "Chanfro", 0.001]],
+    lathe: [["segments", "Segmentos", 1]],
+  };
+
+  function renderProps() {
+    const body = $("props");
+    const o = obj(selected);
+    if (!o) {
+      body.innerHTML = sceneInfo();
+      return;
+    }
+    const k = kindOf(o);
+    const t = sourceTransform(o);
+    const parts: string[] = [];
+    parts.push(
+      `<div class="obj-head"><span class="ic">${icon(k.icon, 16)}</span><input id="p-name" value="${esc(o.name)}" aria-label="Nome"><span class="obj-kind">${k.label}</span></div>`,
+    );
+    parts.push(`<div class="sec"><div class="sec-title">Transformação</div>${vecRow("Posição", "position", t.position, 0.01)}${vecRow("Rotação", "rotation", t.rotation, 1)}${vecRow("Escala", "scale", t.scale, 0.01)}`);
+    if (isSkinned(o)) parts.push(`<p class="note">Presa no osso ${esc(o.userData.bone)}: na área 3D, mova o osso. Aqui você edita a peça.</p>`);
+    parts.push(`</div>`);
+
+    const spec = o.userData.spec as Record<string, unknown> | undefined;
+    if (spec) {
+      const fields = shapeFields[spec.type as string] ?? [];
+      const rows = fields
+        .map(([key, label, step]) => `<div class="prow"><span class="lbl">${label}</span><div class="single">${numField(`spec.${key}`, "", Number(spec[key]), step)}</div></div>`)
+        .join("");
+      const pts = Array.isArray(spec.points) ? `<p class="note">Contorno com ${(spec.points as unknown[]).length} pontos. Peça ao Claude pra redesenhar.</p>` : "";
+      parts.push(
+        `<div class="sec"><div class="sec-title">Forma</div>${rows}${pts}<label class="check"><input type="checkbox" id="p-flat" ${o.userData.flat ? "checked" : ""}> Facetado (low-poly)</label></div>`,
+      );
+    }
+
+    if (o instanceof THREE.Mesh) {
+      const m = (Array.isArray(o.material) ? o.material[0] : o.material) as THREE.MeshStandardMaterial;
+      const hex = `#${m.color.getHexString()}`;
+      parts.push(
+        `<div class="sec"><div class="sec-title">Material</div>` +
+          `<div class="prow"><span class="lbl">Cor</span><div class="color-row"><input type="color" id="p-color" value="${hex}" aria-label="Cor"><input class="hex" id="p-hex" value="${hex}" aria-label="Cor em hex"></div></div>` +
+          `<div class="prow"><span class="lbl">Metal</span><div class="slider"><input type="range" id="p-metal" min="0" max="1" step="0.01" value="${m.metalness}"><output>${m.metalness.toFixed(2)}</output></div></div>` +
+          `<div class="prow"><span class="lbl">Rugosidade</span><div class="slider"><input type="range" id="p-rough" min="0" max="1" step="0.01" value="${m.roughness}"><output>${m.roughness.toFixed(2)}</output></div></div>` +
+          `</div>`,
+      );
+      const boneNames = listNames((x) => x instanceof THREE.Bone);
+      if (boneNames.length) {
+        const cur = (o.userData.bone as string | undefined) ?? "";
+        parts.push(
+          `<div class="sec"><div class="sec-title">Esqueleto</div><div class="prow"><span class="lbl">Osso</span><select class="sel" id="p-bone"><option value="">Solta</option>${boneNames
+            .map((b) => `<option ${b === cur ? "selected" : ""}>${esc(b)}</option>`)
+            .join("")}</select></div></div>`,
+        );
+      }
+    }
+
+    const currentParent = (o.userData.source?.parent as string | undefined) ?? (o.parent === content ? "" : o.parent?.name ?? "");
+    const parents = listNames((x) => !(x instanceof THREE.Mesh) || x === o.parent, o);
+    parts.push(
+      `<div class="sec"><div class="sec-title">Hierarquia</div><div class="prow"><span class="lbl">Pai</span><select class="sel" id="p-parent"><option value="">Cena</option>${parents
+        .map((p) => `<option ${p === currentParent ? "selected" : ""}>${esc(p)}</option>`)
+        .join("")}</select></div></div>`,
+    );
+    parts.push(
+      `<div class="actions"><button class="btn" id="p-dup">${icon("copy", 14)}Duplicar<kbd>⇧D</kbd></button><button class="btn danger" id="p-del">${icon("trash", 14)}Apagar<kbd>X</kbd></button></div>`,
+    );
+    body.innerHTML = parts.join("");
+    wireProps(o);
+  }
+
+  function sceneInfo() {
+    let meshes = 0;
+    let groups = 0;
+    let boneCount = 0;
+    let verts = 0;
+    content.traverse((o) => {
+      if (o === content) return;
+      if (o instanceof THREE.Bone) boneCount++;
+      else if (o instanceof THREE.Mesh) {
+        meshes++;
+        verts += o.geometry.getAttribute("position").count;
+      } else groups++;
+    });
+    const box = new THREE.Box3().setFromObject(content);
+    const size = box.isEmpty() ? "0 × 0 × 0" : vec(box.getSize(new THREE.Vector3())).map((n) => n.toFixed(2)).join(" × ");
+    return (
+      `<div class="scene-info"><dl>` +
+      `<dt>Peças</dt><dd>${meshes}</dd><dt>Grupos</dt><dd>${groups}</dd><dt>Ossos</dt><dd>${boneCount}</dd><dt>Animações</dt><dd>${clips.length}</dd>` +
+      `<dt>Vértices</dt><dd>${verts.toLocaleString("pt-BR")}</dd><dt>Tamanho (m)</dt><dd>${size}</dd></dl>` +
+      `<div class="sec-title">Atalhos</div><div class="shortcuts">` +
+      `<kbd>⇧A</kbd><span>Adicionar</span><kbd>G R S</kbd><span>Mover, girar, escalar</span><kbd>⇧D</kbd><span>Duplicar</span>` +
+      `<kbd>X</kbd><span>Apagar</span><kbd>F</kbd><span>Enquadrar</span><kbd>1 3 7 0</kbd><span>Frente, lado, cima, diagonal</span>` +
+      `<kbd>⌘Z</kbd><span>Desfazer</span><kbd>Espaço</kbd><span>Tocar animação</span></div></div>`
+    );
+  }
+
+  // Atualiza só os números quando o gizmo mexe, sem refazer o painel inteiro.
+  function renderPropsValues() {
+    const o = obj(selected);
+    if (!o) return;
+    const t = sourceTransform(o);
+    document.querySelectorAll<HTMLInputElement>("#props input[data-key]").forEach((inp) => {
+      const [group, idx] = inp.dataset.key!.split(".");
+      if (group in t && document.activeElement !== inp) inp.value = String(t[group as keyof typeof t][Number(idx)]);
+    });
+  }
+
+  function commitField(o: THREE.Object3D, key: string, value: number) {
+    const [group, sub] = key.split(".");
+    if (group === "spec") return run("update_shape", { name: o.name, changes: { [sub]: value } });
+    const t = sourceTransform(o);
+    const v = [...t[group as keyof typeof t]] as Vec3;
+    v[Number(sub)] = value;
+    return run("update_object", { name: o.name, [group]: v });
+  }
+
+  function wireProps(o: THREE.Object3D) {
+    const body = $("props");
+    const name = $<HTMLInputElement>("p-name");
+    const rename = () => {
+      const v = name.value.trim();
+      if (v && v !== o.name) {
+        void run("update_object", { name: o.name, newName: v }).then((r) => r && select(v));
+      }
+    };
+    name.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") name.blur();
+      if (e.key === "Escape") {
+        name.value = o.name;
+        name.blur();
+      }
+    });
+    name.addEventListener("blur", rename);
+
+    body.querySelectorAll<HTMLInputElement>("input[data-key]").forEach((inp) => {
+      const original = inp.value;
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") inp.blur();
+        if (e.key === "Escape") {
+          inp.value = original;
+          inp.blur();
+        }
+      });
+      inp.addEventListener("change", () => {
+        let value = NaN;
+        try {
+          value = calc(inp.value);
+        } catch {
+          // Texto que não é conta volta ao valor anterior.
+        }
+        if (Number.isFinite(value)) void commitField(o, inp.dataset.key!, value);
+        else inp.value = original;
+      });
+    });
+
+    // Arrastar a letra do eixo muda o número, como no Blender.
+    body.querySelectorAll<HTMLElement>("[data-scrub]").forEach((handle) => {
+      handle.addEventListener("pointerdown", (e) => {
+        const inp = handle.parentElement!.querySelector("input")!;
+        const start = Number(inp.value);
+        const step = Number(handle.dataset.step);
+        const x0 = e.clientX;
+        handle.setPointerCapture(e.pointerId);
+        const move = (ev: PointerEvent) => {
+          const fine = ev.shiftKey ? 0.1 : 1;
+          const v = start + Math.round(((ev.clientX - x0) / 4) * fine) * step;
+          inp.value = String(r3(step >= 1 ? Math.round(v) : v));
+        };
+        const up = () => {
+          handle.removeEventListener("pointermove", move);
+          handle.removeEventListener("pointerup", up);
+          if (Number(inp.value) !== start) void commitField(o, inp.dataset.key!, Number(inp.value));
+        };
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("pointerup", up);
+      });
+    });
+
+    const flat = document.getElementById("p-flat") as HTMLInputElement | null;
+    flat?.addEventListener("change", () => void run("update_shape", { name: o.name, flat: flat.checked }));
+
+    const color = document.getElementById("p-color") as HTMLInputElement | null;
+    const hex = document.getElementById("p-hex") as HTMLInputElement | null;
+    if (color && hex && o instanceof THREE.Mesh) {
+      const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.MeshStandardMaterial[];
+      color.addEventListener("input", () => {
+        hex.value = color.value;
+        mats.forEach((m) => m.color.set(color.value));
+      });
+      color.addEventListener("change", () => void run("update_object", { name: o.name, color: color.value }));
+      hex.addEventListener("change", () => {
+        if (/^#?[0-9a-f]{6}$/i.test(hex.value)) void run("update_object", { name: o.name, color: hex.value.startsWith("#") ? hex.value : `#${hex.value}` });
+        else hex.value = color.value;
+      });
+      for (const [id, key] of [["p-metal", "metalness"], ["p-rough", "roughness"]] as const) {
+        const range = $<HTMLInputElement>(id);
+        const out = range.nextElementSibling as HTMLOutputElement;
+        range.addEventListener("input", () => {
+          out.textContent = Number(range.value).toFixed(2);
+          mats.forEach((m) => (m[key] = Number(range.value)));
+        });
+        range.addEventListener("change", () => void run("update_object", { name: o.name, [key]: Number(range.value) }));
+      }
+    }
+
+    const bone = document.getElementById("p-bone") as HTMLSelectElement | null;
+    bone?.addEventListener("change", () => {
+      void (bone.value ? run("bind_to_bone", { target: o.name, bone: bone.value }) : run("unbind", { target: o.name }));
+    });
+
+    const parent = $<HTMLSelectElement>("p-parent");
+    parent.addEventListener("change", () => void run("update_object", { name: o.name, parent: parent.value }));
+
+    $("p-dup").addEventListener("click", duplicate);
+    $("p-del").addEventListener("click", remove);
+  }
+
+  async function duplicate() {
+    if (!selected) return;
+    const res = await run("duplicate_object", { name: selected });
+    const n = createdName(res);
+    if (n) {
+      select(n);
+      setTool("translate");
+      toast(`Cópia criada: ${n}`);
+    }
+  }
+
+  async function remove() {
+    if (!selected) return;
+    const name = selected;
+    if (await run("delete_object", { name })) toast(`${name} apagado. ⌘Z desfaz.`);
+  }
+
+  // Menu Adicionar
+  const shapes: { label: string; icon: string; shape: Record<string, unknown>; lift: number; rotation?: Vec3 }[] = [
+    { label: "Caixa", icon: "box", shape: { type: "box" }, lift: 0.5 },
+    { label: "Esfera", icon: "sphere", shape: { type: "sphere" }, lift: 0.5 },
+    { label: "Cilindro", icon: "cylinder", shape: { type: "cylinder" }, lift: 0.5 },
+    { label: "Cone", icon: "cone", shape: { type: "cone" }, lift: 0.5 },
+    { label: "Rosca", icon: "torus", shape: { type: "torus" }, lift: 0.15, rotation: [90, 0, 0] },
+    { label: "Cápsula", icon: "capsule", shape: { type: "capsule" }, lift: 0.5 },
+    { label: "Torno (vaso)", icon: "lathe", shape: { type: "lathe", points: [[0, 0], [0.3, 0.05], [0.35, 0.4], [0.18, 0.75], [0.22, 0.9]] }, lift: 0 },
+  ];
+
+  function selectedGroupOrBone(): THREE.Object3D | null {
+    const o = obj(selected);
+    return o && !(o instanceof THREE.Mesh) ? o : null;
+  }
+
+  async function addShape(i: number) {
+    const s = shapes[i];
+    const parent = selectedGroupOrBone();
+    const res = await run("add_shape", {
+      shape: s.shape,
+      color: "#b9bfc9",
+      roughness: 0.6,
+      position: [0, s.lift, 0],
+      rotation: s.rotation,
+      parent: parent && !(parent instanceof THREE.Bone) ? parent.name : undefined,
+    });
+    const n = createdName(res);
+    if (n) select(n);
+  }
+
+  async function addGroup() {
+    const parent = selectedGroupOrBone();
+    const n = createdName(await run("add_group", { parent: parent && !(parent instanceof THREE.Bone) ? parent.name : undefined }));
+    if (n) select(n);
+  }
+
+  async function addBone() {
+    const parent = selectedGroupOrBone();
+    const isBone = parent instanceof THREE.Bone;
+    const n = createdName(await run("add_bone", { parent: parent?.name, position: isBone ? [0, 0.3, 0] : [0, 1, 0] }));
+    if (n) select(n);
+  }
+
+  const menu = $("add-menu");
+  menu.innerHTML =
+    `<div class="grp">Formas</div>` +
+    shapes.map((s, i) => `<button role="menuitem" data-add="${i}"><span class="ic">${icon(s.icon, 15)}</span>${s.label}</button>`).join("") +
+    `<div class="grp">Estrutura</div>` +
+    `<button role="menuitem" data-add="group"><span class="ic">${icon("group", 15)}</span>Grupo<span class="hint">junta peças</span></button>` +
+    `<button role="menuitem" data-add="bone"><span class="ic">${icon("bone", 15)}</span>Osso<span class="hint">pra animar</span></button>`;
+
+  function openMenu(x: number, y: number) {
+    menu.hidden = false;
+    const r = menu.getBoundingClientRect();
+    menu.style.left = `${Math.min(x, innerWidth - r.width - 8)}px`;
+    menu.style.top = `${Math.min(y, innerHeight - r.height - 8)}px`;
+    $("btn-add").setAttribute("aria-expanded", "true");
+    menu.querySelector<HTMLButtonElement>("button")?.focus();
+  }
+  function closeMenu() {
+    menu.hidden = true;
+    $("btn-add").setAttribute("aria-expanded", "false");
+  }
+  $("btn-add").addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!menu.hidden) return closeMenu();
+    const r = $("btn-add").getBoundingClientRect();
+    openMenu(r.left, r.bottom + 6);
+  });
+  menu.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-add]");
+    if (!b) return;
+    closeMenu();
+    const what = b.dataset.add!;
+    if (what === "group") void addGroup();
+    else if (what === "bone") void addBone();
+    else void addShape(Number(what));
+  });
+  menu.addEventListener("keydown", (e) => {
+    const items = [...menu.querySelectorAll<HTMLButtonElement>("button")];
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "ArrowDown") items[(i + 1) % items.length].focus();
+    if (e.key === "ArrowUp") items[(i - 1 + items.length) % items.length].focus();
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (!menu.hidden && !menu.contains(e.target as Node) && e.target !== $("btn-add")) closeMenu();
+    const pop = $("conn-pop");
+    if (!pop.hidden && !pop.contains(e.target as Node) && !$("conn").contains(e.target as Node)) pop.hidden = true;
+  });
+
+  // Desfazer, refazer, exportar
+  function renderHistory() {
+    $<HTMLButtonElement>("btn-undo").disabled = !history.undo;
+    $<HTMLButtonElement>("btn-redo").disabled = !history.redo;
+    $("btn-undo").dataset.tip = history.undo ? `Desfazer: ${history.undo} (⌘Z)` : "Nada pra desfazer";
+    $("btn-redo").dataset.tip = history.redo ? `Refazer: ${history.redo} (⇧⌘Z)` : "Nada pra refazer";
+    $("st-undo").textContent = history.undo ? `⌘Z desfaz: ${history.undo}` : "";
+  }
+  $("btn-undo").addEventListener("click", () => void run("undo"));
+  $("btn-redo").addEventListener("click", () => void run("redo"));
+  $("btn-export").addEventListener("click", async () => {
+    const res = await window.creator.exportDialog();
+    if (!res) return;
+    if (res.isError) toast(res.content[0]?.text ?? "Erro ao exportar", true);
+    else toast(res.content[0]?.text ?? "Exportado");
+  });
+
+  // Ferramentas da lateral da área 3D
+  document.querySelectorAll<HTMLButtonElement>("[data-tool]").forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool as Tool)));
+  function focusOn(name: string | null) {
+    const target = obj(name) ?? content;
+    world.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(target);
+    if (box.isEmpty()) return;
+    const dir = camera.position.clone().sub(orbit.target).normalize();
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    const dist = Math.max(sphere.radius, 0.05) / Math.sin(THREE.MathUtils.degToRad(camera.fov) / 2) * 1.3;
+    orbit.target.copy(sphere.center);
+    camera.position.copy(sphere.center).addScaledVector(dir, dist);
+    camera.near = dist / 1000;
+    camera.far = dist * 200;
+    camera.updateProjectionMatrix();
+    userCamera = true;
+  }
+  $("tool-frame").addEventListener("click", () => focusOn(selected));
+  const toggleBones = () => {
+    showBones = !showBones;
+    if (bones) bones.visible = showBones;
+    $("tool-bones").setAttribute("aria-pressed", String(showBones));
+  };
+  $("tool-bones").addEventListener("click", toggleBones);
+  $("tool-grid").addEventListener("click", () => {
+    grid.visible = !grid.visible;
+    stage.shadow.visible = grid.visible;
+    $("tool-grid").setAttribute("aria-pressed", String(grid.visible));
+  });
+
+  function setView(view: "front" | "right" | "top" | "iso") {
+    world.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(obj(selected) ?? content);
+    if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(0, 0.5, 0), new THREE.Vector3(1, 1, 1));
+    orbit.target.copy(frame(camera, box, view, 1.35));
+    camera.up.set(0, 1, 0);
+    userCamera = true;
+    $("vp-view").textContent = { front: "Frente", right: "Direita", top: "Cima", iso: "Perspectiva" }[view];
+  }
+
+  // Linha do tempo
+  const clipSel = $<HTMLSelectElement>("tl-clip");
+  function renderTimeline(keep: string | null, time: number) {
+    $("timeline").hidden = clips.length === 0;
+    clipSel.innerHTML = clips.map((c) => `<option>${esc(c.name)}</option>`).join("");
+    if (!clips.length) {
+      stopAnimation();
+      return;
+    }
+    const name = keep && clips.some((c) => c.name === keep) ? keep : clips[0].name;
+    clipSel.value = name;
+    setClip(name, time, playing);
+  }
+
+  function setClip(name: string, time = 0, play = false) {
+    mixer?.stopAllAction();
+    const clip = clips.find((c) => c.name === name);
+    if (!clip) return;
+    mixer = new THREE.AnimationMixer(content);
+    action = mixer.clipAction(clip);
+    action.play();
+    action.paused = !play;
+    action.time = Math.min(time, clip.duration);
+    mixer.update(0);
+    playing = play;
+    const times = new Set<number>();
+    for (const t of clip.tracks) for (const k of t.times) times.add(r3(k));
+    $("tl-keys").innerHTML = [...times].map((t) => `<span class="k" style="left:${(t / clip.duration) * 100}%"></span>`).join("");
+    renderPlay();
+  }
+
+  function stopAnimation() {
+    if (!action) return;
+    playing = false;
+    action.paused = true;
+    renderPlay();
+  }
+
+  function renderPlay() {
+    const b = $("tl-play");
+    b.innerHTML = icon(playing ? "pause" : "play");
+    b.setAttribute("aria-label", playing ? "Pausar" : "Tocar");
+  }
+
+  clipSel.addEventListener("change", () => setClip(clipSel.value, 0, true));
+  function togglePlay() {
+    if (!action) return;
+    if (!playing && action.time >= action.getClip().duration - 1e-3) action.time = 0;
+    playing = !playing;
+    action.paused = !playing;
+    renderPlay();
+  }
+  $("tl-play").addEventListener("click", togglePlay);
+  const track = $("tl-track");
+  track.addEventListener("pointerdown", (e) => {
+    if (!action) return;
+    track.setPointerCapture(e.pointerId);
+    const seek = (ev: PointerEvent) => {
+      const r = track.getBoundingClientRect();
+      const f = Math.min(Math.max((ev.clientX - r.left) / r.width, 0), 1);
+      stopAnimation();
+      action!.time = f * action!.getClip().duration;
+      mixer!.update(0);
+    };
+    seek(e);
+    track.onpointermove = (ev) => seek(ev);
+    track.onpointerup = () => (track.onpointermove = null);
+  });
+
+  // Atividade
+  const log = $("activity");
+  let entries = 0;
+  let lastIa = 0;
+  const toolNames: Record<string, string> = {
+    add_shape: "criou",
+    add_group: "criou grupo",
+    add_bone: "criou osso",
+    update_object: "mudou",
+    update_shape: "mudou medidas de",
+    duplicate_object: "duplicou",
+    delete_object: "apagou",
+    clear_scene: "limpou a cena",
+    bind_to_bone: "prendeu",
+    unbind: "soltou",
+    add_animation: "criou animação",
+    delete_animation: "apagou animação",
+    undo: "desfez",
+    redo: "refez",
+    render_view: "tirou fotos",
+    describe_scene: "leu a cena",
+    export_glb: "exportou",
+    get_selection: "viu a seleção",
+    select_object: "selecionou",
+  };
+  function describe(a: Activity) {
+    const verb = toolNames[a.tool] ?? a.tool;
+    const target = a.summary.slice(a.tool.length).trim();
+    return `${verb}${target ? ` <code>${esc(target.split("/").pop()!)}</code>` : ""}`;
+  }
+  window.creator.onActivity((a) => {
+    entries++;
+    $("act-count").textContent = String(entries);
+    const time = new Date(a.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const who = a.source === "ia" ? "Claude" : "Você";
+    const row = document.createElement("div");
+    row.className = `entry ${a.source}${a.ok ? "" : " fail"}`;
+    row.innerHTML = `<span class="who">${icon(a.source === "ia" ? "terminal" : "user", 14)}</span><span>${who} ${describe(a)}${a.ok ? "" : " (falhou)"}</span><span class="t">${time}</span>`;
+    log.prepend(row);
+    while (log.childElementCount > 300) log.lastElementChild!.remove();
+    $("st-last").innerHTML = `<span class="who ${a.source}">${icon(a.source === "ia" ? "terminal" : "user", 13)}</span>${who} ${describe(a)}`;
+    if (a.source === "ia") {
+      lastIa = performance.now();
+      renderConn();
+    }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((tab) =>
+    tab.addEventListener("click", () => {
+      document.querySelectorAll<HTMLButtonElement>("[role=tab]").forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+      $("outliner").hidden = tab.dataset.tab !== "scene";
+      $("activity").hidden = tab.dataset.tab !== "activity";
+    }),
+  );
+
+  // Conexão com a IA
+  let status = { standalone: true, client: null as string | null, connectCmd: "" };
+  const clientLabel = (c: string | null) => (c && /claude/i.test(c) ? "Claude Code" : c ?? "IA");
+  function renderConn() {
+    const el = $("conn");
+    const busy = performance.now() - lastIa < 2500;
+    el.className = `conn${status.standalone ? "" : busy ? " busy" : " on"}`;
+    el.innerHTML = status.standalone
+      ? `<span class="dot"></span>Sem IA ${icon("plug", 13)}`
+      : `<span class="dot"></span>${busy ? `${clientLabel(status.client)} modelando` : `${clientLabel(status.client)} conectado`}`;
+  }
+  setInterval(renderConn, 1000);
+  window.creator.onStatus((s) => {
+    status = s;
+    renderConn();
+    $("conn-pop").innerHTML = s.standalone
+      ? `<h3>Ligar no Claude Code</h3><p>Com isso o Claude modela junto com você, nesta mesma cena. Rode no terminal:</p><code>claude mcp add creatoronai -- ${esc(s.connectCmd)}</code><button class="btn primary" id="copy-cmd">${icon("copy", 14)}Copiar comando</button>`
+      : `<h3>${esc(clientLabel(s.client))} conectado</h3><p>Tudo que você faz aqui, ele também consegue fazer, e vice-versa. As ações dele aparecem na aba Atividade.</p>`;
+    document.getElementById("copy-cmd")?.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(`claude mcp add creatoronai -- ${s.connectCmd}`);
+      toast("Comando copiado");
+    });
+  });
+  $("conn").addEventListener("click", () => {
+    const pop = $("conn-pop");
+    pop.hidden = !pop.hidden;
+    const r = $("conn").getBoundingClientRect();
+    pop.style.top = `${r.bottom + 8}px`;
+    pop.style.left = `${r.right - pop.getBoundingClientRect().width}px`;
+  });
+
+  // Dicas ao passar o mouse
+  const tip = $("tip");
+  document.addEventListener("pointerover", (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-tip]");
+    if (!el) return void (tip.hidden = true);
+    tip.textContent = el.dataset.tip!;
+    tip.hidden = false;
+    const r = el.getBoundingClientRect();
+    const inTools = el.closest(".tools");
+    tip.style.left = `${inTools ? r.right + 8 : r.left}px`;
+    tip.style.top = `${inTools ? r.top + 7 : r.bottom + 6}px`;
+  });
+
+  // Atalhos no estilo do Blender
+  let mouse = { x: innerWidth / 2, y: innerHeight / 2 };
+  addEventListener("pointermove", (e) => (mouse = { x: e.clientX, y: e.clientY }));
+  addEventListener("keydown", (e) => {
+    const typing = e.target instanceof Element && e.target.closest("input, select, textarea");
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === "z") {
+      if (typing) return;
+      e.preventDefault();
+      void run(e.shiftKey ? "redo" : "undo");
+      return;
+    }
+    if (typing || mod) return;
+    if (e.key === "Escape") {
+      closeMenu();
+      $("conn-pop").hidden = true;
+      return select(null);
+    }
+    if (e.shiftKey && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      return openMenu(mouse.x, mouse.y);
+    }
+    if (e.shiftKey && e.key.toLowerCase() === "d") return void duplicate();
+    const k = e.key.toLowerCase();
+    if (k === "q") setTool("select");
+    else if (k === "g") setTool("translate");
+    else if (k === "r") setTool("rotate");
+    else if (k === "s") setTool("scale");
+    else if (k === "f") focusOn(selected);
+    else if (k === "b") toggleBones();
+    else if (k === "x" || e.key === "Delete" || e.key === "Backspace") void remove();
+    else if (k === "1") setView("front");
+    else if (k === "3") setView("right");
+    else if (k === "7") setView("top");
+    else if (k === "0") setView("iso");
+    else if (e.key === " ") {
+      e.preventDefault();
+      togglePlay();
+    }
+  });
+
+  // Tamanho e laço de desenho
+  function resize() {
+    const w = host.clientWidth;
+    const h = host.clientHeight;
+    renderer.setSize(w, h, false);
+    composer.setSize(w, h);
+    outline.resolution.set(w, h);
+    camera.aspect = w / Math.max(h, 1);
+    camera.updateProjectionMatrix();
+  }
+  new ResizeObserver(resize).observe(host);
+  resize();
+
+  renderer.setAnimationLoop(() => {
+    timer.update();
+    const dt = timer.getDelta();
+    if (mixer && playing) mixer.update(dt);
+    if (action) {
+      const d = action.getClip().duration;
+      $("tl-head").style.left = `${(action.time / d) * 100}%`;
+      $("tl-time").textContent = `${action.time.toFixed(2)} s`;
+    }
+    if (viewHelper.animating) viewHelper.update(dt);
+    orbit.update();
+    renderer.clear();
+    composer.render();
+    viewHelper.render(renderer);
+  });
+
+  setTool("translate");
+  renderOutliner();
+  renderProps();
+  renderHistory();
+  renderConn();
+}

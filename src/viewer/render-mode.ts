@@ -1,0 +1,73 @@
+import * as THREE from "three";
+import { boneHelper, frame, loadInto, makeStage, type View } from "./stage.js";
+
+export interface RenderJob {
+  id: number;
+  scene: unknown;
+  views: View[];
+  width: number;
+  height: number;
+  target?: string;
+  animation?: string;
+  time?: number;
+  bones?: boolean;
+}
+
+// Janela escondida que tira as fotos que a IA pede.
+export function startRenderMode() {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  const stage = makeStage(renderer);
+  const { world, content, grid } = stage;
+  world.background = new THREE.Color("#1c1f24");
+  const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
+
+  window.creator.onRender((job: RenderJob) => {
+    let helper: THREE.SkeletonHelper | null = null;
+    try {
+      const clips = loadInto(content, job.scene);
+      if (job.animation) {
+        const clip = clips.find((c) => c.name === job.animation);
+        if (!clip) throw new Error(`Não existe animação chamada "${job.animation}"`);
+        const mixer = new THREE.AnimationMixer(content);
+        // Sem LoopOnce, pedir o último instante dá a volta e mostra a pose do começo.
+        mixer.clipAction(clip).setLoop(THREE.LoopOnce, 1).play().clampWhenFinished = true;
+        mixer.setTime(Math.min(job.time ?? 0, clip.duration));
+      }
+      if (job.bones) {
+        helper = boneHelper(content);
+        if (helper) world.add(helper);
+      }
+      let subject: THREE.Object3D = content;
+      if (job.target) {
+        const found = content.getObjectByName(job.target);
+        if (!found) throw new Error(`Não existe objeto chamado "${job.target}"`);
+        subject = found;
+        // Só o alvo aparece; o resto sairia na frente da câmera.
+        content.traverse((o) => (o.visible = false));
+        found.traverseAncestors((o) => (o.visible = true));
+        found.traverse((o) => (o.visible = true));
+      }
+      world.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(subject);
+      if (box.isEmpty()) throw new Error("Não há nada pra fotografar: a cena está vazia.");
+      stage.fitShadow(box);
+      const radius = box.getBoundingSphere(new THREE.Sphere()).radius;
+      (grid.material as THREE.ShaderMaterial).uniforms.fade.value = Math.max(radius * 8, 3);
+
+      renderer.setSize(job.width, job.height, false);
+      camera.aspect = job.width / job.height;
+      const pngs: string[] = [];
+      for (const view of job.views) {
+        frame(camera, box, view);
+        renderer.render(world, camera);
+        pngs.push(renderer.domElement.toDataURL("image/png").split(",")[1]);
+      }
+      window.creator.rendered(job.id, pngs);
+    } catch (err) {
+      window.creator.rendered(job.id, { error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      helper?.removeFromParent();
+      helper?.dispose();
+    }
+  });
+}
