@@ -1,35 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#2c3038"/>
-      <stop offset="1" stop-color="#15171b"/>
+      <stop offset="0" stop-color="#1e1e21"/>
+      <stop offset="1" stop-color="#0b0b0c"/>
     </linearGradient>
-    <linearGradient id="top" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffbe86"/>
-      <stop offset="1" stop-color="#f6a160"/>
-    </linearGradient>
-    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
-      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#000" flood-opacity="0.45"/>
-    </filter>
   </defs>
   <!-- Placa no tamanho do modelo de ícone do macOS (824 px com margem). -->
   <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
-  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
-  <!-- Grade do chão em perspectiva -->
-  <g stroke="#ffffff" stroke-opacity="0.07" stroke-width="3" fill="none">
-    <path d="M212 700 512 850 812 700"/>
-    <path d="M262 675 512 800 762 675"/>
-    <path d="M312 650 512 750 712 650"/>
-  </g>
-  <!-- Cubo low-poly: três faces da cor do app -->
-  <g filter="url(#soft)">
-    <path d="M512 248 736 372 512 496 288 372Z" fill="url(#top)"/>
-    <path d="M288 372 512 496 512 752 288 628Z" fill="#f0883e"/>
-    <path d="M736 372 512 496 512 752 736 628Z" fill="#c2621f"/>
-    <path d="M512 248 736 372 736 628 512 752 288 628 288 372Z" fill="none" stroke="#1a1208" stroke-opacity="0.35" stroke-width="6" stroke-linejoin="round"/>
-  </g>
-  <!-- Seta: a IA montando o objeto -->
-  <g transform="translate(600 560) rotate(-8)">
-    <path d="M0 0 L150 82 L84 99 L53 164 Z" fill="#f4f1ec" stroke="#15171b" stroke-width="14" stroke-linejoin="round"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="3"/>
+  <!-- Letra C feita de triângulos low-poly, como uma malha; uma faceta na cor de destaque. -->
+  <g transform="translate(-36 0)">
+    <path d="M790.7 335.7 L640.7 226.7 L683.9 413.3Z" fill="#4b4b52" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M640.7 226.7 L599.9 352.2 L683.9 413.3Z" fill="#3a3a40" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M640.7 226.7 L455.3 226.7 L599.9 352.2Z" fill="#ff5b1f" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M455.3 226.7 L496.1 352.2 L599.9 352.2Z" fill="#323238" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M455.3 226.7 L305.3 335.7 L496.1 352.2Z" fill="#4b4b52" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M305.3 335.7 L412.1 413.3 L496.1 352.2Z" fill="#3a3a40" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M305.3 335.7 L248.0 512.0 L412.1 413.3Z" fill="#44444b" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M248.0 512.0 L380.0 512.0 L412.1 413.3Z" fill="#323238" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M248.0 512.0 L305.3 688.3 L380.0 512.0Z" fill="#4b4b52" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M305.3 688.3 L412.1 610.7 L380.0 512.0Z" fill="#3a3a40" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M305.3 688.3 L455.3 797.3 L412.1 610.7Z" fill="#44444b" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M455.3 797.3 L496.1 671.8 L412.1 610.7Z" fill="#323238" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M455.3 797.3 L640.7 797.3 L496.1 671.8Z" fill="#4b4b52" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M640.7 797.3 L599.9 671.8 L496.1 671.8Z" fill="#3a3a40" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M640.7 797.3 L790.7 688.3 L599.9 671.8Z" fill="#44444b" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M790.7 688.3 L683.9 610.7 L599.9 671.8Z" fill="#323238" stroke="#0b0b0c" stroke-width="5" stroke-linejoin="round"/>
   </g>
 </svg>
