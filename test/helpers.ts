@@ -6,12 +6,14 @@ import assert from "node:assert/strict";
 import validator from "gltf-validator";
 
 // Sobe o app como o Claude Code sobe, só que sem mostrar a janela.
+// CREATORONAI_BIN aponta pro app empacotado; sem ela, usa o código de desenvolvimento.
 export async function connect() {
   const client = new Client({ name: "teste", version: "0.0.0" });
+  const bin = process.env.CREATORONAI_BIN;
   await client.connect(
     new StdioClientTransport({
-      command: "node_modules/.bin/electron",
-      args: ["dist/main.js"],
+      command: bin ?? "node_modules/.bin/electron",
+      args: bin ? [] : ["dist/main.js"],
       env: { ...(process.env as Record<string, string>), CREATORONAI_HEADLESS: "1" },
       stderr: "ignore",
     }),

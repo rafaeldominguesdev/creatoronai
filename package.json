@@ -8,7 +8,9 @@
     "build": "tsc && tsc -p tsconfig.viewer.json && esbuild src/viewer/viewer.ts --bundle --format=esm --outfile=dist/viewer.js --log-level=warning",
     "start": "electron dist/main.js",
     "dev": "npm run build && electron dist/main.js",
-    "test:godot": "sh test/godot.sh"
+    "test:godot": "sh test/godot.sh",
+    "package": "npm run build && electron-packager . CreatorOnAI --platform=darwin --arch=arm64 --out=release --overwrite --prune=true --ignore='^/(src|test|out|release|tsconfig.*|\\.mcp\\.json|NORTE\\.md)' && codesign --force --deep -s - release/CreatorOnAI-darwin-arm64/CreatorOnAI.app",
+    "test:app": "CREATORONAI_BIN=release/CreatorOnAI-darwin-arm64/CreatorOnAI.app/Contents/MacOS/CreatorOnAI sh -c 'tsx test/e2e.ts && tsx test/character.ts'"
   },
   "keywords": [],
   "author": "",
@@ -20,6 +22,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electron/packager": "^20.3.1",
     "@types/node": "^26.6.12",
     "@types/three": "^0.187.0",
     "electron": "^45.8.2",
@@ -27,5 +30,6 @@
     "gltf-validator": "^2.0.0-dev.3.10",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"
-  }
+  },
+  "productName": "CreatorOnAI"
 }
