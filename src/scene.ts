@@ -98,6 +98,93 @@ export function find(name: string): THREE.Object3D {
   return obj;
 }
 
+// Nome livre no estilo do Blender: "caixa", "caixa.001", "caixa.002"...
+export function freeName(base: string): string {
+  if (!scene.getObjectByName(base)) return base;
+  for (let i = 1; ; i++) {
+    const name = `${base}.${String(i).padStart(3, "0")}`;
+    if (!scene.getObjectByName(name)) return name;
+  }
+}
+
+// Muda as medidas de uma forma já criada (só os campos enviados) e o visual facetado.
+export function updateShape(name: string, changes: Record<string, unknown>, flat?: boolean) {
+  const obj = find(name);
+  if (!(obj instanceof THREE.Mesh) || !obj.userData.spec) throw new Error(`"${name}" não é uma forma`);
+  const spec = { ...obj.userData.spec, ...changes, type: obj.userData.spec.type } as ShapeSpec;
+  const useFlat = flat ?? Boolean(obj.userData.flat);
+  let geo = buildGeometry(spec);
+  if (useFlat) geo = facet(geo);
+  obj.geometry.dispose();
+  obj.geometry = geo;
+  obj.userData.spec = spec;
+  obj.userData.flat = useFlat;
+}
+
+export function getShape(name: string): { spec: ShapeSpec; flat: boolean } | null {
+  const obj = find(name);
+  return obj.userData.spec ? { spec: obj.userData.spec, flat: Boolean(obj.userData.flat) } : null;
+}
+
+// Histórico pra desfazer: a cena inteira e as animações, antes de cada mudança.
+interface Snapshot {
+  label: string;
+  scene: unknown;
+  animations: unknown[];
+}
+const undoStack: Snapshot[] = [];
+const redoStack: Snapshot[] = [];
+const HISTORY = 60;
+
+function capture(label: string): Snapshot {
+  return { label, scene: scene.toJSON(), animations: [...animations.values()].map((c) => THREE.AnimationClip.toJSON(c)) };
+}
+
+function restore(snap: Snapshot) {
+  for (const child of [...scene.children]) child.removeFromParent();
+  const loaded = new THREE.ObjectLoader().parse(snap.scene as any);
+  for (const child of [...loaded.children]) scene.add(child);
+  animations.clear();
+  for (const json of snap.animations) {
+    const clip = THREE.AnimationClip.parse(json as THREE.AnimationClipJSON);
+    animations.set(clip.name, clip);
+  }
+}
+
+export function checkpoint(label: string) {
+  undoStack.push(capture(label));
+  if (undoStack.length > HISTORY) undoStack.shift();
+  redoStack.length = 0;
+}
+
+// Desfaz a última mudança; se a mudança deu erro, o ponto salvo é descartado.
+export function dropCheckpoint() {
+  undoStack.pop();
+}
+
+export function undo(): string {
+  const snap = undoStack.pop();
+  if (!snap) throw new Error("Nada pra desfazer");
+  redoStack.push(capture(snap.label));
+  restore(snap);
+  return snap.label;
+}
+
+export function redo(): string {
+  const snap = redoStack.pop();
+  if (!snap) throw new Error("Nada pra refazer");
+  undoStack.push(capture(snap.label));
+  restore(snap);
+  return snap.label;
+}
+
+export function historyState() {
+  return {
+    undo: undoStack.at(-1)?.label ?? null,
+    redo: redoStack.at(-1)?.label ?? null,
+  };
+}
+
 function assertFreeName(name: string) {
   if (!name.trim()) throw new Error("O nome não pode ser vazio");
   if (scene.getObjectByName(name)) throw new Error(`Já existe um objeto chamado "${name}"`);
@@ -119,6 +206,8 @@ export function addShape(opts: {
   const mesh = new THREE.Mesh(geo, buildMaterial(opts.material));
   mesh.name = opts.name;
   mesh.userData.shape = opts.shape.type;
+  mesh.userData.spec = opts.shape;
+  mesh.userData.flat = opts.material.flat;
   applyTransform(mesh, opts);
   parentFor(opts.parent).add(mesh);
   return mesh;
@@ -395,7 +484,16 @@ export function compile(forExport = false): THREE.Scene {
 
     const skinned = new THREE.SkinnedMesh(geo, mesh.material);
     skinned.name = mesh.name;
-    skinned.userData = { ...mesh.userData };
+    // A janela mostra e edita a transformação original da peça, não a da malha de pele.
+    skinned.userData = {
+      ...mesh.userData,
+      source: {
+        position: mesh.position.toArray(),
+        rotation: [rad(mesh.rotation.x), rad(mesh.rotation.y), rad(mesh.rotation.z)],
+        scale: mesh.scale.toArray(),
+        parent: mesh.parent?.name ?? "",
+      },
+    };
     holder.add(skinned);
     // Filhos da peça (raro) continuam no mesmo lugar do mundo.
     for (const child of [...mesh.children]) bone.attach(child);
