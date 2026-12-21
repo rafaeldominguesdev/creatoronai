@@ -86,12 +86,12 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 
 | Ferramenta | Pra quê |
 | :--- | :--- |
-| `add_shape`, `update_shape` | Criar formas e mudar as medidas delas |
+| `add_shape`, `update_shape` | Criar formas e mudar as medidas delas (`from` e `to` ligam dois pontos, pra corda, cano ou viga) |
 | `add_prefab` | Modelos prontos da biblioteca |
 | `get_mesh`, `edit_mesh` | Modo de edição: ler a malha numerada e mover, girar, escalar, extrudar, inserir, chanfrar, corte em loop, subdividir, apagar, juntar, preencher, virar e espelhar |
 | `extrude_faces`, `deform_mesh`, `subdivide`, `add_detail`, `smooth_mesh`, `simplify_mesh` | Editar a malha da peça inteira |
-| `set_texture`, `set_smart_material` | Texturas geradas pelo app e materiais inteligentes |
-| `add_group`, `update_object`, `duplicate_object`, `delete_object`, `clear_scene` | Montar e organizar a cena |
+| `set_texture`, `set_smart_material` | Texturas geradas pelo app e materiais inteligentes, gravados em imagem sem aumentar a malha |
+| `add_group`, `update_object`, `duplicate_object`, `delete_object`, `clear_scene` | Montar e organizar a cena: brilho e transparência, repetir em fila ou em roda, apoiar em cima de outra peça |
 | `add_bone`, `bind_to_bone`, `unbind`, `add_animation`, `delete_animation` | Esqueleto e animação |
 | `render_view`, `describe_scene` | Fotos e medidas, pra IA conferir o que fez |
 | `undo`, `redo`, `get_selection`, `select_object` | Histórico e o que a pessoa selecionou na janela |
