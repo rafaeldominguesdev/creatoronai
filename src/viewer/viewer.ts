@@ -13,6 +13,9 @@ interface RenderJob {
   width: number;
   height: number;
   target?: string;
+  animation?: string;
+  time?: number;
+  bones?: boolean;
 }
 
 declare global {
@@ -47,10 +50,27 @@ function makeStage(renderer: THREE.WebGLRenderer) {
   return { world, content, grid };
 }
 
-function loadInto(content: THREE.Group, data: unknown) {
+// Troca o conteúdo e devolve as animações que vieram junto.
+function loadInto(content: THREE.Group, data: unknown): THREE.AnimationClip[] {
   for (const child of [...content.children]) child.removeFromParent();
   const loaded = loader.parse(data as any);
   for (const child of [...loaded.children]) content.add(child);
+  return loaded.animations;
+}
+
+// Ossos desenhados por cima de tudo, pra a IA e a pessoa verem as juntas.
+function boneHelper(content: THREE.Object3D): THREE.SkeletonHelper | null {
+  let hasBones = false;
+  content.traverse((o) => {
+    if (o instanceof THREE.Bone) hasBones = true;
+  });
+  if (!hasBones) return null;
+  const helper = new THREE.SkeletonHelper(content);
+  const mat = helper.material as THREE.LineBasicMaterial;
+  mat.depthTest = false;
+  mat.transparent = true;
+  helper.renderOrder = 999;
+  return helper;
 }
 
 const toDeg = (e: THREE.Euler): Vec3 => [e.x, e.y, e.z].map((r) => Number(THREE.MathUtils.radToDeg(r).toFixed(3))) as Vec3;
@@ -91,8 +111,20 @@ function startRenderMode() {
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
 
   window.creator.onRender((job) => {
+    let helper: THREE.SkeletonHelper | null = null;
     try {
-      loadInto(content, job.scene);
+      const clips = loadInto(content, job.scene);
+      if (job.animation) {
+        const clip = clips.find((c) => c.name === job.animation);
+        if (!clip) throw new Error(`Não existe animação chamada "${job.animation}"`);
+        const mixer = new THREE.AnimationMixer(content);
+        mixer.clipAction(clip).play();
+        mixer.setTime(Math.min(job.time ?? 0, clip.duration));
+      }
+      if (job.bones) {
+        helper = boneHelper(content);
+        if (helper) world.add(helper);
+      }
       let subject: THREE.Object3D = content;
       if (job.target) {
         const found = content.getObjectByName(job.target);
@@ -122,6 +154,9 @@ function startRenderMode() {
       window.creator.rendered(job.id, pngs);
     } catch (err) {
       window.creator.rendered(job.id, { error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      helper?.removeFromParent();
+      helper?.dispose();
     }
   });
 }
@@ -143,6 +178,8 @@ function startViewerMode() {
   world.add(gizmo.getHelper());
   gizmo.addEventListener("dragging-changed", (e) => {
     orbit.enabled = !e.value;
+    // Mexer com o mouse muda a pose de repouso; a animação tocando brigaria com isso.
+    if (e.value) playClip("");
     const obj = gizmo.object;
     if (!e.value && obj) {
       window.creator.userEdit({ name: obj.name, position: round(obj.position), rotation: toDeg(obj.rotation), scale: round(obj.scale) });
@@ -163,8 +200,42 @@ function startViewerMode() {
   // Enquanto a IA monta, a câmera acompanha o objeto; quando a pessoa mexe na câmera, ela manda.
   let userCamera = false;
   orbit.addEventListener("start", () => (userCamera = true));
+  const animSelect = document.getElementById("anim") as HTMLSelectElement;
+  let clips: THREE.AnimationClip[] = [];
+  let mixer: THREE.AnimationMixer | null = null;
+  let bones: THREE.SkeletonHelper | null = null;
+  const clock = new THREE.Clock();
+
+  function playClip(name: string) {
+    animSelect.value = name;
+    if (mixer) {
+      mixer.stopAllAction();
+      // Parar a animação não desfaz a pose; volta os ossos pra posição de repouso.
+      content.traverse((o) => {
+        if (o instanceof THREE.SkinnedMesh) o.skeleton.pose();
+      });
+    }
+    mixer = null;
+    const clip = clips.find((c) => c.name === name);
+    if (!clip) return;
+    mixer = new THREE.AnimationMixer(content);
+    mixer.clipAction(clip).play();
+  }
+  animSelect.addEventListener("change", () => playClip(animSelect.value));
+
   window.creator.onScene((data) => {
-    loadInto(content, data);
+    const playing = animSelect.value;
+    clips = loadInto(content, data);
+    animSelect.innerHTML = "";
+    for (const [value, text] of [["", "Pose de repouso"], ...clips.map((c) => [c.name, c.name])]) {
+      animSelect.add(new Option(text, value));
+    }
+    animSelect.style.display = clips.length ? "" : "none";
+    playClip(clips.some((c) => c.name === playing) ? playing : "");
+    bones?.removeFromParent();
+    bones?.dispose();
+    bones = boneHelper(content);
+    if (bones) world.add(bones);
     select(selected ? content.getObjectByName(selected) ?? null : null);
     world.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(content);
@@ -189,7 +260,9 @@ function startViewerMode() {
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     const hit = ray.intersectObjects(content.children, true)[0];
-    select(hit ? hit.object : null);
+    // Peça presa em osso: seleciona o osso, que é o que gira na junta.
+    const bone = hit?.object.userData.bone ? content.getObjectByName(hit.object.userData.bone) : undefined;
+    select(bone ?? hit?.object ?? null);
   });
 
   const buttons = document.querySelectorAll<HTMLButtonElement>("#bar button");
@@ -217,6 +290,7 @@ function startViewerMode() {
   resize();
 
   renderer.setAnimationLoop(() => {
+    mixer?.update(clock.getDelta());
     orbit.update();
     renderer.render(world, camera);
   });

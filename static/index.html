@@ -11,6 +11,7 @@
   #bar button { -webkit-app-region: no-drag; background: transparent; color: #9aa1ab; border: 1px solid transparent; border-radius: 4px; padding: 3px 8px; font: inherit; cursor: pointer; }
   #bar button:hover { color: #e6e9ee; }
   #bar button.on { color: #e6e9ee; border-color: #2c313a; background: #1c1f25; }
+  #anim { -webkit-app-region: no-drag; margin-left: 12px; background: #1c1f25; color: #c9ced6; border: 1px solid #2c313a; border-radius: 4px; padding: 2px 6px; font: inherit; }
   #sel { margin-left: auto; color: #7d8590; }
   #empty { position: fixed; inset: 36px 0 0 0; display: flex; align-items: center; justify-content: center; color: #5c636e; pointer-events: none; }
 </style>
@@ -20,6 +21,7 @@
   <button data-mode="translate" class="on" title="Mover (W)">Mover</button>
   <button data-mode="rotate" title="Girar (E)">Girar</button>
   <button data-mode="scale" title="Escalar (R)">Escalar</button>
+  <select id="anim" style="display:none" title="Animação"></select>
   <span id="sel"></span>
 </div>
 <div id="empty">Cena vazia. Peça ao Claude Code pra modelar algo.</div>
