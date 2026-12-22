@@ -54,15 +54,19 @@ O pedido foi "faz uma espada de gelo, com detalhes 3D no estilo Game of Thrones"
 
 | Recurso | O que você encontra |
 | :--- | :--- |
-| **Formas** | Caixa, esfera, cilindro, cone, rosca, cápsula, plano, contorno 2D com espessura e peça torneada. |
-| **Modo de edição** | Tab na janela, como no Blender: selecionar vértice, aresta e face com o mouse (ou por número, pela IA), extrudar (E), inserir (I), chanfro (Ctrl+B), corte em loop (Ctrl+R), espelhar, juntar, preencher e mais. |
-| **Malha da peça inteira** | Puxar faces, esculpir como argila, subdividir até 1,5 milhão de triângulos, relevo de pedra, alisar e simplificar. |
+| **Formas** | Caixa, esfera, cilindro, cone, rosca, cápsula, plano, contorno 2D com espessura, peça torneada, curva por pontos (cabo, trilho, chifre) e texto 3D com acentos. |
+| **Modificadores** | Como os do Blender, em lista e sem estragar a malha original: espelhar, repetir em fila ou em roda, arredondar quinas, engrossar, subdividir, entortar, torcer, afinar e simplificar. |
+| **Otimização pro jogo** | "O que está pesado?" dá nota pra celular e PC e conserta num clique. Versões de longe (LOD) e colisão já chegam prontas na Godot. |
+| **Modo de edição** | Tab na janela, como no Blender: selecionar vértice, aresta e face com o mouse (ou por número, pela IA), extrudar (E), inserir (I), chanfro (Ctrl+B), corte em loop (Ctrl+R), faca (K), espelhar, juntar, preencher e mais. |
+| **Malha da peça inteira** | Esculpir com pincel como argila, puxar faces, subdividir até 1,5 milhão de triângulos, relevo de pedra, alisar e simplificar. |
 | **Texturas** | 12 texturas geradas pelo próprio app (madeira, tábuas, pedra, tijolo, metal, grama, terra, areia, tecido, azulejo e outras), com relevo, que vão junto no `.glb`. |
+| **Suas imagens** | Imagem própria em cor, relevo, aspereza, metal ou brilho; adesivos; peça aberta no plano (UV) com costuras; e o detalhe de um modelo pesado passado pra uma versão leve. |
 | **Materiais inteligentes** | Como no Substance: o app tira da malha as quinas e os cantos (curvatura e oclusão) e põe desgaste nas quinas, sujeira nos cantos e musgo ou poeira em cima. 7 prontos: metal pintado, ferro enferrujado, madeira velha, pedra com musgo, ouro sujo, plástico riscado e tecido sujo, com rugosidade e metal certos no `.glb`. |
 | **Biblioteca** | 16 modelos prontos e editáveis: árvore, pinheiro, arbusto, pedra, cogumelo, terreno, casa, cerca, tocha, caixote, barril, baú, espada, escudo, boneco simples e pessoa (corpo inteiro com rosto, mãos e roupa; você escolhe altura, corpo e cores). |
 | **Pintar com o mouse** | Pincel com cor, tamanho, borda macia e apagar tinta, por cima da cor, da textura ou do desgaste, sem aumentar os triângulos |
 | **Tutorial** | 1 minuto, na primeira vez: colocar, girar, mover, pintar e desfazer fazendo de verdade |
-| **Esqueleto e animação** | Ossos, pele que dobra no cotovelo e no joelho, peças duras presas num osso, animação por quadros-chave e 8 animações prontas (parado, andar, correr, pular, atacar, tomar dano, cair e acenar) pra qualquer personagem com braços e pernas. O personagem sai com uma malha e um esqueleto só. |
+| **Esqueleto e animação** | Ossos, pele que dobra no cotovelo e no joelho, peças duras presas num osso, quadros editados na linha do tempo, mãos e pés que seguem um alvo, expressões de rosto e 14 animações prontas (parado, andar, correr, pular, atacar, tomar dano, cair, acenar, agachado, rolar, nadar, sentado, mirar e defender) pra qualquer personagem com braços e pernas. O personagem sai com uma malha e um esqueleto só. |
+| **Formatos** | Exporta `.glb`, `.gltf`, `.fbx`, `.obj`, `.stl`, `.ply` e `.usdz`; importa `.glb`, `.gltf`, `.fbx`, `.obj`, `.dae`, `.stl` e `.ply`. |
 | **Olho da IA** | Fotos de várias vistas, de uma peça só ou numa pose da animação, e medidas reais de cada peça em cada pose. |
 | **Janela** | Menus, lista da cena, propriedades em abas, linha do tempo, modos material, sólido, arame e raio-X, painéis redimensionáveis e Ajustes (⌘,): cor de destaque, unidade, encaixe, qualidade, câmera e setas da IA. |
 
@@ -136,8 +140,10 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 | `add_prefab` | Modelos prontos da biblioteca |
 | `scatter` | Espalhar: distribui árvores, pedras ou cópias de qualquer objeto em cima do relevo, sem atravessar nada, e troca por outra combinação |
 | `add_light`, `update_light`, `set_ambient` | Luzes de verdade (ponto, foco e sol) que chegam na Godot, e a noite pra ver o efeito na janela e nas fotos |
-| `import_model` | Trazer um modelo de fora (`.glb`, `.gltf` ou `.obj`), com imagens e animação |
+| `import_model` | Trazer um modelo de fora, com imagens, esqueleto, expressões e animação |
 | `get_mesh`, `edit_mesh` | Modo de edição: ler a malha numerada e mover, girar, escalar, extrudar, inserir, chanfrar, corte em loop, subdividir, apagar, juntar, preencher, virar e espelhar |
+| `set_modifiers`, `apply_modifiers` | Ligar, mudar, desligar e aplicar modificadores |
+| `sculpt_strokes`, `repeat_on_curve` | Esculpir com pincel e repetir objetos ao longo de uma curva |
 | `extrude_faces`, `deform_mesh`, `subdivide`, `add_detail`, `smooth_mesh`, `simplify_mesh` | Editar a malha da peça inteira |
 | `transform_objects`, `duplicate_objects`, `group_objects`, `paint_objects`, `delete_objects` | Mexer em várias peças, ou na cena inteira, de uma vez |
 | `paint_strokes`, `clear_paint` | Pintar por cima da peça como um pincel: listra, rosto, mancha, símbolo |
@@ -145,13 +151,16 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 | `mirror` | Espelhar: cópia do outro lado (braço esquerdo vira direito, com ossos e nomes trocados) ou peça igual dos dois lados |
 | `remove_hidden_faces` | Otimizar: tira os polígonos que não aparecem, onde as peças se encontram |
 | `set_texture`, `set_smart_material` | Texturas geradas pelo app e materiais inteligentes, gravados em imagem sem aumentar a malha |
+| `set_image`, `add_decal`, `unwrap_uv`, `check_textures`, `bake_detail`, `set_texture_size` | Imagem própria, adesivo, abrir no plano, medir e passar o detalhe da peça pesada pra leve |
+| `check_weight`, `set_lod`, `set_collision` | Raio-x de peso, versões de longe e forma de colisão |
 | `add_group`, `update_object`, `duplicate_object`, `delete_object`, `clear_scene` | Montar e organizar a cena: brilho e transparência, repetir em fila ou em roda, apoiar em cima de outra peça |
 | `add_bone`, `bind_skin`, `bind_to_bone`, `unbind` | Esqueleto: `bind_skin` prende a pele que dobra, `bind_to_bone` prende peça dura num osso só |
 | `add_ready_animation`, `add_animation`, `delete_animation` | Animações prontas ou quadro a quadro |
+| `get_rig`, `pose_ik`, `get_animation`, `edit_animation`, `shape_key` | Mão e pé que seguem um alvo, editar movimento e expressões |
 | `render_view`, `describe_scene` | Fotos e medidas, pra IA conferir o que fez |
 | `undo`, `redo`, `get_selection`, `select_object` | Histórico e o que a pessoa selecionou na janela |
 | `save_project`, `open_project`, `new_project`, `get_project`, `recover_last_scene` | Salvar e abrir o projeto (.creator) e recuperar a cena se o app fechou sem salvar |
-| `export_glb` | Arquivo pra Godot e Unity |
+| `export_glb`, `export_model` | Arquivo pra Godot e Unity, ou qualquer um dos outros formatos: a cena inteira, só alguns objetos ou um arquivo por objeto |
 
 Toda ferramenta aceita um campo opcional `agent` com o nome da IA. Cada nome ganha a sua seta na janela.
 
@@ -199,6 +208,12 @@ Os `.glb` passam pelo validador oficial do glTF. `CREATORONAI_HEADLESS=1` roda s
 | `src/topology.ts` | Modo de edição: vértices, arestas, faces e as operações. |
 | `src/meshops.ts` | Edição da peça inteira: extrudar, esculpir, subdividir, relevo. |
 | `src/boolean.ts` | Furar, juntar e parte em comum (biblioteca manifold-3d, Apache 2.0). |
+| `src/modifiers.ts` | Modificadores e o encaixe deles na cena. |
+| `src/sculpt.ts`, `src/curve.ts`, `src/text3d.ts` | Escultura, curvas e texto 3D. |
+| `src/lod.ts`, `src/collision.ts`, `src/weight.ts` | Versões de longe, colisão e raio-x de peso. |
+| `src/uv.ts`, `src/images.ts`, `src/detail.ts` | Abrir no plano, imagens e detalhe passado pra leve. |
+| `src/shapes.ts`, `src/animedit.ts` | Expressões e edição de movimento. |
+| `src/viewer/formats/` | Os outros formatos de arquivo. |
 | `src/mirror.ts` | Espelhar peça, grupo e membro com ossos, sem escala negativa. |
 | `src/prefabs.ts` | Receitas da biblioteca de modelos prontos. |
 | `src/scatter.ts` | Espalhar modelos em cima de uma superfície. |
@@ -218,4 +233,4 @@ Veja o [guia de contribuição](CONTRIBUTING.md) e o [histórico de mudanças](C
 
 Projeto original de **[Rafael Domingues](https://github.com/rafaeldominguesdev)**. Se você copiar ou modificar, mantenha o aviso de autoria e use outro nome e outra logo; veja o [NOTICE.md](NOTICE.md).
 
-[MIT](LICENSE): pode usar, modificar e distribuir, mantendo o aviso de autoria.
+[MIT](LICENSE): pode usar, modificar e distribuir, mantendo o aviso de autoria. As letras do texto 3D são uma versão convertida da Liberation Sans, com a [SIL OFL 1.1](static/fontes/LICENCA-LETRAS.txt).

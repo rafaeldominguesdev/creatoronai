@@ -2,6 +2,37 @@
 
 Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [1.1.0] - 2026-12-22
+
+O que o Blender tem e serve pra fazer jogo, leve e operável pela IA.
+
+### Modelar
+- **Modificadores**, em lista e sem estragar a malha original: espelhar, repetir em fila ou em roda, arredondar quinas, engrossar, subdividir, entortar, torcer, afinar e simplificar.
+- **Modelagem fina:** faca, deslizar, ligar, dissolver, ponte e puxar macio no modo de edição.
+- **Curvas** por pontos (cabo, trilho, chifre) com objetos em fila, **texto 3D** com acentos e **escultura** com pincel.
+
+### Otimização
+- "O que está pesado?": nota pra celular e PC, com conserto num clique.
+- Versões de longe (LOD) e colisão que chegam prontas na Godot.
+- Imagens comprimidas (WebP), peças iguais dividindo a mesma malha e janela que só redesenha quando algo muda.
+
+### Texturas
+- Imagem própria (cor, relevo, aspereza, metal e brilho) e adesivos.
+- Abrir a peça no plano (UV), com costuras, xadrez e medidas.
+- Passar o detalhe de um modelo pesado pra uma versão leve e escolher o tamanho das imagens, de 256 a 4096.
+
+### Animação
+- Arrastar mãos, pés e olhar, e o corpo acompanha.
+- Editar quadros na linha do tempo; expressões de rosto; mais 6 animações prontas, 14 no total.
+- Personagem de fora entra com esqueleto, pele, expressões e movimentos.
+
+### Formatos
+- Exportar também em `.gltf`, `.fbx`, `.obj`, `.stl`, `.ply` e `.usdz`.
+- Importar também `.fbx`, `.dae`, `.stl` e `.ply`.
+
+### Corrigido
+- Um erro interno vai pro arquivo `erros.log`, em vez de abrir uma janela de erro.
+
 ## [1.0.0] - 2026-12-22
 
 Primeira versão pública.
@@ -27,4 +58,5 @@ Primeira versão pública.
 - Exportação `.glb`, com opção leve que junta peças e tira faces escondidas.
 - Modo foco em 360°, Ajustes e tutorial de 1 minuto.
 
+[1.1.0]: https://github.com/rafaeldominguesdev/creatoronai/releases/tag/v1.1.0
 [1.0.0]: https://github.com/rafaeldominguesdev/creatoronai/releases/tag/v1.0.0
