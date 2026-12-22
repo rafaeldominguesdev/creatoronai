@@ -672,7 +672,15 @@ export function seatPart(name: string, y: number) {
 
 // Formato que a janela usa pra reconstruir a cena com o ObjectLoader do three.js.
 export function snapshot(): unknown {
-  return withPictures(compile());
+  const data = withPictures(compile()) as any;
+  // A janela também precisa das malhas de origem, pro modo de edição e pra prévia dos modificadores.
+  const have = new Set((data.geometries ?? []).map((g: any) => g.uuid));
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || !hasMods(o) || have.has(o.geometry.uuid)) return;
+    have.add(o.geometry.uuid);
+    data.geometries.push(o.geometry.toJSON());
+  });
+  return data;
 }
 
 function withPictures(ready: THREE.Scene): unknown {

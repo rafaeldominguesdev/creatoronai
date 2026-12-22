@@ -5,6 +5,7 @@ import { centerVerts, faceRings, topology, type Topology } from "../topology.js"
 import type { ToolResult } from "./viewer.js";
 import { icon } from "./icons.js";
 import { shown, stored, unitTag } from "./settings.js";
+import { showSource } from "./modifiers-panel.js";
 
 // Modo de edição da janela: vértices, arestas e faces da peça, com os mesmos números do get_mesh.
 // Tudo que muda a malha passa pelo edit_mesh, a mesma ferramenta da IA.
@@ -62,6 +63,7 @@ export function createEditMode(ctx: EditCtx) {
   let name = "";
   let kind: EditKind = "face";
   let topo: Topology | null = null;
+  let restore: (() => void) | null = null; // volta a mostrar o resultado dos modificadores
   let rawTri: number[] = []; // triângulo da geometria -> triângulo da topologia
   let rawOf: number[][] = []; // vértice soldado -> vértices da geometria
   let wpos: Float32Array = new Float32Array(); // posições soldadas (mexidas durante a prévia)
@@ -383,6 +385,7 @@ export function createEditMode(ctx: EditCtx) {
     active = true;
     name = target.name;
     clearSel();
+    restore = showSource(target);
     rebuild(target);
     overlay.visible = true;
     document.getElementById("vp-mode")!.hidden = false;
@@ -396,6 +399,8 @@ export function createEditMode(ctx: EditCtx) {
     if (!active) return;
     if (ownsGizmo()) ctx.gizmo.detach();
     active = false;
+    restore?.();
+    restore = null;
     ctx.orbit.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
     name = "";
     topo = null;
@@ -417,6 +422,7 @@ export function createEditMode(ctx: EditCtx) {
       return;
     }
     sceneSeq++;
+    restore = showSource(m);
     const before = topo ? topo.pos.length / 3 : -1;
     rebuild(m);
     // Outra fonte (a IA, desfazer) mudou a contagem: os números antigos não valem mais.
@@ -750,6 +756,7 @@ export function createEditMode(ctx: EditCtx) {
         .map(([k, l, ic]) => `<button role="radio" data-emode="${k}" aria-checked="${k === kind}">${icon(ic, 14)}${l}</button>`)
         .join("")}</div>` +
       `<div class="stat-line"><span id="e-count">${countText()}</span><b>${nv.toLocaleString("pt-BR")} vértices · ${nf.toLocaleString("pt-BR")} faces</b></div>` +
+      (restore ? `<p class="note">Esta é a malha original. Ao sair, os modificadores aparecem de novo.</p>` : "") +
       `</div><div class="sec"><div class="sec-title">Operações</div>` +
       opRow(lenField("e-distance", "edit.distance", "Distância", params.distance, 0.01, -100), "e-extrude", "extrudeUp", "Extrudar", "E") +
       opRow(field("e-amount", "Quanto encolhe (0 a 1)", params.amount, 0.05, 0.01, "0.99"), "e-inset", "inset", "Inserir", "I") +

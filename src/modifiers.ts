@@ -1,3 +1,4 @@
+/// <reference path="./meshopt.d.ts" />
 import * as THREE from "three";
 import { MeshoptSimplifier } from "three/examples/jsm/libs/meshopt_simplifier.module.js";
 import { MAX_TRIANGLES } from "./meshops.js";
@@ -522,6 +523,7 @@ interface Stage {
 // Guardados: o resultado pronto e as etapas do caminho (mexer no último modificador não refaz os de cima).
 const results = new Map<string, ModResult & { weight: number }>();
 const stages = new Map<string, Stage & { weight: number }>();
+const inUse = new Set<string>(); // o que a cena mostra agora nunca sai da memória
 const finished = new WeakSet<THREE.BufferGeometry>();
 
 function trim(map: Map<string, { weight: number }>, limit: number, keep?: Set<string>) {
@@ -596,7 +598,7 @@ export function evaluate(s: ModSource): ModResult {
   // "Ainda carregando" não pode ficar guardado como resposta.
   if (canSimplify || !s.modifiers.some((m) => m.type === "decimate" && !m.off)) {
     results.set(key, made);
-    trim(results, 4_000_000, new Set([key]));
+    trim(results, 2_000_000, new Set([key, ...inUse]));
   } else for (let n = 1; n <= s.modifiers.length; n++) stages.delete(stageKey(s, n));
   return made;
 }
@@ -634,13 +636,14 @@ export function asShown<T>(roots: THREE.Object3D | THREE.Object3D[], run: () => 
 
 // Na cópia da cena que vai ser desenhada ou exportada.
 export function applyModifiers(out: THREE.Object3D) {
+  inUse.clear();
   out.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || !hasMods(o)) return;
     const source = o.geometry.uuid;
+    inUse.add(resultKey(sourceOf(o)));
     const r = resultOf(o);
     o.geometry = r.geometry;
-    const { polys: _, ...rest } = o.userData;
-    o.userData = { ...rest, modSource: source, ...(r.notes.length ? { modNotes: r.notes } : {}) };
+    o.userData = { ...o.userData, modSource: source, ...(r.notes.length ? { modNotes: r.notes } : {}) };
   });
 }
 

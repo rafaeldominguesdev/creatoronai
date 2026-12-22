@@ -7,6 +7,9 @@ export type View = "front" | "back" | "left" | "right" | "top" | "bottom" | "iso
 // Guarda as malhas da última cena: as que não mudaram chegam só com o número e são reaproveitadas.
 class SceneLoader extends THREE.ObjectLoader {
   private last: Record<string, THREE.BufferGeometry> = {};
+  geometry(uuid: string) {
+    return this.last[uuid];
+  }
   parseGeometries(json: any, ...rest: any[]): any {
     const list = (json ?? []) as { uuid: string; known?: boolean }[];
     const map = (super.parseGeometries as any)(list.filter((g) => !g.known), ...rest) as Record<string, any>;
@@ -20,6 +23,8 @@ class SceneLoader extends THREE.ObjectLoader {
   }
 }
 const loader = new SceneLoader();
+// Malha que veio na cena sem aparecer (a de origem de uma peça com modificadores).
+export const sentGeometry = (uuid: string): THREE.BufferGeometry | undefined => loader.geometry(uuid);
 
 // Grade infinita desenhada no shader: linhas finas a cada 10 cm, fortes a cada metro, eixos X e Z coloridos, some com a distância.
 function makeGrid(): THREE.Mesh {
