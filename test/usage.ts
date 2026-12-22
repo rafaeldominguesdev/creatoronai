@@ -191,6 +191,32 @@ await must("undo");
 await must("undo");
 assert.match(await must("describe_scene"), /36 triângulos/);
 
+// Várias peças de uma vez, inclusive dentro de grupo girado: andam o mesmo tanto no mundo, e a ordem e o lugar dos outros não mudam.
+await must("new_project", { discard: true });
+await must("add_group", { name: "girado", position: [2, 0, 0], rotation: [0, 90, 0] });
+for (const [name, parent, x] of [["p1", "girado", 0], ["p2", "girado", 1], ["p3", undefined, -2], ["p4", undefined, -4]] as const)
+  await must("add_shape", { name, parent, shape: { type: "box" }, position: [x, 0.5, 0] });
+const lugar = async (n: string) => (await must("describe_scene", { target: n })).match(/ de (\[[^\]]+\]) a/)![1];
+assert.equal(await lugar("p2"), "[1.5, 0, -1.5]");
+await must("transform_objects", { names: ["p2", "p3"], move: [1, 0, 2] });
+assert.equal(await lugar("p2"), "[2.5, 0, 0.5]");
+assert.equal(await lugar("p3"), "[-1.5, 0, 1.5]");
+assert.equal(await lugar("p1"), "[1.5, 0, -0.5]");
+const antes = await must("describe_scene");
+await must("duplicate_objects", { names: ["p1", "p3"], newName: "par" });
+await must("delete_objects", { names: ["par"] });
+assert.equal(await must("describe_scene"), antes, "copiar e apagar a cópia não mexe nos originais");
+await must("group_objects", { names: ["p1", "p3", "girado"], newName: "junto" });
+assert.equal(await lugar("p2"), "[2.5, 0, 0.5]", "agrupar não tira do lugar, e p1 vai dentro do grupo dele");
+await must("paint_objects", { names: ["junto"], color: "#00ff00" });
+assert.equal((await must("describe_scene")).match(/cor #00ff00/g)!.length, 3);
+await must("delete_objects", { names: ["p4", "p3"] });
+assert.doesNotMatch(await must("describe_scene"), /p3|p4/);
+await mustFail("delete_objects", { names: ["p1", "nada"] }, "Não existe");
+assert.match(await must("describe_scene"), /p1/, "nome errado não apaga nada");
+await must("select_object", { names: ["p1", "p2"] });
+assert.equal(await must("get_selection"), "Selecionados (2): p1, p2");
+
 await client.close();
 await rm(dir, { recursive: true, force: true });
 console.log("ok: tropeços de uso real");

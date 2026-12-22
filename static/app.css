@@ -417,8 +417,8 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .sel-bar button { height: 30px; padding: 0 10px; display: flex; align-items: center; gap: 6px; border: 0; border-radius: var(--r-2); background: transparent; color: var(--text); }
 .sel-bar button .i { color: var(--text-2); }
 .sel-bar button:hover { background: var(--bg-3); }
-.sel-bar button.on { background: var(--accent-weak); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
-.sel-bar button.on .i { color: var(--accent); }
+.sel-bar button.on, .sel-bar button[aria-pressed="true"] { background: var(--accent-weak); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.sel-bar button.on .i, .sel-bar button[aria-pressed="true"] .i { color: var(--accent); }
 .sel-bar #sel-parent { height: 22px; padding: 0 8px; border: 1px solid var(--line-strong); color: var(--text-2); }
 #tool-all[aria-pressed="false"] { color: var(--text-2); }
 #tool-all[aria-pressed="true"] { background: var(--accent-weak); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }

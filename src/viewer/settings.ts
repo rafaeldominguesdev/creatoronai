@@ -198,7 +198,7 @@ export function startSettings(h: SettingsHooks) {
 
   const shortcuts: [string, [string, string][]][] = [
     ["Geral", [["⌘,", "Ajustes"], ["⌘Z", "Desfazer"], ["⇧⌘Z", "Refazer"], ["⌘E", "Exportar .glb"], ["Esc", "Fechar menu ou desmarcar"]]],
-    ["Objetos", [["A  ⌘A", "Selecionar tudo"], ["⇧A", "Adicionar forma, grupo ou osso"], ["⇧D", "Duplicar"], ["X  ⌫", "Apagar"], ["Q", "Selecionar"], ["G", "Mover"], ["R", "Girar"], ["S", "Escalar"]]],
+    ["Objetos", [["A  ⌘A", "Selecionar tudo"], ["⇧ + clique", "Somar ou tirar uma peça"], ["⇧ + arrastar", "Escolher várias com um retângulo"], ["⌘G", "Juntar num grupo"], ["⇧A", "Adicionar forma, grupo ou osso"], ["⇧D", "Duplicar"], ["X  ⌫", "Apagar"], ["Q", "Selecionar"], ["G", "Mover"], ["R", "Girar"], ["S", "Escalar"]]],
     ["Vista", [["F", "Enquadrar a seleção"], ["/", "Modo foco: só o elemento, em 360°"], ["← →", "Girar em volta (no foco)"], ["↑ ↓", "Subir e descer (no foco)"], ["1", "Frente"], ["3", "Lado"], ["7", "Topo"], ["0", "Perspectiva"], ["Z", "Trocar o modo de visualização"], ["B", "Mostrar ou esconder ossos"]]],
     ["Modo de edição", [["Tab", "Entrar ou sair"], ["1  2  3", "Vértice, aresta, face"], ["A", "Selecionar tudo ou nada"], ["⇧ + clique", "Somar ou tirar da seleção"], ["E", "Extrudar"], ["I", "Inserir"], ["⌃B", "Chanfrar"], ["⌃R", "Corte em loop"], ["X", "Apagar"], ["M", "Juntar"], ["F", "Preencher"], ["⇧N", "Virar"]]],
     ["Animação", [["Espaço", "Tocar ou pausar"]]],

@@ -10,8 +10,11 @@ import {
   checkpoint,
   lightStats,
   removeHiddenFaces,
-  transformAll,
-  duplicateAll,
+  transformMany,
+  duplicateMany,
+  groupMany,
+  paintMany,
+  deleteMany,
   clearScene,
   deleteAnimation,
   deleteObject,
@@ -765,34 +768,69 @@ export function createToolbox(hooks: Hooks): Toolbox {
     return `"${name}" apagado (${n} objeto${n > 1 ? "s" : ""}).`;
   });
 
+  const namesField = z.array(z.string()).min(1).describe("Nomes dos objetos ou grupos");
+  const plural = (n: number) => `${n} ${n === 1 ? "objeto" : "objetos"}`;
+
   define(
-    "transform_all",
+    "transform_objects",
     "change",
-    "Move, gira ou muda o tamanho da cena inteira de uma vez, como se fosse uma peça só (animações vão junto). " +
+    "Move, gira ou muda o tamanho de vários objetos de uma vez, como se fossem uma peça só (animações vão junto). Sem names, a cena inteira. " +
       "Ex.: deixar tudo com metade do tamanho: scale 0.5. O giro e o tamanho são em volta de pivot.",
     {
-      move: vec3.optional().describe("Quanto andar em X, Y, Z, em metros"),
+      names: namesField.optional(),
+      move: vec3.optional().describe("Quanto andar em X, Y, Z do mundo, em metros"),
       rotate: vec3.optional().describe("Quanto girar em X, Y, Z, em graus"),
       scale: z.number().min(0.001).max(1000).optional().describe("Vezes o tamanho atual, igual em todos os lados"),
-      pivot: vec3.optional().describe("Ponto do mundo que fica parado no giro e no tamanho (padrão: o meio da base da cena)"),
+      pivot: vec3.optional().describe("Ponto do mundo que fica parado no giro e no tamanho (padrão: o meio da base deles)"),
     },
     (args) => {
       if (!args.move && !args.rotate && args.scale === undefined) throw new Error("Diga o que mudar: move, rotate ou scale");
-      transformAll(args);
-      return `Cena inteira atualizada.\n${describeScene(undefined, 0)}`;
+      const n = transformMany(args);
+      return `${args.names ? plural(n) : "Cena inteira"} no lugar novo.\n${describeScene(undefined, 0)}`;
     },
   );
 
   define(
-    "duplicate_all",
+    "duplicate_objects",
     "change",
-    "Copia a cena inteira, com tudo dentro. A cópia vem num grupo novo, ao lado da original.",
-    { newName: z.string().optional().describe("Nome do grupo da cópia"), step: vec3.optional().describe("Distância da original, em metros (padrão: ao lado, em X)") },
-    ({ newName, step }) => {
-      const copy = duplicateAll(newName ?? freeName("copia"), step);
-      return `"${copy.name}" criado: cópia da cena inteira.`;
+    "Copia vários objetos de uma vez, ou a cena inteira se names não vier. As cópias vêm num grupo novo, ao lado dos originais.",
+    {
+      names: namesField.optional(),
+      newName: z.string().optional().describe("Nome do grupo das cópias"),
+      step: vec3.optional().describe("Distância dos originais, em metros (padrão: ao lado, em X)"),
+    },
+    ({ names, newName, step }) => {
+      const copy = duplicateMany(newName ?? freeName("copia"), names, step);
+      return `"${copy.name}" criado: cópia de ${names ? plural(copy.children.length) : "toda a cena"}.`;
     },
   );
+
+  define(
+    "group_objects",
+    "change",
+    "Junta vários objetos num grupo novo, sem tirar nada do lugar. A origem do grupo fica no meio da base deles.",
+    { names: namesField, newName: z.string().optional().describe("Nome do grupo") },
+    ({ names, newName }) => {
+      const g = groupMany(names, newName ?? freeName("grupo"));
+      return `"${g.name}" criado com ${plural(g.children.length)}.`;
+    },
+  );
+
+  define(
+    "paint_objects",
+    "change",
+    "Põe a mesma cor ou material em várias peças de uma vez, inclusive todas as de dentro de um grupo. Só os campos enviados mudam.",
+    { names: namesField, color: z.string().optional(), metalness: z.number().min(0).max(1).optional(), roughness: z.number().min(0).max(1).optional(), ...look },
+    ({ names, color, metalness, roughness, emissive, opacity }) => {
+      if ([color, metalness, roughness, emissive, opacity].every((v) => v === undefined)) throw new Error("Diga o que mudar: color, metalness, roughness, emissive ou opacity");
+      const n = paintMany(names, { color, metalness, roughness, emissive, opacity });
+      return `Material mudado em ${n} ${n === 1 ? "peça" : "peças"}.`;
+    },
+  );
+
+  define("delete_objects", "change", "Apaga vários objetos ou grupos de uma vez, com tudo que estiver dentro.", { names: namesField }, ({ names }) => {
+    return `${plural(deleteMany(names))} apagados.`;
+  });
 
   define("clear_scene", "change", "Apaga tudo e começa uma cena nova.", {}, () => {
     clearScene();
@@ -916,7 +954,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
 
   define("get_selection", "read", "Diz qual objeto a pessoa selecionou na janela (ou nenhum).", {}, () => {
     const sel = hooks.getSelection();
-    if (sel === "*") return "Tudo selecionado: a cena inteira (use transform_all, duplicate_all ou clear_scene).";
+    if (sel === "*") return "Tudo selecionado: a cena inteira (use transform_objects ou duplicate_objects sem names, ou clear_scene).";
+    if (sel?.includes("\n")) return `Selecionados (${sel.split("\n").length}): ${sel.split("\n").join(", ")}`;
     return sel ? `Selecionado: ${sel}` : "Nada selecionado.";
   });
 
@@ -924,8 +963,13 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "select_object",
     "read",
     "Seleciona um objeto na janela pra mostrar à pessoa do que você está falando. name vazio desmarca; \"*\" seleciona a cena inteira.",
-    { name: z.string().default("") },
-    ({ name }) => {
+    { name: z.string().default(""), names: namesField.optional().describe("Pra selecionar vários de uma vez, no lugar de name") },
+    ({ name, names }) => {
+      if (names) {
+        for (const n of names) if (!scene.getObjectByName(n)) throw new Error(`Não existe objeto chamado "${n}"`);
+        hooks.setSelection([...new Set(names)].join("\n"));
+        return `${plural(new Set(names).size)} na seleção da janela.`;
+      }
       if (name === "*") {
         hooks.setSelection("*");
         return "Cena inteira selecionada na janela.";

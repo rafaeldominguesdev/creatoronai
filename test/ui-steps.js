@@ -572,5 +572,42 @@
   await window.creator.invoke("undo", {});
   await wait(300);
 
+  // Várias peças: Shift soma, o retângulo pega, arrastar move só as escolhidas, juntar vira grupo.
+  await window.creator.invoke("new_project", { discard: true });
+  for (const [name, x] of [["um", -2], ["dois", 0], ["tres", 2]]) await window.creator.invoke("add_shape", { name, shape: { type: "box" }, position: [x, 0.5, 0] });
+  await wait(300);
+  const row = (n, o = {}) => document.querySelector(`#outliner [data-name="${n}"]`).dispatchEvent(new MouseEvent("click", { bubbles: true, ...o }));
+  row("um");
+  row("dois", { shiftKey: true });
+  await wait(100);
+  check("Shift + clique soma peças", $("#sel-name").textContent === "2 selecionados" && !$("#sel-group").hidden, $("#sel-name").textContent);
+  $("#sel-bar [data-tool=translate]").click();
+  const xs = async () => [...(await text("describe_scene")).matchAll(/- (um|dois|tres) .*?pos \[([^,]+),/g)].map((m) => Number(m[2]));
+  const x0 = await xs();
+  await dragPivot(100, 0);
+  const x1 = await xs();
+  check("arrastar move só as escolhidas", x1[0] !== x0[0] && Math.abs(x1[0] - x0[0] - (x1[1] - x0[1])) < 0.002 && x1[2] === x0[2], JSON.stringify([x0, x1]));
+  row("dois", { shiftKey: true });
+  await wait(100);
+  check("Shift + clique de novo tira a peça", $("#sel-name").textContent === "um");
+  key("Escape");
+  $("#sel-many").click();
+  row("dois");
+  row("tres");
+  await wait(100);
+  check("Escolher várias funciona sem teclado", $("#sel-name").textContent === "2 selecionados" && $("#sel-hint").textContent.includes("Clique em cada peça"));
+  key("Escape");
+  const area = canvas.getBoundingClientRect();
+  const pt = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: 1, shiftKey: true, pointerId: 1, pointerType: "mouse", bubbles: true }));
+  pt("pointerdown", area.left + 5, area.top + 5);
+  pt("pointermove", area.left + 60, area.top + 60);
+  pt("pointermove", area.right - 5, area.bottom - 5);
+  pt("pointerup", area.right - 5, area.bottom - 5);
+  await wait(200);
+  check("retângulo com Shift pega as peças", $("#sel-name").textContent === "3 selecionados" && $("#boxsel").hidden, $("#sel-name").textContent);
+  $("#sel-group").click();
+  await wait(400);
+  check("Juntar vira um grupo só", $("#sel-name").textContent === "grupo" && /grupo \(grupo\)/.test(await text("describe_scene")) && document.querySelectorAll("#outliner .row").length === 4, $("#sel-name").textContent);
+
   return checks;
 })();

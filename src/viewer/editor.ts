@@ -135,11 +135,13 @@ export function startEditor() {
 
   // Estado
   let selected: string | null = null;
-  // Cena inteira selecionada: as setas mexem num ponto no meio dela, e a cena acompanha.
+  // Tudo ou várias peças: as setas mexem num ponto no meio delas, e elas acompanham.
   let all = false;
+  let many: string[] = [];
+  let adding = false;
   const pivot = new THREE.Object3D();
   world.add(pivot);
-  let allDrag: { start: THREE.Vector3; base: THREE.Matrix4 } | null = null;
+  let allDrag: { start: THREE.Vector3; parts: { o: THREE.Object3D; base: THREE.Matrix4; up: THREE.Matrix4 }[] } | null = null;
   let tool: Tool = "translate";
   let clips: THREE.AnimationClip[] = [];
   let mixer: THREE.AnimationMixer | null = null;
@@ -204,44 +206,91 @@ export function startEditor() {
   // Seleção
   function select(name: string | null, fromMain = false) {
     all = name === "*" && content.children.length > 0;
-    selected = name && obj(name) ? name : null;
+    many = name?.includes("\n") ? outermost(name.split("\n").filter((n) => obj(n))) : [];
+    if (many.length === 1) [name, many] = [many[0], []];
+    selected = name && !many.length && obj(name) ? name : null;
     if (edit.active && selected !== edit.name) edit.exit();
     const o = obj(selected);
     // Em foco a peça fica limpa, sem contorno nem setas; escolher algo de fora leva o foco pra lá.
     if (focus.active && selected && focus.name !== null && selected !== focus.name && !focus.contains(selected)) focus.enter(selected);
-    outline.selectedObjects = all && !focus.active ? [...content.children] : o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
+    outline.selectedObjects = several() && !focus.active ? targets() : o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
     // Peça presa em osso é movida pelo osso; a malha de pele não tem transformação própria.
     if (edit.active) editChanged();
-    else if (all && tool !== "select" && !focus.active) attachAll();
+    else if (several() && tool !== "select" && !focus.active) attachAll();
     else if (o && tool !== "select" && !isSkinned(o) && !focus.active) gizmo.attach(o);
     else gizmo.detach();
-    if (!edit.active) $("vp-sel").textContent = all ? "Tudo selecionado" : selected ?? "";
-    if (!fromMain) window.creator.setSelection(all ? "*" : selected);
+    if (!edit.active) $("vp-sel").textContent = several() ? manyLabel() : selected ?? "";
+    if (!fromMain) window.creator.setSelection(current());
     renderOutliner();
     renderProps();
     renderSelBar();
   }
-  const current = () => (all ? "*" : selected);
+  const several = () => all || many.length > 1;
+  const current = () => (all ? "*" : many.length ? many.join("\n") : selected);
+  const manyLabel = () => (all ? "Tudo selecionado" : `${many.length} selecionados`);
+  const targets = () => (all ? [...content.children] : many.map((n) => obj(n)!).filter(Boolean));
+
+  // Quem já está dentro de um grupo escolhido não entra de novo.
+  function outermost(names: string[]): string[] {
+    const set = new Set(names);
+    return [...set].filter((n) => {
+      for (let p = obj(n)?.parent; p; p = p.parent) if (set.has(p.name)) return false;
+      return true;
+    });
+  }
+  // Soma ou tira uma peça da seleção.
+  function toggleIn(name: string) {
+    const now = many.length ? many : selected ? [selected] : [];
+    const near = (a: string, b: string) => {
+      for (let p = obj(a)?.parent; p; p = p.parent) if (p.name === b) return true;
+      return false;
+    };
+    select(now.includes(name) ? now.filter((n) => n !== name).join("\n") : [...now.filter((n) => !near(name, n) && !near(n, name)), name].join("\n"));
+  }
+  // Peças com o meio dentro do retângulo; grupo todo dentro vira o grupo.
+  function boxPick(x0: number, y0: number, x1: number, y1: number) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    const hit = new Set<THREE.Object3D>();
+    world.updateMatrixWorld(true);
+    content.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || !o.visible) return;
+      const c = new THREE.Box3().setFromObject(o).getCenter(new THREE.Vector3()).project(camera);
+      const x = rect.left + ((c.x + 1) / 2) * rect.width;
+      const y = rect.top + ((1 - c.y) / 2) * rect.height;
+      if (c.z < 1 && x >= x0 && x <= x1 && y >= y0 && y <= y1) hit.add(o);
+    });
+    const names: string[] = [];
+    const visit = (o: THREE.Object3D): void => {
+      const meshes: THREE.Object3D[] = [];
+      o.traverse((c) => c instanceof THREE.Mesh && meshes.push(c));
+      if (meshes.length && meshes.every((m) => hit.has(m))) names.push(o.name);
+      else {
+        if (hit.has(o)) names.push(o.name);
+        else for (const c of o.children) visit(c);
+      }
+    };
+    for (const c of content.children) visit(c);
+    const now = many.length ? many : selected ? [selected] : [];
+    if (names.length) select([...new Set([...now, ...names])].join("\n"));
+  }
 
   function attachAll() {
     if (allDrag) return;
     world.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(content);
-    if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3());
+    const box = new THREE.Box3();
+    for (const o of targets()) box.expandByObject(o);
+    if (box.isEmpty()) box.setFromCenterAndSize(targets()[0]?.getWorldPosition(new THREE.Vector3()) ?? new THREE.Vector3(), new THREE.Vector3());
     box.getCenter(pivot.position);
-    // O tamanho muda a partir da base, pra cena não afundar no chão.
+    // O tamanho muda a partir da base, pra nada afundar no chão.
     if (tool === "scale") pivot.position.y = box.min.y;
     pivot.quaternion.identity();
     pivot.scale.set(1, 1, 1);
     pivot.updateMatrixWorld(true);
     gizmo.attach(pivot);
   }
-  function resetContent() {
-    content.matrixAutoUpdate = true;
-    content.position.set(0, 0, 0);
-    content.quaternion.identity();
-    content.scale.set(1, 1, 1);
-    content.updateMatrixWorld(true);
+  function startDragAll() {
+    world.updateMatrixWorld(true);
+    allDrag = { start: pivot.position.clone(), parts: targets().map((o) => ({ o, base: o.matrix.clone(), up: o.parent!.matrixWorld.clone() })) };
   }
   function dragAll() {
     if (!allDrag) return;
@@ -249,10 +298,12 @@ export function startEditor() {
     const s = pivot.scale.toArray().reduce((a, b) => (Math.abs(b - 1) > Math.abs(a - 1) ? b : a), 1);
     pivot.scale.setScalar(Number.isFinite(s) ? Math.min(100, Math.max(0.01, s)) : 1);
     pivot.updateMatrix();
-    const m = pivot.matrix.clone().multiply(new THREE.Matrix4().makeTranslation(allDrag.start.clone().negate())).multiply(allDrag.base);
-    content.matrixAutoUpdate = false;
-    content.matrix.copy(m);
-    content.updateMatrixWorld(true);
+    const m = pivot.matrix.clone().multiply(new THREE.Matrix4().makeTranslation(allDrag.start.clone().negate()));
+    for (const { o, base, up } of allDrag.parts) {
+      o.matrixAutoUpdate = false;
+      o.matrix.copy(up).invert().multiply(m).multiply(up).multiply(base);
+      o.updateMatrixWorld(true);
+    }
   }
   async function endDragAll() {
     const d = allDrag;
@@ -260,8 +311,18 @@ export function startEditor() {
     if (!d) return;
     pivot.updateMatrix();
     if (pivot.matrix.equals(new THREE.Matrix4().makeTranslation(d.start))) return;
-    const res = await run("transform_all", { move: vec(pivot.position.clone().sub(d.start)), rotate: degs(pivot.rotation), scale: pivot.scale.x, pivot: d.start.toArray() });
-    if (!res) resetContent();
+    const res = await run("transform_objects", {
+      names: all ? undefined : many,
+      move: vec(pivot.position.clone().sub(d.start)),
+      rotate: degs(pivot.rotation),
+      scale: pivot.scale.x,
+      pivot: d.start.toArray(),
+    });
+    if (res) return;
+    for (const { o, base } of d.parts) {
+      o.matrix.copy(base);
+      o.updateMatrixWorld(true);
+    }
   }
 
   function selectEverything() {
@@ -275,6 +336,20 @@ export function startEditor() {
   const toggleAll = () => (all ? select(null) : selectEverything());
   $("tool-all").addEventListener("click", toggleAll);
   $("sel-all").addEventListener("click", toggleAll);
+  $("sel-many").addEventListener("click", () => {
+    adding = !adding;
+    renderSelBar();
+  });
+  $("sel-group").addEventListener("click", () => void groupSelected());
+  async function groupSelected() {
+    if (!several()) return;
+    const n = createdName(await run("group_objects", { names: targets().map((o) => o.name) }));
+    if (n) {
+      adding = false;
+      select(n);
+      toast(`Agora é um grupo só: ${n}`);
+    }
+  }
   $("sel-dup").addEventListener("click", () => void duplicate());
   $("sel-del").addEventListener("click", () => void remove());
   $("sel-360").addEventListener("click", () => toggleFocus());
@@ -295,13 +370,17 @@ export function startEditor() {
   };
   function renderSelBar() {
     const o = obj(selected);
-    const any = all || Boolean(o);
+    const any = several() || Boolean(o);
     $("tool-all").setAttribute("aria-pressed", String(all));
     $("sel-bar").hidden = edit.active || focus.active || !content.children.length;
     $("sel-actions").hidden = !any;
     $("sel-name").hidden = !any;
-    $("sel-name").textContent = all ? "Tudo selecionado" : selected ?? "";
-    $("sel-hint").textContent = !any ? "Clique numa peça pra mexer nela, ou pegue tudo de uma vez" : isSkinned(o) ? "Esta peça segue um osso: mova o osso" : hints[tool];
+    $("sel-name").textContent = several() ? manyLabel() : selected ?? "";
+    $("sel-many").setAttribute("aria-pressed", String(adding));
+    $("sel-many").hidden = all;
+    $("sel-360").hidden = many.length > 0;
+    $("sel-group").hidden = !several();
+    $("sel-hint").textContent = adding ? "Clique em cada peça que você quer; clique de novo pra tirar" : !any ? "Clique numa peça pra mexer nela, ou pegue tudo de uma vez" : isSkinned(o) ? "Esta peça segue um osso: mova o osso" : hints[tool];
     $("sel-all-label").textContent = all ? "Desmarcar" : "Selecionar tudo";
     const up = o ? (o.userData.source?.parent as string | undefined) || (o.parent !== content ? o.parent?.name : "") : "";
     const parent = $("sel-parent");
@@ -341,7 +420,7 @@ export function startEditor() {
     }
     if (e.value) {
       stopAnimation();
-      if (all) allDrag = { start: pivot.position.clone(), base: content.matrix.clone() };
+      if (gizmo.object === pivot) startDragAll();
       return;
     }
     if (gizmo.object === pivot || allDrag) return void endDragAll();
@@ -357,6 +436,41 @@ export function startEditor() {
     down = { x: e.clientX, y: e.clientY };
     edit.pointerDown(e);
   });
+  // Segurar Shift e arrastar desenha um retângulo em volta das peças.
+  const boxEl = $("boxsel");
+  renderer.domElement.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!e.shiftKey || e.button !== 0 || edit.active || focus.active || gizmo.axis) return;
+      orbit.enabled = false;
+      const host = renderer.domElement.getBoundingClientRect();
+      const [x0, y0] = [e.clientX, e.clientY];
+      let moved = false;
+      const move = (ev: PointerEvent) => {
+        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+        moved = true;
+        boxEl.hidden = false;
+        Object.assign(boxEl.style, {
+          left: `${Math.min(x0, ev.clientX) - host.left}px`,
+          top: `${Math.min(y0, ev.clientY) - host.top}px`,
+          width: `${Math.abs(ev.clientX - x0)}px`,
+          height: `${Math.abs(ev.clientY - y0)}px`,
+        });
+      };
+      const up = (ev: PointerEvent) => {
+        removeEventListener("pointermove", move);
+        removeEventListener("pointerup", up);
+        removeEventListener("pointercancel", up);
+        orbit.enabled = true;
+        boxEl.hidden = true;
+        if (moved && ev.type === "pointerup") boxPick(Math.min(x0, ev.clientX), Math.min(y0, ev.clientY), Math.max(x0, ev.clientX), Math.max(y0, ev.clientY));
+      };
+      addEventListener("pointermove", move);
+      addEventListener("pointerup", up);
+      addEventListener("pointercancel", up);
+    },
+    true,
+  );
   renderer.domElement.addEventListener("pointerup", (e) => {
     if (!down || gizmo.dragging) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
@@ -368,6 +482,10 @@ export function startEditor() {
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     const hit = ray.intersectObjects(content.children, true).find((h) => h.object.visible);
+    if (e.shiftKey || adding) {
+      if (hit) toggleIn(hit.object.name);
+      return;
+    }
     select(hit ? hit.object.name : null);
   });
   // Câmera desliza até o enquadramento novo em vez de pular; mexer com o mouse cancela.
@@ -440,7 +558,6 @@ export function startEditor() {
     const t = action?.time ?? 0;
     gizmo.detach();
     allDrag = null;
-    resetContent();
     clips = loadInto(content, data);
     applyTextures(content);
     applyShading();
@@ -462,7 +579,7 @@ export function startEditor() {
       glideTo((cam) => frame(cam, box, "iso", 1.35));
     }
     renderTimeline(playingClip, t);
-    select(selection ?? (all ? "*" : selected && obj(selected) ? selected : null), true);
+    select(selection ?? current(), true);
     renderHistory();
     renderCount();
   });
@@ -487,6 +604,7 @@ export function startEditor() {
     const tree = $("outliner");
     const kids = effectiveChildren();
     const rows: string[] = [];
+    const picked = new Set(many);
     const walk = (o: THREE.Object3D, depth: number) => {
       const children = kids.get(o) ?? [];
       const k = kindOf(o);
@@ -496,7 +614,7 @@ export function startEditor() {
         : `<span class="tw"></span>`;
       const meta = o.userData.bone ? `${icon("link", 12)}` : "";
       rows.push(
-        `<div class="row${o.name === selected || all ? " sel" : ""}" role="treeitem" aria-selected="${o.name === selected || all}" data-name="${esc(o.name)}" style="padding-left:${6 + depth * 14}px">` +
+        `<div class="row${o.name === selected || all || picked.has(o.name) ? " sel" : ""}" role="treeitem" aria-selected="${o.name === selected || all || picked.has(o.name)}" data-name="${esc(o.name)}" style="padding-left:${6 + depth * 14}px">` +
           `${twisty}<span class="ic">${icon(k.icon, 14)}</span><span class="nm">${esc(o.name)}</span><span class="meta">${meta}</span></div>`,
       );
       if (open) for (const c of children) walk(c, depth + 1);
@@ -515,7 +633,9 @@ export function startEditor() {
       return;
     }
     const row = t.closest<HTMLElement>(".row");
-    if (row) select(row.dataset.name!);
+    if (!row) return;
+    if (e.shiftKey || e.metaKey || adding) toggleIn(row.dataset.name!);
+    else select(row.dataset.name!);
   });
   $("outliner").addEventListener("dblclick", (e) => {
     const row = (e.target as HTMLElement).closest<HTMLElement>(".row");
@@ -611,11 +731,26 @@ export function startEditor() {
     lathe: [["segments", "Segmentos", 1]],
   };
 
+  // Várias peças: a cor muda em todas.
+  function manyPanel() {
+    let color = "#bdbdc2";
+    targets()[0]?.traverse((o) => {
+      if (o instanceof THREE.Mesh) color = `#${realMats(o)[0].color.getHexString()}`;
+    });
+    return `<div class="sec"><div class="sec-title">${manyLabel()}</div><div class="prow"><span class="lbl">Cor de todas</span><input type="color" id="many-color" value="${color}" aria-label="Cor de todas as peças"></div></div>`;
+  }
+  function wireMany() {
+    document.getElementById("many-color")?.addEventListener("change", (e) => {
+      void run("paint_objects", { names: targets().map((o) => o.name), color: (e.target as HTMLInputElement).value });
+    });
+  }
+
   function renderProps() {
     const body = $("props");
     const o = obj(selected);
     if (!o) {
-      body.innerHTML = sceneInfo();
+      body.innerHTML = (several() ? manyPanel() : "") + sceneInfo();
+      wireMany();
       $("ptabs").innerHTML = "";
       return;
     }
@@ -1027,11 +1162,11 @@ export function startEditor() {
   }
 
   async function duplicate() {
-    if (all) {
-      const copy = createdName(await run("duplicate_all"));
+    if (several()) {
+      const copy = createdName(await run("duplicate_objects", { names: all ? undefined : many }));
       if (!copy) return;
       select(copy);
-      return toast(`Cópia de tudo criada ao lado: ${copy}`);
+      return toast(`Cópia criada ao lado: ${copy}`);
     }
     if (!selected) return;
     const res = await run("duplicate_object", { name: selected });
@@ -1046,6 +1181,10 @@ export function startEditor() {
   async function remove() {
     if (all) {
       if (await run("clear_scene")) toast("Tudo apagado. ⌘Z traz de volta.");
+      return;
+    }
+    if (many.length) {
+      if (await run("delete_objects", { names: many })) toast("Apagados. ⌘Z traz de volta.");
       return;
     }
     if (!selected) return;
@@ -1195,7 +1334,7 @@ export function startEditor() {
     const o = obj(selected);
     return o instanceof THREE.Mesh ? o : null;
   };
-  const hasSel = () => all || Boolean(obj(selected));
+  const hasSel = () => several() || Boolean(obj(selected));
   const meshOp = (tool: string, args: Record<string, unknown>) => () => {
     const m = meshSel();
     if (m) void run(tool, { name: m.name, ...args });
@@ -1223,6 +1362,7 @@ export function startEditor() {
       { label: "Refazer", key: "⇧⌘Z", icon: "redo", run: () => void run("redo"), enabled: () => Boolean(history.redo) },
       { sep: true },
       { label: "Selecionar tudo", key: "⌘A", icon: "selectAll", run: selectEverything },
+      { label: "Juntar num grupo", key: "⌘G", icon: "group", run: () => void groupSelected(), enabled: several },
       { label: "Duplicar", key: "⇧D", icon: "copy", run: () => void duplicate(), enabled: hasSel },
       { label: "Apagar", key: "X", icon: "trash", run: () => void remove(), enabled: hasSel },
       { label: "Desmarcar", key: "Esc", run: () => select(null), enabled: hasSel },
@@ -1539,8 +1679,11 @@ export function startEditor() {
     update_object: "ajustando",
     update_shape: "mudando medidas de",
     duplicate_object: "duplicando",
-    transform_all: "mexendo na cena inteira",
-    duplicate_all: "copiando tudo",
+    transform_objects: "mexendo em várias peças",
+    duplicate_objects: "copiando várias peças",
+    group_objects: "juntando num grupo",
+    paint_objects: "pintando várias peças",
+    delete_objects: "apagando várias peças",
     delete_object: "apagando",
     bind_to_bone: "prendendo",
     unbind: "soltando",
@@ -1644,13 +1787,16 @@ export function startEditor() {
     update_object: "mudou",
     update_shape: "mudou medidas de",
     duplicate_object: "duplicou",
-    transform_all: "mexeu na cena inteira",
+    transform_objects: "mexeu em várias peças",
+    group_objects: "juntou num grupo",
+    paint_objects: "pintou várias peças",
+    delete_objects: "apagou várias peças",
     save_project: "salvou o projeto",
     open_project: "abriu o projeto",
     new_project: "começou um projeto novo",
     recover_last_scene: "recuperou a última cena",
     get_project: "conferiu o projeto",
-    duplicate_all: "copiou tudo:",
+    duplicate_objects: "copiou várias peças",
     delete_object: "apagou",
     clear_scene: "limpou a cena",
     bind_to_bone: "prendeu",
@@ -1769,6 +1915,10 @@ export function startEditor() {
       e.preventDefault();
       return void exportFile();
     }
+    if (mod && e.key.toLowerCase() === "g" && !typing) {
+      e.preventDefault();
+      return void groupSelected();
+    }
     if (mod && e.key.toLowerCase() === "a" && !typing) {
       e.preventDefault();
       return selectEverything();
@@ -1807,6 +1957,7 @@ export function startEditor() {
       if (focus.active) return focus.exit();
       closeMenu();
       $("conn-pop").hidden = true;
+      adding = false;
       return select(null);
     }
     if (e.shiftKey && e.key.toLowerCase() === "a") {

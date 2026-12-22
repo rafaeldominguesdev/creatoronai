@@ -628,61 +628,121 @@ export function snapshot(): unknown {
   return compile().toJSON();
 }
 
-// Move, gira e aumenta a cena inteira como se fosse uma peça só, em volta de pivot (padrão: o meio da base).
-export function transformAll(opts: { move?: Vec3; rotate?: Vec3; scale?: number; pivot?: Vec3 }) {
+// Objetos escolhidos, sem os que já estão dentro de outro escolhido. Sem nomes, a cena inteira.
+function pickMany(names?: string[]): THREE.Object3D[] {
   if (!scene.children.length) throw new Error("A cena está vazia");
+  if (!names?.length) return [...scene.children];
+  const set = new Set(names.map(find));
+  return [...set].filter((o) => {
+    for (let p = o.parent; p; p = p.parent) if (set.has(p)) return false;
+    return true;
+  });
+}
+
+function boxOf(objs: THREE.Object3D[]): THREE.Box3 {
   scene.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(scene);
-  const mid = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3()).setY(box.min.y);
-  const pivot = opts.pivot ? new THREE.Vector3(...opts.pivot) : mid;
-  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...((opts.rotate ?? [0, 0, 0]).map(deg) as Vec3)));
+  const box = new THREE.Box3();
+  for (const o of objs) box.expandByObject(o);
+  if (box.isEmpty()) for (const o of objs) box.expandByPoint(o.getWorldPosition(new THREE.Vector3()));
+  return box;
+}
+
+// Move, gira e aumenta vários objetos como se fossem uma peça só, em volta de pivot (padrão: o meio da base deles).
+export function transformMany(opts: { names?: string[]; move?: Vec3; rotate?: Vec3; scale?: number; pivot?: Vec3 }) {
+  const objs = pickMany(opts.names);
+  const box = boxOf(objs);
+  const pivot = opts.pivot ? new THREE.Vector3(...opts.pivot) : box.getCenter(new THREE.Vector3()).setY(box.min.y);
+  const turn = new THREE.Quaternion().setFromEuler(new THREE.Euler(...((opts.rotate ?? [0, 0, 0]).map(deg) as Vec3)));
   const s = opts.scale ?? 1;
   const whole = new THREE.Matrix4()
-    .compose(pivot.clone().add(new THREE.Vector3(...(opts.move ?? [0, 0, 0]))), q, new THREE.Vector3(s, s, s))
+    .compose(pivot.clone().add(new THREE.Vector3(...(opts.move ?? [0, 0, 0]))), turn, new THREE.Vector3(s, s, s))
     .multiply(new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z));
-  const tops = [...scene.children];
-  for (const o of tops) {
+  const bones = new Map<string, { m: THREE.Matrix4; q: THREE.Quaternion }>();
+  for (const o of objs) {
+    // A mudança no mundo, vista do pai do objeto.
+    const m = o.parent!.matrixWorld.clone().invert().multiply(whole).multiply(o.parent!.matrixWorld);
     o.updateMatrix();
-    o.matrix.premultiply(whole).decompose(o.position, o.quaternion, o.scale);
+    o.matrix.premultiply(m).decompose(o.position, o.quaternion, o.scale);
+    if (o instanceof THREE.Bone) {
+      const q = new THREE.Quaternion();
+      m.decompose(new THREE.Vector3(), q, new THREE.Vector3());
+      bones.set(o.name, { m, q });
+    }
   }
-  // Os quadros de um osso solto na cena são valores do mundo: precisam ir junto.
-  const loose = new Set(tops.filter((o) => o instanceof THREE.Bone).map((o) => o.name));
+  // Os quadros da animação guardam o lugar do osso em relação ao pai: precisam ir junto.
   for (const [name, clip] of animations) {
-    if (!clip.tracks.some((t) => loose.has(t.name.split(".")[0]))) continue;
+    if (!clip.tracks.some((t) => bones.has(t.name.split(".")[0]))) continue;
     const next = clip.clone();
     for (const t of next.tracks) {
       const [bone, prop] = t.name.split(".");
-      if (!loose.has(bone)) continue;
+      const change = bones.get(bone);
+      if (!change) continue;
       const size = t.getValueSize();
       for (let i = 0; i < t.values.length; i += size) {
-        if (prop === "position") new THREE.Vector3().fromArray(t.values, i).applyMatrix4(whole).toArray(t.values, i);
-        else if (prop === "quaternion") new THREE.Quaternion().fromArray(t.values, i).premultiply(q).toArray(t.values, i);
+        if (prop === "position") new THREE.Vector3().fromArray(t.values, i).applyMatrix4(change.m).toArray(t.values, i);
+        else if (prop === "quaternion") new THREE.Quaternion().fromArray(t.values, i).premultiply(change.q).toArray(t.values, i);
         else if (prop === "scale") new THREE.Vector3().fromArray(t.values, i).multiplyScalar(s).toArray(t.values, i);
       }
     }
     animations.set(name, next);
   }
-  return tops.length;
+  return objs.length;
 }
 
-// Copia a cena inteira pra dentro de um grupo novo, ao lado da original.
-export function duplicateAll(newName: string, step?: Vec3): THREE.Object3D {
-  if (!scene.children.length) throw new Error("A cena está vazia");
+// Copia vários objetos (ou a cena inteira) pra dentro de um grupo novo, ao lado dos originais.
+export function duplicateMany(newName: string, names?: string[], step?: Vec3): THREE.Object3D {
+  const objs = pickMany(names);
   assertFreeName(newName);
-  scene.updateMatrixWorld(true);
-  const width = new THREE.Box3().setFromObject(scene).getSize(new THREE.Vector3()).x;
+  const width = boxOf(objs).getSize(new THREE.Vector3()).x;
   // Tudo passa por um grupo só, pra peça copiada seguir o osso copiado mesmo quando os dois estão soltos.
-  const tops = [...scene.children];
+  const home = objs
+    .map((o) => ({ o, parent: o.parent!, at: o.parent!.children.indexOf(o), pos: o.position.clone(), q: o.quaternion.clone(), s: o.scale.clone() }))
+    .sort((a, b) => a.at - b.at);
   const holder = new THREE.Group();
-  holder.name = freeName("cena_inteira");
+  holder.name = freeName("escolhidos");
   scene.add(holder);
-  for (const o of tops) holder.add(o);
+  for (const o of objs) holder.attach(o);
   try {
     return duplicateObject({ name: holder.name, newName, position: step ?? [Number((width * 1.15).toFixed(3)), 0, 0] });
   } finally {
-    for (const o of tops) scene.add(o);
+    for (const { o, parent, at, pos, q, s } of home) {
+      holder.remove(o);
+      o.parent = parent;
+      parent.children.splice(at, 0, o);
+      o.position.copy(pos);
+      o.quaternion.copy(q);
+      o.scale.copy(s);
+    }
     holder.removeFromParent();
   }
+}
+
+// Junta objetos soltos num grupo, sem tirar nada do lugar.
+export function groupMany(names: string[], newName: string): THREE.Group {
+  const objs = pickMany(names);
+  assertFreeName(newName);
+  const box = boxOf(objs);
+  const parent = objs.every((o) => o.parent === objs[0].parent) ? objs[0].parent! : scene;
+  const group = new THREE.Group();
+  group.name = newName;
+  parent.add(group);
+  parent.updateMatrixWorld(true);
+  group.position.copy(parent.worldToLocal(box.getCenter(new THREE.Vector3()).setY(box.min.y)));
+  group.updateMatrixWorld(true);
+  for (const o of objs) group.attach(o);
+  return group;
+}
+
+// Mesmo material em todas as peças escolhidas, inclusive as de dentro dos grupos.
+export function paintMany(names: string[], look: { color?: string; metalness?: number; roughness?: number; emissive?: string; opacity?: number }): number {
+  const meshes: string[] = [];
+  for (const o of pickMany(names)) o.traverse((c) => c instanceof THREE.Mesh && meshes.push(c.name));
+  for (const name of meshes) updateObject({ name, ...look });
+  return meshes.length;
+}
+
+export function deleteMany(names: string[]): number {
+  return pickMany(names).reduce((n, o) => n + deleteObject(o.name), 0);
 }
 
 export function clearScene() {

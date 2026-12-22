@@ -90,7 +90,7 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 | `add_prefab` | Modelos prontos da biblioteca |
 | `get_mesh`, `edit_mesh` | Modo de edição: ler a malha numerada e mover, girar, escalar, extrudar, inserir, chanfrar, corte em loop, subdividir, apagar, juntar, preencher, virar e espelhar |
 | `extrude_faces`, `deform_mesh`, `subdivide`, `add_detail`, `smooth_mesh`, `simplify_mesh` | Editar a malha da peça inteira |
-| `transform_all`, `duplicate_all` | Mover, girar, mudar o tamanho ou copiar a cena inteira de uma vez |
+| `transform_objects`, `duplicate_objects`, `group_objects`, `paint_objects`, `delete_objects` | Mexer em várias peças, ou na cena inteira, de uma vez |
 | `remove_hidden_faces` | Otimizar: tira os polígonos que não aparecem, onde as peças se encontram |
 | `set_texture`, `set_smart_material` | Texturas geradas pelo app e materiais inteligentes, gravados em imagem sem aumentar a malha |
 | `add_group`, `update_object`, `duplicate_object`, `delete_object`, `clear_scene` | Montar e organizar a cena: brilho e transparência, repetir em fila ou em roda, apoiar em cima de outra peça |
@@ -110,6 +110,8 @@ Toda ferramenta aceita um campo opcional `agent` com o nome da IA. Cada nome gan
 | Mover, girar, escalar | **G**, **R**, **S** |
 | Duplicar, apagar | **Shift+D**, **X** |
 | Selecionar tudo | **A** ou **⌘A** |
+| Escolher várias | **Shift** + clique, ou **Shift** + arrastar |
+| Juntar num grupo | **⌘G** |
 | Enquadrar a seleção | **F** |
 | Modo foco: só o elemento na tela, em 360° | **/** (setas giram, sobem e descem; **espaço** gira sozinho; **Esc** sai) |
 | Vistas de frente, lado, topo e diagonal | **1**, **3**, **7**, **0** |

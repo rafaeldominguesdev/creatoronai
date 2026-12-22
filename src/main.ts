@@ -144,7 +144,8 @@ function send(channel: string, data: unknown) {
 // Malhas que a janela já recebeu: não vão de novo.
 let sentGeometries = new Map<string, unknown>();
 function pushScene() {
-  if (selection && selection !== "*" && !scene.getObjectByName(selection)) selection = null;
+  // Vários nomes vêm um por linha.
+  if (selection && selection !== "*") selection = selection.split("\n").filter((n) => scene.getObjectByName(n)).join("\n") || null;
   // Montar a cena é caro (material inteligente); sem janela aberta não há pra quem mandar.
   if (!viewer || viewer.isDestroyed()) return;
   const light = onlyNew(snapshot(), sentGeometries);
