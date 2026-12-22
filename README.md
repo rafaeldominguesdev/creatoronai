@@ -89,6 +89,7 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 | `add_shape`, `update_shape` | Criar formas e mudar as medidas delas; `loft` faz pele orgânica por cima de vários cortes, pra cabeça, pescoço ou membro (`from` e `to` ligam dois pontos, pra corda, cano ou viga) |
 | `add_prefab` | Modelos prontos da biblioteca |
 | `scatter` | Espalhar: distribui árvores, pedras ou cópias de qualquer objeto em cima do relevo, sem atravessar nada, e troca por outra combinação |
+| `add_light`, `update_light`, `set_ambient` | Luzes de verdade (ponto, foco e sol) que chegam na Godot, e a noite pra ver o efeito na janela e nas fotos |
 | `get_mesh`, `edit_mesh` | Modo de edição: ler a malha numerada e mover, girar, escalar, extrudar, inserir, chanfrar, corte em loop, subdividir, apagar, juntar, preencher, virar e espelhar |
 | `extrude_faces`, `deform_mesh`, `subdivide`, `add_detail`, `smooth_mesh`, `simplify_mesh` | Editar a malha da peça inteira |
 | `transform_all`, `duplicate_all` | Mover, girar, mudar o tamanho ou copiar a cena inteira de uma vez |
@@ -145,6 +146,7 @@ Os `.glb` passam pelo validador oficial do glTF. `CREATORONAI_HEADLESS=1` roda s
 | `src/meshops.ts` | Edição da peça inteira: extrudar, esculpir, subdividir, relevo. |
 | `src/prefabs.ts` | Receitas da biblioteca de modelos prontos. |
 | `src/scatter.ts` | Espalhar modelos em cima de uma superfície. |
+| `src/lights.ts` | Luzes da cena e claridade do ambiente. |
 | `src/viewer/` | A janela: editor, texturas, fotos da IA e ícones. |
 | `test/` | Testes de ponta a ponta, da interface e de importação na Godot. |
 

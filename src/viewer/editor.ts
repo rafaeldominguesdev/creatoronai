@@ -221,6 +221,12 @@ export function startEditor() {
     // Em foco a peça fica limpa, sem contorno nem setas; escolher algo de fora leva o foco pra lá.
     if (focus.active && selected && focus.name !== null && selected !== focus.name && !focus.contains(selected)) focus.enter(selected);
     outline.selectedObjects = all && !focus.active ? [...content.children] : o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
+    // Sem malha nenhuma (só luz), o contorno sairia em volta das setas de mover.
+    outline.selectedObjects = outline.selectedObjects.filter((x) => {
+      let mesh = false;
+      x.traverse((c) => (mesh ||= c instanceof THREE.Mesh));
+      return mesh;
+    });
     // Peça presa em osso é movida pelo osso; a malha de pele não tem transformação própria.
     if (edit.active) editChanged();
     else if (all && tool !== "select" && !focus.active) attachAll();

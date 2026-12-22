@@ -66,6 +66,9 @@ await must("add_light", { type: "spot", name: "holofote", parent: "suporte", pos
 const on = await photo({ target: "bola" });
 assert.notEqual(on, off, "a luz presa em outra peça ilumina o alvo");
 assert.ok(on.length > off.length);
+// Mais luzes com sombra do que a placa aguenta: as que passam ficam sem sombra, e a foto sai.
+for (let i = 0; i < 12; i++) await must("add_light", { type: "point", position: [i - 6, 2, 3], shadow: true });
+assert.ok((await photo()).length > 5000);
 
 // As três luzes no arquivo, pra Godot conferir.
 await must("new_project");
