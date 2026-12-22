@@ -179,8 +179,12 @@ export async function passDetail(o: DetailOptions, work: Work): Promise<DetailRe
   mat.roughness = o.maps.includes("surface") ? r.look.roughness : old.roughness;
   mat.metalness = o.maps.includes("surface") ? r.look.metalness : old.metalness;
   mat.userData = { ...rest, pictures: set };
-  // Tirando as imagens, a peça fica com a cor média da pesada.
-  set.was = { color: slots.map ? r.look.color : undefined };
+  // Tirando as imagens, a peça fica com a média da pesada.
+  set.was = {
+    ...(slots.map ? { color: r.mean.color } : {}),
+    ...(slots.orm ? { roughness: r.mean.roughness, metalness: r.mean.metalness } : {}),
+    ...(slots.emissive ? { emissive: r.mean.emissive } : {}),
+  };
   mesh.material = mat;
   return { ...r, name: mesh.name, before, after: triangleCount(done), dropped, bytes, aside: !target && !o.replace, notes };
 }

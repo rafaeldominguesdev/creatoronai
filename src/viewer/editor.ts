@@ -20,6 +20,7 @@ import { createTutorial } from "./tutorial.js";
 import { createPainter } from "./painter.js";
 import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.js";
 import { createImages, imageHtml } from "./image-panel.js";
+import { createDetailPanel } from "./detail-panel.js";
 import { createUvPanel } from "./uv-panel.js";
 import { createImport } from "./import-ui.js";
 import { receivePictures } from "./pictures.js";
@@ -222,6 +223,7 @@ export function startEditor() {
 
   const images = createImages({ run: (t, a) => run(t, a), toast: (t, e) => toast(t, e), select: (n) => select(n), canvas: renderer.domElement, host: $("canvas-host"), camera: () => camera, content, look: (m) => realMats(m)[0] });
   const uvPanel = createUvPanel((t, a) => run(t, a), (t, e) => toast(t, e), content, world, (m) => realMats(m)[0]);
+  const detailPanel = createDetailPanel((t, a) => run(t, a), (t, e) => toast(t, e), (n) => select(n), (m) => realMats(m)[0]);
   Object.assign(window, { __images: images, __content: content });
 
   // Ações: sempre pelas mesmas ferramentas da IA.
@@ -885,6 +887,7 @@ export function startEditor() {
     }
     parts.push(imageHtml(o, (m) => realMats(m)[0]));
     parts.push(uvPanel.html(o));
+    parts.push(detailPanel.html(o));
     parts.push(rigHtml(o, rigCtx));
 
     if (o instanceof THREE.Mesh) parts.push(cut.html());
@@ -904,6 +907,7 @@ export function startEditor() {
     wireProps(o);
     images.wire(o, renderProps);
     uvPanel.wire(o);
+    detailPanel.wire(o);
     uvPanel.showSeams(editing ? o : null);
     if (isLight(o)) wireLightPanel(o, run);
     if (editing) edit.wirePanel(body);
@@ -1874,6 +1878,8 @@ export function startEditor() {
     set_texture: "texturizando",
     unwrap_uv: "abrindo a peça",
     check_textures: "medindo as imagens",
+    bake_detail: "passando o detalhe de",
+    set_texture_size: "mudando o tamanho das imagens",
     set_image: "pondo imagem em",
     add_decal: "colando",
     set_smart_material: "pintando",
@@ -2005,6 +2011,8 @@ export function startEditor() {
     set_texture: "texturizou",
     unwrap_uv: "abriu a peça",
     check_textures: "mediu as imagens",
+    bake_detail: "passou o detalhe de",
+    set_texture_size: "mudou o tamanho das imagens",
     set_image: "pôs imagem em",
     add_decal: "colou o adesivo",
     set_smart_material: "aplicou material em",

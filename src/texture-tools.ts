@@ -1,9 +1,10 @@
 import { z, type ZodRawShape } from "zod";
 import * as THREE from "three";
-import { compile, describeChange, find, freeName } from "./scene.js";
+import { compile, describeChange, find, freeName, scene } from "./scene.js";
 import { usedPictures } from "./pictures.js";
 import { measurePieces, methodNames, reportPiece, unwrapPieces, warnPieces, type Work } from "./unwrap.js";
 import { addDecal } from "./decal.js";
+import { setTextureSize } from "./texture-size.js";
 import { passDetail } from "./detail.js";
 import { clearImage, imageLabels, imageUses, readImage, setImage } from "./images.js";
 
@@ -160,5 +161,18 @@ export function textureTools(define: Define, hooks: { work: Work }) {
         describeChange(r.name),
       ].join("\n");
     },
+  );
+
+  define(
+    "set_texture_size",
+    "change",
+    "Escolhe o lado das imagens de uma peça ou grupo, de 256 a 4096 pixels: menor pesa menos no jogo. Vale pra imagem própria, importada, detalhe assado, material inteligente e pintura, na janela e no .glb. " +
+      "Com density, o app escolhe o tamanho de cada peça pra todas ficarem com a mesma nitidez (jogo em terceira pessoa: 512 pixels por metro; primeira pessoa: 1024). Confira com check_textures.",
+    {
+      name: z.string().optional().describe("Peça ou grupo (padrão: a cena toda)"),
+      size: z.union([z.literal(256), z.literal(512), z.literal(1024), z.literal(2048), z.literal(4096), z.literal("original")]).optional().describe("Lado em pixels; original volta ao tamanho de antes"),
+      density: z.number().positive().max(20000).optional().describe("Pixels por metro, em vez de size"),
+    },
+    ({ name, size, density }) => setTextureSize(name ? find(name) : scene, { size, density }).join("\n"),
   );
 }

@@ -24,6 +24,8 @@ export interface BakeResult {
   uv: Float32Array;
   index: Uint32Array;
   images: { normal?: ArrayBuffer; orm?: ArrayBuffer; color?: ArrayBuffer; emissive?: ArrayBuffer };
+  // Média de cada coisa: o que a peça mostra se as imagens saírem.
+  mean: { color: string; roughness: number; metalness: number; emissive: string };
   look: { color: string; roughness: number; metalness: number; emissive: string; glow: number };
   islands: number;
   distance: number;
@@ -466,6 +468,7 @@ export async function bakeDetail(job: BakeJob): Promise<BakeResult> {
   const images: BakeResult["images"] = {};
   const hex = (c: number[]) => `#${c.map((x) => toByte(x).toString(16).padStart(2, "0")).join("")}`;
   const look: BakeResult["look"] = { color: hex(color.value), roughness: rough.value[0], metalness: metal.value[0], emissive: "#000000", glow: 1 };
+  const plain = { color: look.color, roughness: look.roughness, metalness: look.metalness, emissive: hex(glow.value) };
   if (job.maps.normal)
     images.normal = await pack(
       image((i, to, o) => {
@@ -504,6 +507,7 @@ export async function bakeDetail(job: BakeJob): Promise<BakeResult> {
     index: Uint32Array.from(idx.array),
     images,
     look,
+    mean: plain,
     islands,
     distance: reach,
     missed: missed / covered,
