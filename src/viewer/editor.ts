@@ -23,6 +23,7 @@ import { createPainter } from "./painter.js";
 import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.js";
 import { createImport } from "./import-ui.js";
 import { modifiersHtml, wireModifiers } from "./modifiers-panel.js";
+import { createExportMenu } from "./export-menu.js";
 import { receivePictures } from "./pictures.js";
 import { fieldStep, isLength, openSettings, prefs, shown, startSettings, stored, unitTag, type Unit } from "./settings.js";
 import { smartKinds, smartPresets, type SmartSpec } from "../smart-presets.js";
@@ -1431,7 +1432,7 @@ export function startEditor() {
   ];
   $("library").innerHTML =
     `<button class="btn lib-import" id="lib-import">${icon("upload", 15)}Trazer modelo…</button>` +
-    `<p class="lib-note">Abre um .glb, .gltf ou .obj do seu computador. Também dá pra arrastar o arquivo pra cá.</p>` +
+    `<p class="lib-note">Abre um .glb, .fbx, .obj, .stl, .ply, .dae ou .gltf do seu computador. Também dá pra arrastar o arquivo pra cá.</p>` +
     `<button class="btn lib-scatter" id="lib-scatter">${icon("scatter", 15)}Espalhar vários de uma vez</button>` +
     `<p class="lib-note">Ou escolha um destes. São peças normais, dá pra editar depois, e variam a cada vez.</p>` +
     library.map(([kind, label, ic]) => `<button class="lib-item" data-prefab="${kind}"><span class="ic">${icon(ic, 22)}</span>${label}</button>`).join("") +
@@ -1520,7 +1521,8 @@ export function startEditor() {
       { label: "Trazer modelo…", key: "⌘I", icon: "upload", run: () => void importer.choose() },
       { label: "Exportar .glb…", key: "⌘E", icon: "download", run: () => void exportFile() },
       { label: "Exportar leve pro jogo…", icon: "download", run: () => void exportFile(true) },
-      { label: "Exportar leve, com imagem comprimida…", icon: "download", run: () => void exportFile(true, { textures: "webp" }) },
+      { label: "Exportar leve, com imagem comprimida…", icon: "download", run: () => void exportMenu.save({ light: true, textures: "webp" }) },
+      { label: "Exportar em outro formato…", icon: "download", run: () => exportMenu.open() },
       { sep: true },
       { label: "Ajustes…", key: "⌘,", run: openSettings },
       ];
@@ -1725,12 +1727,12 @@ export function startEditor() {
   $("empty-recover").addEventListener("click", () => void projectCmd("recover"));
   void window.creator.project("status");
 
-  async function exportFile(light = false, extra?: { textures?: string; texture_size?: number }) {
-    const res = await window.creator.exportDialog(light, extra);
-    if (!res) return;
-    if (res.isError) toast(res.content[0]?.text ?? "Erro ao exportar", true);
-    else toast(res.content[0]?.text ?? "Exportado");
-  }
+  const exportMenu = createExportMenu({
+    button: $("btn-export"),
+    toast,
+    picked: () => (all ? [] : several() ? [...many] : obj(selected) ? [selected!] : []),
+  });
+  const exportFile = (light = false) => exportMenu.save({ light });
   // Otimiza o grupo selecionado; com uma peça só ou nada selecionado, a cena inteira.
   async function optimize() {
     const o = obj(selected);
@@ -1738,7 +1740,6 @@ export function startEditor() {
     if (res && !res.isError) toast(res.content[0]?.text ?? "Otimizado");
   }
   $("btn-optimize").addEventListener("click", () => void optimize());
-  $("btn-export").addEventListener("click", () => void exportFile());
 
   // Ferramentas da lateral da área 3D
   document.querySelectorAll<HTMLButtonElement>("[data-tool]").forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool as Tool)));
@@ -1891,6 +1892,7 @@ export function startEditor() {
     render_view: "conferindo nas fotos",
     describe_scene: "medindo",
     export_glb: "exportando",
+    export_model: "exportando",
     import_model: "trazendo o modelo",
     select_object: "mostrando",
     extrude_faces: "extrudando",
@@ -1948,7 +1950,7 @@ export function startEditor() {
     if (!verb) return;
     const c = cursorFor(a.agent?.trim() || "Claude");
     const target = a.summary.slice(a.tool.length).trim() || null;
-    const label = a.tool === "export_glb" || !target ? "" : ` ${target}`;
+    const label = a.tool.startsWith("export_") || !target ? "" : ` ${target}`;
     c.text.textContent = `${verb}${label}`;
     if (target && obj(target)) c.target = target;
     else if (a.tool === "render_view" || a.tool === "describe_scene") c.target = null;
@@ -2020,6 +2022,7 @@ export function startEditor() {
     render_view: "tirou fotos",
     describe_scene: "leu a cena",
     export_glb: "exportou",
+    export_model: "exportou",
     import_model: "trouxe o modelo",
     get_selection: "viu a seleção",
     select_object: "selecionou",

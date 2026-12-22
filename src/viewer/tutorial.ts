@@ -40,7 +40,7 @@ export function createTutorial(ctx: Ctx) {
     { title: "Mude ele de lugar", text: "Puxe uma das setas coloridas que saem do baú.", target: () => '#sel-bar [data-tool="translate"]', done: ["update_object", "transform_objects"], enter: ctx.pick },
     { title: "Pinte alguma coisa", text: "Clique em Pintar, escolha uma cor e arraste em cima do baú.", target: () => (ctx.painting() ? "#paint-bar .paint-colors" : "#sel-paint"), done: ["paint_strokes"], enter: ctx.pick },
     { title: "Errou? Dá pra voltar", text: "Clique na seta de desfazer, ou aperte ⌘Z. Vale pra tudo.", target: () => "#btn-undo", done: ["undo"] },
-    { title: "Pronto, é isso", text: "Pra guardar, use Arquivo > Salvar. Pra levar pro jogo, clique em Exportar .glb. E o Claude Code faz tudo isto se você pedir.", target: () => "#btn-export", done: [] },
+    { title: "Pronto, é isso", text: "Pra guardar, use Arquivo > Salvar. Pra levar pro jogo, clique em Exportar e escolha GLB. E o Claude Code faz tudo isto se você pedir.", target: () => "#btn-export", done: [] },
   ];
 
   card.addEventListener("click", (e) => {

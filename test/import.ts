@@ -259,7 +259,7 @@ await next.must("new_project");
 const good = b.glb();
 await next.mustFail("import_model", { path: join(dir, "nada.glb") }, "não encontrado");
 await next.mustFail("import_model", { path: "modelo.glb" }, "caminho completo");
-await next.mustFail("import_model", { path: await file("a.fbx", "x") }, "Só dá pra trazer");
+await next.mustFail("import_model", { path: await file("a.blend", "x") }, "Só dá pra trazer");
 await next.mustFail("import_model", { path: await file("lixo.glb", "isto não é um modelo de verdade") }, "não é um .glb");
 await next.mustFail("import_model", { path: await file("cortado.glb", good.subarray(0, good.length - 500)) }, "incompleto");
 await next.mustFail("import_model", { path: await file("vazio.gltf", '{"asset":{"version":"2.0"}}') }, "nenhuma malha");

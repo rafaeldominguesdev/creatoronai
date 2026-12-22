@@ -73,8 +73,8 @@ export function createGamePanel(h: GameHooks) {
     render();
     try {
       if (f.tool === "export_glb") {
-        const { light, textures, texture_size } = f.args as { light?: boolean; textures?: string; texture_size?: number };
-        const res = await window.creator.exportDialog(light, { textures, texture_size });
+        const { light, textures, texture_size } = f.args as { light?: boolean; textures?: "png" | "webp"; texture_size?: number };
+        const res = await window.creator.exportDialog({ light, textures, texture_size });
         if (res) h.toast(res.content[0]?.text ?? "Exportado", res.isError);
       } else {
         const res = await h.run(f.tool, f.args);

@@ -1,5 +1,6 @@
 import { startEditor } from "./editor.js";
 import { startRenderMode } from "./render-mode.js";
+import type { Exported, Format } from "../formats.js";
 
 export interface ToolResult {
   content: { type: string; text?: string }[];
@@ -24,12 +25,15 @@ declare global {
       onStatus(fn: (s: { standalone: boolean; client: string | null; connectCmd: string }) => void): void;
       onSelect(fn: (name: string | null) => void): void;
       rendered(id: number, result: string[] | { error: string }): void;
-      onExport(fn: (req: { id: number; scene: unknown; light?: boolean; textures?: "png" | "webp"; textureSize?: number }) => void): void;
-      exported(id: number, result: ArrayBuffer | { error: string }): void;
+      onExport(fn: (req: { id: number; scene: unknown; light?: boolean; format: Format; base: string; sizeMm?: number; textures?: "png" | "webp"; textureSize?: number }) => void): void;
+      exported(id: number, result: Exported | { error: string }): void;
+      onConvert(fn: (req: { id: number; kind: string; bytes: Uint8Array<ArrayBuffer> }) => void): void;
+      converted(id: number, result: { glb: Uint8Array; notes: string[] } | { error: string }): void;
       invoke(tool: string, args: Record<string, unknown>): Promise<ToolResult>;
       onSelectAll(fn: () => void): void;
       setSelection(name: string | null): void;
-      exportDialog(light?: boolean, extra?: { textures?: string; texture_size?: number }): Promise<ToolResult | null>;
+      exportDialog(opts?: ExportChoice): Promise<ToolResult | null>;
+      onExportAs(fn: (format: Format) => void): void;
       chooseModel(): Promise<string | null>;
       filePath(file: File): string;
       onImport(fn: () => void): void;
@@ -52,6 +56,16 @@ if (mode === "render") {
   startRenderMode();
 } else {
   startEditor();
+}
+
+export interface ExportChoice {
+  format?: Format;
+  light?: boolean;
+  // Só estes objetos; e um arquivo pra cada um, numa pasta.
+  names?: string[];
+  each?: boolean;
+  textures?: "png" | "webp";
+  texture_size?: number;
 }
 
 export interface ProjectInfo {

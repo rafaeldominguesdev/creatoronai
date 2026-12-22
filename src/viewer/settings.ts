@@ -216,7 +216,7 @@ export function startSettings(h: SettingsHooks) {
         {
           rows: [
             { key: "autoOpen", label: "Abrir a janela quando a IA começar a modelar", hint: "Desligado, o app trabalha escondido; clique no ícone do Dock pra ver a cena.", control: { kind: "toggle" } },
-            { key: "exportDir", label: "Pasta padrão de exportação", hint: "Onde a janela de Exportar .glb começa.", control: { kind: "folder" } },
+            { key: "exportDir", label: "Pasta padrão de exportação", hint: "Onde a janela de Exportar começa.", control: { kind: "folder" } },
           ],
         },
         {

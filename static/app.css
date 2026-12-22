@@ -534,3 +534,15 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .mod-menu button:hover .ic { color: var(--accent); }
 .mod-menu b { display: block; font-weight: 500; }
 .mod-menu small { color: var(--text-3); font-size: 11px; }
+
+/* Menu Exportar */
+.export-pop { width: 330px; }
+.export-pop button { height: auto; padding: 6px 8px; }
+.export-pop .two { display: grid; gap: 1px; min-width: 0; }
+.export-pop b { font-weight: 500; }
+.export-pop small { color: var(--text-3); font-size: 11px; line-height: 1.35; }
+.export-pop button:hover small { color: var(--text-2); }
+.export-opt { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px; }
+.export-opt > span { display: grid; gap: 1px; }
+.export-opt small { overflow: hidden; text-overflow: ellipsis; }
+.export-opt.off { opacity: 0.55; }

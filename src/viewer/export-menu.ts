@@ -1,0 +1,103 @@
+import { formats, type Format } from "../formats.js";
+import { icon } from "./icons.js";
+import type { ExportChoice, ToolResult } from "./viewer.js";
+
+// Menu Exportar: escolhe o que sai e em que formato. Tudo vira uma chamada de export_model.
+interface Hooks {
+  button: HTMLElement;
+  toast(text: string, err?: boolean): void;
+  // Nomes do que está selecionado; vazio se for a cena inteira ou nada.
+  picked(): string[];
+}
+
+export function createExportMenu({ button, toast, picked }: Hooks) {
+  const pop = document.createElement("div");
+  pop.id = "export-pop";
+  pop.className = "popover menu-pop export-pop";
+  pop.setAttribute("role", "dialog");
+  pop.setAttribute("aria-label", "Exportar");
+  pop.hidden = true;
+  document.body.appendChild(pop);
+  const state = { only: false, each: false, light: false };
+
+  async function save(choice: ExportChoice = {}) {
+    const res = await window.creator.exportDialog(choice);
+    if (!res) return;
+    const lines = (res.content[0]?.text ?? "").split("\n");
+    if (res.isError) return toast(lines[0] || "Erro ao exportar", true);
+    // O aviso (malha aberta, tamanho) interessa mais que o caminho do arquivo.
+    const warning = lines.find((l) => l.includes("Atenção:"))?.replace(/^.*?Atenção: /, "");
+    toast(warning ? `Arquivo salvo, com um porém: ${warning}` : lines[0].replace(/:$/, ""), Boolean(warning));
+  }
+
+  const choice = (format: Format): ExportChoice => ({
+    format,
+    light: state.light && format !== "stl",
+    each: state.each,
+    ...(state.only && picked().length ? { names: picked() } : {}),
+  });
+
+  function draw() {
+    const names = picked();
+    if (!names.length) state.only = false;
+    const line = (key: keyof typeof state, title: string, hint: string, off = false) =>
+      `<label class="export-opt${off ? " off" : ""}"><span><b>${title}</b><small>${hint}</small></span><input type="checkbox" class="set-switch" data-opt="${key}" ${state[key] ? "checked" : ""} ${off ? "disabled" : ""}></label>`;
+    pop.innerHTML =
+      `<div class="grp">Pra onde vai?</div>` +
+      (Object.keys(formats) as Format[])
+        .map((f) => `<button data-format="${f}"><span class="ic">${icon("download", 15)}</span><span class="two"><b>${formats[f].label}</b><small></small></span>${f === "glb" ? "<kbd>⌘E</kbd>" : ""}</button>`)
+        .join("") +
+      `<div class="msep"></div>` +
+      line("only", "Só o selecionado", names.length ? "" : "Selecione uma peça ou grupo primeiro", !names.length) +
+      line("each", "Um arquivo pra cada objeto", "Você escolhe a pasta") +
+      line("light", "Versão leve pro jogo", "Mesma aparência, menos polígonos (não vale pra STL)");
+    pop.querySelectorAll<HTMLElement>("[data-format] small").forEach((s, i) => (s.textContent = Object.values(formats)[i].use));
+    if (names.length) pop.querySelector(".export-opt small")!.textContent = names.length === 1 ? names[0] : `${names.length} objetos`;
+  }
+
+  function open() {
+    draw();
+    pop.hidden = false;
+    button.setAttribute("aria-expanded", "true");
+    const r = button.getBoundingClientRect();
+    pop.style.left = `${Math.min(r.left, innerWidth - pop.offsetWidth - 8)}px`;
+    pop.style.top = `${r.bottom + 4}px`;
+    pop.querySelector<HTMLButtonElement>("button")?.focus();
+  }
+  function close() {
+    pop.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+  }
+
+  button.setAttribute("aria-haspopup", "dialog");
+  button.addEventListener("click", () => (pop.hidden ? open() : close()));
+  pop.addEventListener("change", (e) => {
+    const key = (e.target as HTMLInputElement).dataset.opt as keyof typeof state | undefined;
+    if (key) state[key] = (e.target as HTMLInputElement).checked;
+  });
+  pop.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-format]");
+    if (!b) return;
+    close();
+    void save(choice(b.dataset.format as Format));
+  });
+  pop.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    const items = [...pop.querySelectorAll<HTMLElement>("button, input:not(:disabled)")];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "Escape") {
+      close();
+      button.focus();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(at + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+    }
+  });
+  document.addEventListener("pointerdown", (e) => {
+    const t = e.target as Node;
+    if (!pop.hidden && !pop.contains(t) && !button.contains(t)) close();
+  });
+  window.creator.onExportAs((f) => void save(choice(f)));
+
+  return { save, open, choice };
+}

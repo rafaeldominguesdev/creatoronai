@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { connect, validate } from "./helpers.js";
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
 const { client, must } = await connect();
 
@@ -22,6 +23,18 @@ assert.ok(col, "sem colisão no arquivo");
 const box = json.accessors[json.meshes[col.mesh].primitives[0].attributes.POSITION];
 assert.ok(box.max[0] - box.min[0] > 2.8, `colisão só da peça original: ${box.min} ${box.max}`);
 await validate("out/juntos.glb");
+
+// Colisão e versões de longe só vão nos formatos de engine, e a contagem não soma as duas.
+await must("add_prefab", { kind: "house", name: "casa", position: [6, 0, 0] });
+await must("set_lod", { name: "casa", levels: 2 });
+const out = (f: string) => must("export_model", { path: resolve(`out/juntos.${f}`) });
+const parts = (t: string) => /([\d.]+) malhas?, ([\d.]+) triângulos/.exec(t)!.slice(1).join();
+const glb = await out("glb");
+assert.match(glb, /Na Godot, use .*juntos\.tscn/);
+assert.equal(parts(await out("fbx")), parts(glb));
+assert.equal(parts(await out("obj")), parts(glb));
+assert.match(await must("export_model", { path: resolve("out/juntos-leve.glb"), light: true, textures: "webp", texture_size: 256 }), /Versão leve/);
+await validate("out/juntos-leve.glb");
 
 await client.close();
 console.log("ok: funções juntas na mesma peça");

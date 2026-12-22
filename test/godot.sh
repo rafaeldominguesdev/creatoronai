@@ -36,3 +36,6 @@ case "$names" in
 esac
 clean
 if [ $code -ne 0 ] || echo "$out" | grep -q "^FALHA"; then exit 1; fi
+# O mesmo modelo em .fbx tem que chegar igual ao .glb.
+[ -f "$root/out/formatos/cena.fbx" ] && { sh "$root/test/godot-formats.sh" || exit 1; }
+exit 0

@@ -4,8 +4,9 @@ import * as THREE from "three";
 import { boxUV, MAX_TRIANGLES } from "./meshops.js";
 import { addPicture, type PictureSet, type PictureUse } from "./pictures.js";
 import { animations, scene } from "./scene.js";
+import { converted, importable } from "./formats.js";
 
-// Traz um modelo de fora (.glb, .gltf, .obj) como peças normais da cena.
+// Traz um modelo de fora (.glb, .gltf, .obj; .fbx, .stl, .ply e .dae chegam aqui já como .glb) como peças normais da cena.
 // O arquivo é dado não confiável: nada é buscado na internet, nada é lido fora da pasta dele,
 // e todo número que vira tamanho ou posição de leitura é conferido antes.
 
@@ -18,6 +19,8 @@ export interface ImportOptions {
   position?: [number, number, number];
   size?: number;
   keepSize?: boolean;
+  // Transforma .fbx, .stl, .ply e .dae em .glb.
+  convert?(kind: string, bytes: Uint8Array): Promise<{ glb: Uint8Array; notes: string[] }>;
 }
 
 export interface ImportResult {
@@ -68,6 +71,21 @@ async function sibling(base: string, uri: string): Promise<Buffer> {
   return readChecked(full);
 }
 
+// Imagem ao lado do modelo. Em .fbx e .dae o caminho costuma ser do computador de quem fez: tenta também as pastas de costume.
+async function picture(base: string, uri: string): Promise<Buffer> {
+  const name = uri.split("/").pop()!;
+  const folder = basename(base, extname(base));
+  let first: unknown;
+  for (const at of [uri, name, `textures/${name}`, `Textures/${name}`, `${encodeURIComponent(folder)}.fbm/${name}`]) {
+    try {
+      return await sibling(base, at);
+    } catch (err) {
+      first ??= err;
+    }
+  }
+  throw first;
+}
+
 // Nomes livres pra tudo que entra: o arquivo pode repetir, deixar vazio ou usar letra que atrapalha.
 function namer() {
   const used = new Set<string>();
@@ -105,12 +123,18 @@ class Counter {
 export async function importModel(opts: ImportOptions): Promise<ImportResult> {
   if (!isAbsolute(opts.path)) throw new Error("Use o caminho completo do arquivo (começando com /)");
   const kind = extname(opts.path).toLowerCase();
-  if (![".glb", ".gltf", ".obj"].includes(kind)) throw new Error(`Só dá pra trazer .glb, .gltf ou .obj (este é "${kind || "sem extensão"}"). No Blender: Arquivo, Exportar, glTF 2.0.`);
-  const bytes = await readChecked(opts.path);
+  if (!importable.includes(kind.slice(1))) throw new Error(`Só dá pra trazer ${importable.map((k) => `.${k}`).join(", ").replace(/, (\.\w+)$/, " ou $1")} (este é "${kind || "sem extensão"}"). No Blender: Arquivo, Exportar, glTF 2.0.`);
+  let bytes = await readChecked(opts.path);
   const count = new Counter();
+  const foreign = converted.includes(kind.slice(1)) && opts.convert;
+  if (foreign) {
+    const out = await foreign(kind.slice(1), bytes);
+    bytes = Buffer.from(out.glb.buffer, out.glb.byteOffset, out.glb.byteLength);
+    for (const n of out.notes) count.notes.add(n);
+  }
   const name = namer();
   const title = name(opts.name ?? basename(opts.path, extname(opts.path)), "modelo");
-  const loaded = kind === ".obj" ? await readObj(opts.path, bytes, count, name) : await new Gltf(opts.path, count, name).read(bytes, kind === ".glb");
+  const loaded = kind === ".obj" ? await readObj(opts.path, bytes, count, name) : await new Gltf(opts.path, count, name).read(bytes, kind === ".glb" || Boolean(foreign));
   const { root, clips } = loaded;
   root.name = title;
 
@@ -795,7 +819,7 @@ async function readObj(path: string, bytes: Buffer, count: Counter, name: Return
 }
 
 async function readMtl(path: string, text: string, mats: Map<string, () => THREE.MeshStandardMaterial>, count: Counter) {
-  const list: { name: string; color: THREE.Color; glow: THREE.Color; opacity: number; map?: string }[] = [];
+  const list: { name: string; color: THREE.Color; glow: THREE.Color; opacity: number; rough?: number; metal?: number; map?: string; relief?: string }[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const [key, ...rest] = raw.trim().split(/\s+/);
     const now = list[list.length - 1];
@@ -805,22 +829,26 @@ async function readMtl(path: string, text: string, mats: Map<string, () => THREE
     else if (key === "Kd") now.color = rgb();
     else if (key === "Ke") now.glow = rgb();
     else if (key === "d") now.opacity = Math.min(1, Math.max(0, Number.isFinite(+rest[0]) ? +rest[0] : 1));
-    else if (key === "map_Kd") now.map = raw.trim().slice(6).trim().replace(/^(-\w+\s+(\S+\s+)??)+/, "");
+    else if (key === "Pr" || key === "Pm") now[key === "Pr" ? "rough" : "metal"] = Math.min(1, Math.max(0, +rest[0] || 0));
+    else if (key === "map_Kd" || key === "norm") now[key === "norm" ? "relief" : "map"] = raw.trim().slice(key.length).trim().replace(/^(-\w+\s+(\S+\s+)??)+/, "");
   }
   for (const m of list) {
-    let id: string | undefined;
-    if (m.map)
+    const pic = async (file?: string) => {
+      if (!file) return undefined;
       try {
-        id = addPicture(await sibling(path, m.map));
+        const id = addPicture(await sibling(path, file));
         count.pictures.add(id);
+        return id;
       } catch (err) {
-        count.notes.add(`Uma imagem não veio: ${(err as Error).message}`);
+        return void count.notes.add(`Uma imagem não veio: ${(err as Error).message}`);
       }
+    };
+    const [id, relief] = [await pic(m.map), await pic(m.relief)];
     mats.set(m.name, () => {
-      const mat = new THREE.MeshStandardMaterial({ color: m.color, roughness: 0.8, metalness: 0, opacity: m.opacity, transparent: m.opacity < 1 });
+      const mat = new THREE.MeshStandardMaterial({ color: m.color, roughness: m.rough ?? 0.8, metalness: m.metal ?? 0, opacity: m.opacity, transparent: m.opacity < 1 });
       mat.emissive.copy(m.glow);
-      const use = id && { id, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, repeat: [1, 1] as [number, number], offset: [0, 0] as [number, number], rotation: 0 };
-      if (use) mat.userData.pictures = { map: use } satisfies PictureSet;
+      const use = (from: string) => ({ id: from, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, repeat: [1, 1] as [number, number], offset: [0, 0] as [number, number], rotation: 0 });
+      if (id || relief) mat.userData.pictures = { ...(id && { map: use(id) }), ...(relief && { normal: use(relief) }) } satisfies PictureSet;
       return mat;
     });
   }
