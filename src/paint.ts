@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { unwrap } from "./atlas.js";
 import { withAtlas } from "./smart.js";
+import { shownGeometry } from "./modifiers.js";
 import type { PaintMaps, PaintStroke } from "./paint-types.js";
 
 const MAX_POINTS = 20000;
@@ -18,7 +19,7 @@ export function addStroke(mesh: THREE.Mesh, world: [number, number, number][], l
   mesh.updateWorldMatrix(true, false);
   const scale = new THREE.Vector3().setFromMatrixScale(mesh.matrixWorld);
   const inverse = mesh.matrixWorld.clone().invert();
-  const near = nearest(mesh.geometry, scale);
+  const near = nearest(shownGeometry(mesh), scale);
   const points: number[] = [];
   const normals: number[] = [];
   const add = (p: THREE.Vector3) => {

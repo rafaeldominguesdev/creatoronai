@@ -4,6 +4,7 @@ import wasmBinary from "manifold-3d/manifold.wasm";
 import { deleteObject, editMesh, find, scene } from "./scene.js";
 import * as ops from "./meshops.js";
 import * as topo from "./topology.js";
+import { bakeModifiers, shownGeometry } from "./modifiers.js";
 
 // Furar, juntar e ficar com a parte em comum. A conta é da biblioteca manifold, que só trabalha com malha
 // fechada e sempre devolve malha fechada (a three-bvh-csg deixava rachaduras nas emendas).
@@ -24,7 +25,7 @@ interface Raw {
 
 // Malha soldada da peça no espaço de quem vai ser cortado.
 function rawIn(mesh: THREE.Mesh, inverse: THREE.Matrix4): Raw {
-  const w = topo.weld(mesh.geometry);
+  const w = topo.weld(shownGeometry(mesh));
   const m = new THREE.Matrix4().multiplyMatrices(inverse, mesh.matrixWorld);
   const v = new THREE.Vector3();
   for (let i = 0; i < w.pos.length; i += 3) v.fromArray(w.pos, i).applyMatrix4(m).toArray(w.pos, i);
@@ -148,6 +149,7 @@ export interface CombineResult {
   used: string[];
   missed: string[];
   parts: number;
+  baked: boolean; // a peça tinha modificadores, que foram aplicados antes
 }
 
 export async function combine(opts: { name: string; tools: string[]; op: CombineOp; keep: boolean }): Promise<CombineResult> {
@@ -238,6 +240,7 @@ export async function combine(opts: { name: string; tools: string[]; op: Combine
     const parts = count(cur);
     // Junta pontos quase iguais e tira faces que viraram linha antes de guardar.
     const result = flatFaces(topo.weld(topo.toGeometry(raw(cur))));
+    const baked = bakeModifiers(base);
     base.userData.crease = crease;
     await editMesh(opts.name, () => topo.toGeometry(result));
     if (!opts.keep) {
@@ -249,7 +252,7 @@ export async function combine(opts: { name: string; tools: string[]; op: Combine
       for (const m of eaten) if (scene.getObjectByName(m.name)) deleteObject(m.name);
       for (const o of tops) if (scene.getObjectByName(o.name) && !(o instanceof THREE.Mesh) && !o.children.length) deleteObject(o.name);
     }
-    return { used, missed, parts };
+    return { used, missed, parts, baked };
   } finally {
     for (const m of live) m.delete();
   }
@@ -258,7 +261,7 @@ export async function combine(opts: { name: string; tools: string[]; op: Combine
 // Maior ângulo entre faces que a peça mostra como curva: até ali a emenda continua lisa, acima é quina viva.
 function softest(mesh: THREE.Mesh): number {
   if (mesh.userData.flat) return 0;
-  const c = (mesh.userData.crease as number | undefined) ?? ops.creaseOf(mesh.geometry);
+  const c = (mesh.userData.crease as number | undefined) ?? ops.creaseOf(shownGeometry(mesh));
   if (c < 180) return c;
-  return ops.softAngle(mesh.geometry) + 1;
+  return ops.softAngle(shownGeometry(mesh)) + 1;
 }

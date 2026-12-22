@@ -1,6 +1,7 @@
 // Salvar e abrir projeto: a cena de origem e as animações num arquivo .creator (JSON).
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, resolve } from "node:path";
+import { modifiersReady } from "./modifiers.js";
 import { loadProjectState, projectState, scene } from "./scene.js";
 
 export const EXTENSION = "creator";
@@ -101,6 +102,7 @@ export async function readProject(path: string): Promise<{ scene: unknown; anima
 export async function openProject(path: string, opts: { recovery?: boolean } = {}): Promise<void> {
   const target = opts.recovery ? path : normalize(path);
   const data = await readProject(target);
+  await modifiersReady;
   loadProjectState(data);
   current = opts.recovery ? null : target;
   dirty = !!opts.recovery;

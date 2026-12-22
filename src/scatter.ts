@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { asShown, shownGeometry } from "./modifiers.js";
 import { deleteObject, duplicateObject, find, freeName, addGroup, scene, type Vec2 } from "./scene.js";
 import { addPrefab, prefabBase, prefabKinds, prefabLabels } from "./prefabs.js";
 
@@ -51,8 +52,9 @@ function eachTriangle(root: THREE.Object3D, run: (a: THREE.Vector3, b: THREE.Vec
   const visit = (o: THREE.Object3D) => {
     if (skip?.(o)) return;
     if (o instanceof THREE.Mesh) {
-      const pos = o.geometry.getAttribute("position");
-      const index = o.geometry.index;
+      const geo = shownGeometry(o);
+      const pos = geo.getAttribute("position");
+      const index = geo.index;
       const n = index ? index.count : pos.count;
       for (let i = 0; i + 2 < n; i += 3) {
         for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, index ? index.getX(i + k) : i + k).applyMatrix4(o.matrixWorld);
@@ -192,7 +194,7 @@ interface Outline {
 }
 function outlineOf(object: THREE.Object3D, atOrigin: boolean): Outline {
   scene.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(object, true);
+  const box = asShown(object, () => new THREE.Box3().setFromObject(object, true));
   if (box.isEmpty()) throw new Error(`"${object.name}" não tem peças pra espalhar`);
   const c = box.getCenter(new THREE.Vector3());
   // Modelo da biblioteca já nasce com o chão em zero; num objeto qualquer, vale a base da caixa dele.
@@ -250,7 +252,7 @@ export async function scatter(name: string, recipe: ScatterRecipe, seed: number)
   const ground = new Ground(target);
   const zones = (recipe.clear ?? []).map((z) => {
     if ("radius" in z) return (x: number, y: number, r: number) => Math.hypot(x - z.center[0], y - z.center[1]) < z.radius + r;
-    const b = new THREE.Box3().setFromObject(find(z.around)).expandByScalar(z.margin);
+    const b = asShown(find(z.around), () => new THREE.Box3().setFromObject(find(z.around))).expandByScalar(z.margin);
     if (b.isEmpty()) throw new Error(`"${z.around}" não tem peças pra deixar livre em volta`);
     return (x: number, y: number, r: number) => x > b.min.x - r && x < b.max.x + r && y > b.min.z - r && y < b.max.z + r;
   });

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { asShown } from "./modifiers.js";
 import { addGroup, find, freeName, scene, type Transform, type Vec3 } from "./scene.js";
 import type { LightKind, LightSpec } from "./light-spec.js";
 
@@ -55,7 +56,7 @@ function aim(name: string, to: string | Vec3) {
   let goal: THREE.Vector3;
   if (typeof to === "string") {
     const t = find(to);
-    const box = new THREE.Box3().setFromObject(t);
+    const box = asShown(t, () => new THREE.Box3().setFromObject(t));
     goal = box.isEmpty() ? t.getWorldPosition(new THREE.Vector3()) : box.getCenter(new THREE.Vector3());
   } else goal = new THREE.Vector3(...to);
   const dir = goal.sub(o.getWorldPosition(new THREE.Vector3()));

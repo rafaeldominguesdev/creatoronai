@@ -3,6 +3,7 @@ import { animations, buildGeometry, editMesh, facet, find, freeName, scene, type
 import * as ops from "./meshops.js";
 import * as topo from "./topology.js";
 import { mirrorStrokes, moveStrokes, strokesOf } from "./paint.js";
+import { bakeModifiers, mirrorModifiers, modsOf, shownGeometry } from "./modifiers.js";
 
 // Espelhar sem escala negativa: a posição e o giro são refletidos, e quem vira do outro lado é a malha.
 
@@ -107,6 +108,11 @@ function mirrorGeometry(src: THREE.BufferGeometry, m: THREE.Matrix4): THREE.Buff
 }
 
 function mirrorMesh(mesh: THREE.Mesh, m: THREE.Matrix4, signs: THREE.Vector3 | null) {
+  // Peça entortada pelo pai não cabe nos eixos dos modificadores: a cópia fica com eles já aplicados.
+  const mods = modsOf(mesh);
+  if (mods.length && !signs) {
+    bakeModifiers(mesh);
+  } else if (mods.length) mesh.userData.modifiers = mirrorModifiers(mods, signs!);
   const geo = mirrorGeometry(mesh.geometry, m);
   mesh.geometry = geo;
   if (strokesOf(mesh).length) mesh.userData.paint = moveStrokes(strokesOf(mesh), m);
@@ -182,7 +188,7 @@ export function mirrorCopy(opts: { name: string; axis: Axis; at?: number; newNam
   const measure = (o: THREE.Object3D) => {
     if (!(o instanceof THREE.Mesh)) return;
     const m = new THREE.Matrix4().multiplyMatrices(toFrame, o.matrixWorld);
-    const pos = o.geometry.getAttribute("position");
+    const pos = shownGeometry(o).getAttribute("position");
     for (let i = 0; i < pos.count; i++) box.expandByPoint(p.fromBufferAttribute(pos, i).applyMatrix4(m));
   };
   for (const o of [...tree, ...outside]) measure(o);
