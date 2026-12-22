@@ -358,7 +358,14 @@ const redoStack: Snapshot[] = [];
 const HISTORY = 60;
 
 function capture(label: string): Snapshot {
-  return { label, scene: scene.toJSON(), animations: [...animations.values()].map((c) => THREE.AnimationClip.toJSON(c)) };
+  const data = scene.toJSON() as any;
+  // toJSON guarda o userData por referência: sem a cópia, desfazer traria as medidas e o osso já mudados.
+  const own = (o: any) => {
+    if (o.userData) o.userData = { ...o.userData };
+    o.children?.forEach(own);
+  };
+  own(data.object);
+  return { label, scene: data, animations: [...animations.values()].map((c) => THREE.AnimationClip.toJSON(c)) };
 }
 
 function restore(snap: Snapshot) {
