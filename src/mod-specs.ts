@@ -50,7 +50,8 @@ export function defaultsFor(type: ModType, box: Extent, given: Record<string, un
   const size = box.max.map((m, i) => m - box.min[i]);
   const big = Math.max(...size, 1e-3);
   const small = Math.min(...size.filter((s) => s > 1e-6), big);
-  const long = AXES[size.indexOf(Math.max(...size))];
+  // Empate fica com a altura: é o que se espera ao torcer um cubo.
+  const long = size[1] >= big - 1e-6 ? "y" : AXES[size.indexOf(Math.max(...size))];
   switch (type) {
     case "mirror":
       return { type, axis: "x", keep: "+", at: 0 };

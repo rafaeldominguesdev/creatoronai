@@ -52,12 +52,12 @@ const fields: Record<ModType, Field[]> = {
     { key: "count", label: "Quantas", kind: "number", min: 1, max: 40, step: 1, int: true },
     { key: "radius", label: "Raio", kind: "length", min: "both", reach: 4 },
     { key: "axis", label: "Roda", kind: "choice", options: [["y", "Deitada"], ["z", "Em pé, de frente"], ["x", "Em pé, de lado"]] },
-    { key: "angle", label: "Volta", kind: "number", min: -360, max: 360, step: 5 },
+    { key: "angle", label: "Volta °", kind: "number", min: -360, max: 360, step: 5 },
   ],
   bevel: [
     { key: "width", label: "Largura", kind: "length", reach: 0.3 },
     { key: "segments", label: "Cortes", kind: "number", min: 1, max: 8, step: 1, int: true },
-    { key: "angle", label: "Só acima de", kind: "number", min: 1, max: 120, step: 1 },
+    { key: "angle", label: "Ângulo mín. °", kind: "number", min: 1, max: 120, step: 1 },
   ],
   solidify: [
     { key: "thickness", label: "Espessura", kind: "length", reach: 0.3 },
@@ -67,8 +67,8 @@ const fields: Record<ModType, Field[]> = {
     { key: "levels", label: "Níveis", kind: "number", min: 1, max: 4, step: 1, int: true },
     { key: "smooth", label: "Jeito", kind: "choice", options: [["true", "Arredondar"], ["false", "Manter forma"]] },
   ],
-  bend: [angle("Ângulo", 360), { key: "along", label: "Comprimento", kind: "choice", options: axes }, { key: "toward", label: "Entorta", kind: "choice", options: axes }, pivot],
-  twist: [angle("Ângulo", 720), { key: "along", label: "Comprimento", kind: "choice", options: axes }, pivot],
+  bend: [angle("Ângulo °", 360), { key: "along", label: "Comprimento", kind: "choice", options: axes }, { key: "toward", label: "Entorta", kind: "choice", options: axes }, pivot],
+  twist: [angle("Ângulo °", 720), { key: "along", label: "Comprimento", kind: "choice", options: axes }, pivot],
   taper: [
     { key: "factor", label: "Ponta (%)", kind: "number", min: 1, max: 200, step: 1, times: 100 },
     { key: "along", label: "Comprimento", kind: "choice", options: axes },
