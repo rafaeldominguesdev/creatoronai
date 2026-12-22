@@ -953,7 +953,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "export_glb",
     "read",
-    "Exporta a cena inteira como .glb, que abre na Godot e na Unity. Com light, sai a versão leve pro jogo, com a mesma aparência: tira as faces que ninguém vê (encostadas em outra peça ou enterradas nela) e junta as peças paradas de mesmo material de cada objeto numa malha só. Use em objeto pronto com muitas peças. Peças com textura, material inteligente ou osso não mudam.",
+    "Exporta a cena inteira como .glb, que abre na Godot e na Unity. Com light, sai a versão leve pro jogo, com a mesma aparência: tira as faces que ninguém vê (encostadas em outra peça ou enterradas nela) e junta as peças paradas de mesmo material de cada objeto numa malha só. As peças com material inteligente de cada objeto viram uma malha com uma imagem só, bem menor. Use em objeto pronto com muitas peças. Peças presas em osso continuam se mexendo.",
     { path: z.string().describe("Caminho do arquivo .glb a gravar"), light: z.boolean().default(false).describe("Versão leve (perde os nomes das peças no arquivo; a cena no app não muda)") },
     async ({ path, light }) => {
       const out = await hooks.exportGlb(path, light);

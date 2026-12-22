@@ -942,8 +942,8 @@ function mergeSkinned(out: THREE.Scene, skeleton: THREE.Skeleton) {
 }
 
 // Exportação leve de um objeto: tira as faces que ninguém vê e junta as peças paradas de mesmo material,
-// pra engine desenhar uma vez em vez de uma por peça. Ficam como estão as que têm imagem própria
-// (textura, material inteligente) e as presas em osso, que se mexem.
+// pra engine desenhar uma vez em vez de uma por peça. As com material inteligente são juntadas depois,
+// na janela que desenha as imagens (viewer/light-atlas.ts): daqui vai só a lista das faces à mostra.
 export const lightStats = { hidden: 0, before: 0, after: 0 };
 function lighten(top: THREE.Object3D) {
   top.updateMatrixWorld(true);
@@ -958,9 +958,10 @@ function lighten(top: THREE.Object3D) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", src.getAttribute("position").clone());
       geo.setAttribute("normal", src.getAttribute("normal").clone());
+      if (m.userData?.texture) geo.setAttribute("uv", src.getAttribute("uv").clone());
       geo.setIndex(src.index ? src.index.clone() : Array.from({ length: src.getAttribute("position").count }, (_, i) => i));
       geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, o.matrixWorld));
-      pieces.push({ mesh: o, geo, solid: !m.transparent && m.opacity >= 1, plain: !m.userData?.texture && !m.userData?.smart });
+      pieces.push({ mesh: o, geo, solid: !m.transparent && m.opacity >= 1, plain: !m.userData?.smart });
     }
     for (const c of o.children) visit(c);
   };
@@ -968,14 +969,21 @@ function lighten(top: THREE.Object3D) {
   const seen = visibleFaces(pieces);
   const groups = new Map<string, typeof pieces>();
   for (const [i, p] of pieces.entries()) {
-    if (!p.plain) continue;
     const index = seen.index[i];
+    if (!p.plain) {
+      if (!index) continue;
+      lightStats.hidden += (p.geo.index!.count - index.length) / 3;
+      p.mesh.userData = { ...p.mesh.userData, shownFaces: shownFaces(p.geo.index!, index) };
+      continue;
+    }
     if (index) {
       lightStats.hidden += (p.geo.index!.count - index.length) / 3;
       p.geo = compact(p.geo, index);
     }
     const m = p.mesh.material as THREE.MeshStandardMaterial;
-    const key = [m.color.getHexString(), m.metalness, m.roughness, m.emissive.getHexString(), m.emissiveIntensity, m.opacity, m.side].join("|");
+    const recipe = m.userData?.texture;
+    // Com receita de textura a cor sai dela, não do material.
+    const key = [recipe ? JSON.stringify(recipe) : m.color.getHexString(), m.metalness, m.roughness, m.emissive.getHexString(), m.emissiveIntensity, m.opacity, m.side].join("|");
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
   let n = 0;
@@ -1010,6 +1018,17 @@ function lighten(top: THREE.Object3D) {
   top.traverse((o) => {
     if (o instanceof THREE.Mesh) lightStats.after++;
   });
+}
+
+// Números das faces que sobraram: o índice cortado guarda a ordem do original.
+function shownFaces(full: THREE.BufferAttribute, cut: number[]): number[] {
+  const out: number[] = [];
+  for (let f = 0, k = 0; k < cut.length; f++) {
+    if (full.getX(f * 3) !== cut[k] || full.getX(f * 3 + 1) !== cut[k + 1] || full.getX(f * 3 + 2) !== cut[k + 2]) continue;
+    out.push(f);
+    k += 3;
+  }
+  return out;
 }
 
 // Tira da própria cena as faces que ninguém vê, onde as peças se encostam ou se atravessam.
@@ -1160,6 +1179,13 @@ export function describeScene(target?: string, levels = Infinity): string {
 // A exportação acontece na janela escondida (que sabe desenhar as texturas); aqui só sai a cena pronta e o arquivo é gravado.
 export function exportSnapshot(light = false): unknown {
   return compile(true, light).toJSON();
+}
+
+// Quantas malhas a engine vai desenhar, lidas do arquivo pronto.
+export function countMeshes(glb: ArrayBuffer): number {
+  const length = new DataView(glb).getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, length)));
+  return (json.nodes ?? []).filter((n: { mesh?: number }) => n.mesh !== undefined).length;
 }
 
 export async function writeGlb(path: string, data: ArrayBuffer): Promise<{ path: string; bytes: number }> {

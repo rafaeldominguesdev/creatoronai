@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync, fstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
-import { exportSnapshot, find, historyState, scene, snapshot, writeGlb } from "./scene.js";
+import { countMeshes, exportSnapshot, find, historyState, lightStats, scene, snapshot, writeGlb } from "./scene.js";
 import { onlyNew } from "./geomcache.js";
 import { EXTENSION, countPieces, markDirty, onProjectStatus, projectData, projectStatus, writeRecovery } from "./project.js";
 
@@ -243,8 +243,10 @@ async function exportGlb(path: string, light = false) {
       else rej(new Error(out.error));
     });
   });
-  renderer.webContents.send("export", { id, scene: compiled });
-  return writeGlb(path, await data);
+  renderer.webContents.send("export", { id, scene: compiled, light });
+  const out = await data;
+  if (light) lightStats.after = countMeshes(out);
+  return writeGlb(path, out);
 }
 
 const toolbox = createToolbox({

@@ -3,6 +3,7 @@ import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { boneHelper, frame, loadInto, makeStage, type View } from "./stage.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { applyTextures } from "./textures.js";
+import { packSmart } from "./light-atlas.js";
 
 export interface RenderJob {
   id: number;
@@ -20,10 +21,11 @@ export interface RenderJob {
 export function startRenderMode() {
   // Exportação: monta a cena pronta, desenha as texturas e gera o .glb aqui, onde existe canvas.
   const loader = new THREE.ObjectLoader();
-  window.creator.onExport(async ({ id, scene }) => {
+  window.creator.onExport(async ({ id, scene, light }) => {
     try {
       const root = loader.parse(scene as any);
       applyTextures(root);
+      if (light) packSmart(root);
       // Mapa de relevo precisa de tangentes; calculadas aqui, a Godot e a Unity mostram o mesmo relevo.
       root.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
