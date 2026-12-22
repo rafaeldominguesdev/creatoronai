@@ -4,7 +4,22 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 export type Vec3 = [number, number, number];
 export type View = "front" | "back" | "left" | "right" | "top" | "bottom" | "iso";
 
-const loader = new THREE.ObjectLoader();
+// Guarda as malhas da última cena: as que não mudaram chegam só com o número e são reaproveitadas.
+class SceneLoader extends THREE.ObjectLoader {
+  private last: Record<string, THREE.BufferGeometry> = {};
+  parseGeometries(json: any, ...rest: any[]): any {
+    const list = (json ?? []) as { uuid: string; known?: boolean }[];
+    const map = (super.parseGeometries as any)(list.filter((g) => !g.known), ...rest) as Record<string, any>;
+    for (const g of list) {
+      if (!g.known) continue;
+      if (!this.last[g.uuid]) throw new Error(`Malha ${g.uuid} não chegou na janela`);
+      map[g.uuid] = this.last[g.uuid];
+    }
+    this.last = map;
+    return map;
+  }
+}
+const loader = new SceneLoader();
 
 // Grade infinita desenhada no shader: linhas finas a cada 10 cm, fortes a cada metro, eixos X e Z coloridos, some com a distância.
 function makeGrid(): THREE.Mesh {

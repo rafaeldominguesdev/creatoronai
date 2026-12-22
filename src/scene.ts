@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as ops from "./meshops.js";
+import { seedGeometryJson } from "./geomcache.js";
 import * as topo from "./topology.js";
 import { applySmart } from "./smart.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
@@ -356,6 +357,7 @@ function capture(label: string): Snapshot {
 function restore(snap: Snapshot) {
   for (const child of [...scene.children]) child.removeFromParent();
   const loaded = new THREE.ObjectLoader().parse(snap.scene as any);
+  seedGeometryJson(loaded, snap.scene);
   for (const child of [...loaded.children]) scene.add(child);
   animations.clear();
   for (const json of snap.animations) {
@@ -812,7 +814,11 @@ export function compile(forExport = false): THREE.Scene {
     out.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
-      if (!mats.some((m) => m.userData?.texture || m.userData?.smart)) o.geometry.deleteAttribute("uv");
+      if (!mats.some((m) => m.userData?.texture || m.userData?.smart)) {
+        // Cópia: a malha é a mesma da cena de origem, que precisa continuar com as coordenadas.
+        o.geometry = o.geometry.clone();
+        o.geometry.deleteAttribute("uv");
+      }
     });
   }
   out.animations = [...animations.values()];

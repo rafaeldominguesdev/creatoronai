@@ -6,6 +6,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync, fstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
 import { exportSnapshot, find, historyState, scene, snapshot, writeGlb } from "./scene.js";
+import { onlyNew } from "./geomcache.js";
 import { EXTENSION, countPieces, markDirty, onProjectStatus, projectData, projectStatus, writeRecovery } from "./project.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -140,20 +141,28 @@ function send(channel: string, data: unknown) {
   if (viewer && !viewer.isDestroyed()) viewer.webContents.send(channel, data);
 }
 
+// Malhas que a janela já recebeu: não vão de novo.
+let sentGeometries = new Map<string, unknown>();
 function pushScene() {
   if (selection && !scene.getObjectByName(selection)) selection = null;
   // Montar a cena é caro (material inteligente); sem janela aberta não há pra quem mandar.
   if (!viewer || viewer.isDestroyed()) return;
-  send("scene", { data: snapshot(), history: historyState(), selection });
+  const light = onlyNew(snapshot(), sentGeometries);
+  sentGeometries = light.sent;
+  send("scene", { data: light.data, history: historyState(), selection });
 }
 
 // A IA manda várias mudanças de uma vez: a janela recebe a cena uma vez só por leva.
+// Cena cara de montar espera mais entre uma leva e outra, pra sobrar tempo pra IA trabalhar.
+let pushCost = 0;
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 function pushSceneSoon() {
   pushTimer ??= setTimeout(() => {
     pushTimer = null;
+    const start = performance.now();
     pushScene();
-  }, 80);
+    pushCost = performance.now() - start;
+  }, Math.min(3000, Math.max(80, pushCost * 3)));
 }
 
 function pushStatus() {
@@ -166,6 +175,7 @@ function openViewer() {
   viewer.webContents.once("did-finish-load", () => {
     pushStatus();
     for (const a of recent) send("activity", a);
+    sentGeometries = new Map();
     pushScene();
     pushProject();
   });

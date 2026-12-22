@@ -487,6 +487,11 @@ export function createEditMode(ctx: EditCtx) {
   function applyPositions(fn: (v: number, p: THREE.Vector3) => void) {
     const m = mesh();
     if (!m || !drag) return;
+    // Arrasta uma cópia: a malha original é reaproveitada na próxima cena.
+    if (!m.geometry.userData.draft) {
+      m.geometry = m.geometry.clone();
+      m.geometry.userData = { ...m.geometry.userData, draft: true };
+    }
     const attr = m.geometry.getAttribute("position") as THREE.BufferAttribute;
     const p = new THREE.Vector3();
     for (const v of drag.verts) {
