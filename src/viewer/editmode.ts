@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { topology, type Topology } from "../topology.js";
+import { centerVerts, faceRings, topology, type Topology } from "../topology.js";
 import type { ToolResult } from "./viewer.js";
 import { icon } from "./icons.js";
 import { shown, stored, unitTag } from "./settings.js";
@@ -99,20 +99,19 @@ export function createEditMode(ctx: EditCtx) {
   const vpos = (v: number, out = new THREE.Vector3()) => out.set(wpos[v * 3], wpos[v * 3 + 1], wpos[v * 3 + 2]);
   function faceCenter(f: number, out = new THREE.Vector3()) {
     out.set(0, 0, 0);
-    const l = topo!.loops[f];
+    const l = centerVerts(topo!, f);
     const p = new THREE.Vector3();
     for (const v of l) out.add(vpos(v, p));
     return out.divideScalar(l.length);
   }
   function faceEdges(f: number): [number, number][] {
-    const l = topo!.loops[f];
-    return l.map((v, i) => [v, l[(i + 1) % l.length]] as [number, number]);
+    return faceRings(topo!, f).flatMap((l) => l.map((v, i) => [v, l[(i + 1) % l.length]] as [number, number]));
   }
 
   // Lê a malha exibida e monta a topologia; o mesmo cálculo que o app faz no get_mesh.
   function rebuild(m: THREE.Mesh) {
     const geo = m.geometry as THREE.BufferGeometry;
-    topo = topology(geo);
+    topo = topology(geo, m.userData.polys);
     wpos = new Float32Array(topo.pos);
     rawOf = Array.from({ length: topo.pos.length / 3 }, () => [] as number[]);
     topo.map.forEach((w, raw) => rawOf[w].push(raw));
@@ -173,7 +172,7 @@ export function createEditMode(ctx: EditCtx) {
     if (kind === "face") return [...sel.faces];
     const vs = selectedVerts();
     if (!vs.size) return [];
-    return topo.loops.map((l, f) => (l.every((v) => vs.has(v)) ? f : -1)).filter((f) => f >= 0);
+    return topo.loops.map((_, f) => (faceRings(topo!, f).every((l) => l.every((v) => vs.has(v))) ? f : -1)).filter((f) => f >= 0);
   }
 
   function rebuildFill() {
@@ -217,7 +216,7 @@ export function createEditMode(ctx: EditCtx) {
     if (!topo) return out;
     if (kind === "vert") for (const v of sel.verts) out.add(v);
     else if (kind === "edge") for (const e of sel.edges) for (const v of unkey(e)) out.add(v);
-    else for (const f of sel.faces) for (const v of topo.loops[f]) out.add(v);
+    else for (const f of sel.faces) for (const v of faceRings(topo, f).flat()) out.add(v);
     return out;
   }
 
@@ -231,7 +230,7 @@ export function createEditMode(ctx: EditCtx) {
     clearSel();
     for (const f of fs) {
       if (kind === "face") sel.faces.add(f);
-      else if (kind === "vert") for (const v of topo!.loops[f]) sel.verts.add(v);
+      else if (kind === "vert") for (const v of faceRings(topo!, f).flat()) sel.verts.add(v);
       else for (const [a, b] of faceEdges(f)) sel.edges.add(ekey(a, b));
     }
   }
@@ -244,7 +243,7 @@ export function createEditMode(ctx: EditCtx) {
     } else if (kind === "edge") {
       for (const [a, b] of topo!.edges) if (vs.has(a) && vs.has(b)) sel.edges.add(ekey(a, b));
     } else {
-      topo!.loops.forEach((l, f) => l.every((v) => vs.has(v)) && sel.faces.add(f));
+      topo!.loops.forEach((_, f) => faceRings(topo!, f).every((l) => l.every((v) => vs.has(v))) && sel.faces.add(f));
     }
     if (fallback && vs.size && !sel.verts.size && !sel.edges.size && !sel.faces.size) {
       kind = "vert";
@@ -322,7 +321,7 @@ export function createEditMode(ctx: EditCtx) {
     const p = new THREE.Vector3();
     if (as === "face") return f >= 0 ? f : null;
     if (as === "vert") {
-      const cands = f >= 0 ? topo.loops[f] : Array.from({ length: topo.pos.length / 3 }, (_, i) => i);
+      const cands = f >= 0 ? faceRings(topo, f).flat() : Array.from({ length: topo.pos.length / 3 }, (_, i) => i);
       let best: number | null = null;
       let bestD = f >= 0 ? Infinity : RADIUS;
       for (const v of cands) {

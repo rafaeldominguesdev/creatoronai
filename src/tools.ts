@@ -51,6 +51,8 @@ import { scatter, type ScatterRecipe } from "./scatter.js";
 import { editTopology, meshTopology } from "./scene.js";
 import * as topo from "./topology.js";
 import { smartKinds, smartPresets } from "./smart-presets.js";
+import { makeSymmetric, mirrorCopy } from "./mirror.js";
+import { combine } from "./boolean.js";
 import * as THREE from "three";
 
 // Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
@@ -236,7 +238,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
 
   function summarize(name: string, args: any, out?: unknown): string {
     const created = typeof out === "string" ? /^(?:Grupo |Osso |Criado )?"([^"]+)"/.exec(out)?.[1] : undefined;
-    const target = (name.startsWith("add_") || name === "duplicate_object" || name === "scatter" ? created : undefined) ?? args?.name ?? (name === "scatter" ? args?.replace ?? "" : args?.target) ?? args?.newName ?? args?.path ?? "";
+    const named = name.startsWith("add_") || name === "duplicate_object" || name === "scatter" || (name === "mirror" && args?.mode !== "symmetric");
+    const target = (named ? created : undefined) ?? args?.name ?? (name === "scatter" ? args?.replace ?? "" : args?.target) ?? args?.newName ?? args?.path ?? "";
     return target ? `${name} ${target}` : name;
   }
 
@@ -559,10 +562,11 @@ export function createToolbox(hooks: Hooks): Toolbox {
         faces.push(f);
       }
       const filtered = Boolean(dir || box);
-      const verts = filtered ? [...new Set(faces.flatMap((f) => t.loops[f]))].sort((a, b) => a - b) : Array.from({ length: t.pos.length / 3 }, (_, i) => i);
-      const quads = t.loops.filter((l) => l.length === 4).length;
+      const verts = filtered ? [...new Set(faces.flatMap((f) => topo.faceRings(t, f).flat()))].sort((a, b) => a - b) : Array.from({ length: t.pos.length / 3 }, (_, i) => i);
+      const quads = t.loops.filter((l, f) => l.length === 4 && !t.holes[f]).length;
+      const big = t.holes.filter(Boolean).length;
       const head =
-        `"${name}": ${t.pos.length / 3} vértices, ${t.edges.length} arestas, ${t.faces.length} faces (${quads} quadrados, ${t.faces.length - quads} triângulos)` +
+        `"${name}": ${t.pos.length / 3} vértices, ${t.edges.length} arestas, ${t.faces.length} faces (${quads} quadrados, ${t.faces.length - quads - big} triângulos${big ? `, ${big} polígonos` : ""})` +
         (filtered ? `; o filtro pegou ${faces.length} faces e ${verts.length} vértices` : "");
       if (faces.length + verts.length > limit) {
         return `${head}.\nGrande demais pra listar (${faces.length + verts.length} itens, limite ${limit}). Filtre com direction ou min/max, ou aumente limit.`;
@@ -577,7 +581,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
         ...faces.map((f) => {
           const c = topo.faceCenter(t, f);
           const n = topo.faceNormal(t, f);
-          return `f${f} [${t.loops[f].join(" ")}] centro ${fmt3(c.x, c.y, c.z)} normal ${fmt3(n.x, n.y, n.z)}`;
+          const cut = (t.holes[f] ?? []).map((h) => ` furo [${h.join(" ")}]`).join("");
+          return `f${f} [${t.loops[f].join(" ")}]${cut} centro ${fmt3(c.x, c.y, c.z)} normal ${fmt3(n.x, n.y, n.z)}`;
         }),
         `Arestas: ${edges.map(([a, b]) => `${a}-${b}`).join(" ")}`,
       ];
@@ -867,6 +872,62 @@ export function createToolbox(hooks: Hooks): Toolbox {
       duplicateObject({ ...args, newName });
       if (args.rest_on) restOn(newName, args.rest_on);
       return `"${newName}" criado a partir de "${args.name}".\n${describeChange(newName)}`;
+    },
+  );
+
+  define(
+    "mirror",
+    "change",
+    "Espelha, com a malha refeita de verdade (faces pra fora, escala positiva). Dois usos: " +
+      "mode 'copy' cria a cópia espelhada de um objeto, grupo ou osso do outro lado de um plano (braço esquerdo vira braço direito). " +
+      "Nomes trocam de lado sozinhos (_esq/_dir, _e/_d, _l/_r, left/right, esquerda/direita); sem lado no nome, a cópia ganha _espelhado. " +
+      "Ossos e peças presas vão junto: osso copiado leva as peças dele, e peça presa num osso de lado prende no osso do outro lado (criado se faltar). Animação não é espelhada. " +
+      "mode 'symmetric' deixa uma peça igual dos dois lados: o lado keep manda, o outro é refeito e soldado no meio. " +
+      "axis: x = esquerda e direita, y = cima e baixo, z = frente e trás.",
+    {
+      name: z.string(),
+      mode: z.enum(["copy", "symmetric"]).default("copy"),
+      axis: z.enum(["x", "y", "z"]).default("x"),
+      at: z
+        .number()
+        .optional()
+        .describe("Onde fica o plano no eixo, em metros. Em copy, no espaço do grupo pai (padrão 0, o centro do grupo ou da cena; objeto que já está no meio ganha a cópia ao lado, e em y a cópia fica em cima). Em symmetric, no espaço da peça (padrão: o meio dela)"),
+      keep: z.enum(["+", "-"]).default("+").describe("Só em symmetric: lado que manda. Em x, + é a direita da foto de frente; em y, cima; em z, frente"),
+      newName: z.string().optional().describe("Só em copy: nome da cópia"),
+    },
+    async ({ name, mode, axis, at, keep, newName }) => {
+      if (mode === "symmetric") {
+        const r = await makeSymmetric({ name, axis, keep, at });
+        return `"${name}" ficou igual dos dois lados.${r.info}\n${describeChange(name)}`;
+      }
+      const r = mirrorCopy({ name, axis, at, newName });
+      const notes = r.notes.map((n) => `${n}.\n`).join("");
+      return `"${r.name}" criado: "${name}" espelhado em ${axis} = ${Math.round(r.at * 1000) / 1000}${r.where}.\n${notes}${describeChange(r.name)}`;
+    },
+  );
+
+  define(
+    "combine",
+    "change",
+    "Fura, recorta ou junta peças de verdade, com malha fechada e quinas vivas. " +
+      "op 'subtract' fura: tira de name o espaço que as peças de with ocupam (porta e janela na parede, cano oco, encaixe). " +
+      "op 'union' junta tudo numa malha só, sem faces por dentro. op 'intersect' fica só com a parte em comum. " +
+      "A peça que fura precisa entrar na outra; pode acabar rente à face dela ou passar pra fora. Vale peça girada, com escala e em outro grupo; with aceita várias peças ou um grupo inteiro. " +
+      "As peças de with somem no fim (keep true deixa). O resultado guarda a cor e o material de name e vira malha editada. " +
+      "Só peças fechadas: plane e lathe sem tampa não servem.",
+    {
+      name: z.string().describe("Peça que muda e continua na cena"),
+      with: z.union([z.string(), z.array(z.string()).min(1).max(200)]).describe("Peça, grupo ou lista: o que fura ou o que entra na junção"),
+      op: z.enum(["subtract", "union", "intersect"]).default("subtract"),
+      keep: z.boolean().default(false).describe("Deixar na cena as peças de with"),
+    },
+    async ({ name, with: tools, op, keep }) => {
+      const r = await combine({ name, tools: Array.isArray(tools) ? tools : [tools], op, keep });
+      const list = r.used.map((n) => `"${n}"`).join(", ");
+      const done = { subtract: `"${name}" furada com ${list}`, union: `"${name}" juntada com ${list} numa malha só`, intersect: `"${name}" ficou só com a parte em comum com ${list}` }[op];
+      const missed = r.missed.length ? ` Não encostam nela e ficaram de fora: ${r.missed.join(", ")}.` : "";
+      const split = r.parts > 1 ? ` A peça ficou em ${r.parts} pedaços soltos.` : "";
+      return `${done}.${missed}${split}\n${describeChange(name)}`;
     },
   );
 

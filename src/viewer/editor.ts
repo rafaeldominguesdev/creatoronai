@@ -13,6 +13,8 @@ import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
 import { applyTextures, textureKinds } from "./textures.js";
 import { createEditMode } from "./editmode.js";
+import { createCut } from "./cut.js";
+import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.js";
 import { fieldStep, isLength, openSettings, prefs, shown, startSettings, stored, unitTag, type Unit } from "./settings.js";
 import { smartKinds, smartPresets, type SmartSpec } from "../smart-presets.js";
 import type { Activity, ProjectInfo, ToolResult } from "./viewer.js";
@@ -172,6 +174,8 @@ export function startEditor() {
     changed: () => editChanged(),
   });
   (window as unknown as { __editMode: unknown }).__editMode = edit;
+
+  const cut = createCut({ run: (t, a) => run(t, a), toast: (t, e) => toast(t, e), obj: (n) => obj(n), select: (n) => select(n), changed: () => renderSelBar() });
 
   // Ações: sempre pelas mesmas ferramentas da IA.
   async function run(tool: string, args: Record<string, unknown> = {}): Promise<ToolResult | null> {
@@ -391,7 +395,7 @@ export function startEditor() {
     const o = obj(selected);
     const any = several() || Boolean(o);
     $("tool-all").setAttribute("aria-pressed", String(all));
-    $("sel-bar").hidden = edit.active || focus.active || !content.children.length;
+    $("sel-bar").hidden = cut.active || edit.active || focus.active || !content.children.length;
     $("sel-actions").hidden = !any;
     $("sel-name").hidden = !any;
     $("sel-name").textContent = several() ? manyLabel() : selected ?? "";
@@ -410,6 +414,7 @@ export function startEditor() {
 
   // Modo de edição: Tab entra e sai; a seleção de vértices, arestas e faces mora no editmode.ts.
   function toggleEdit() {
+    cut.cancel();
     if (edit.active) edit.exit();
     else if (edit.enter(obj(selected))) {
       userCamera = true;
@@ -501,6 +506,7 @@ export function startEditor() {
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
     const hit = ray.intersectObjects(content.children, true).find((h) => h.object.visible);
+    if (cut.pick(hit?.object.name ?? null)) return;
     if (e.shiftKey || adding) {
       if (hit) toggleIn(hit.object.name);
       return;
@@ -597,6 +603,7 @@ export function startEditor() {
     $("empty").hidden = !box.isEmpty() || lit;
     stage.fitShadow(box);
     focus.sceneChanged();
+    cut.sceneChanged();
     if (box.isEmpty()) userCamera = false;
     else if (!userCamera && prefs.followAI) {
       glideTo((cam) => frame(cam, box, "iso", 1.35));
@@ -657,7 +664,7 @@ export function startEditor() {
       return;
     }
     const row = t.closest<HTMLElement>(".row");
-    if (!row) return;
+    if (!row || cut.pick(row.dataset.name!)) return;
     if (e.shiftKey || e.metaKey || adding) toggleIn(row.dataset.name!);
     else select(row.dataset.name!);
   });
@@ -828,6 +835,8 @@ export function startEditor() {
       }
     }
 
+    if (o instanceof THREE.Mesh) parts.push(cut.html());
+    parts.push(mirrorHtml(o));
     const currentParent = (o.userData.source?.parent as string | undefined) ?? (o.parent === content ? "" : o.parent?.name ?? "");
     const parents = listNames((x) => !(x instanceof THREE.Mesh) || x === o.parent, o);
     parts.push(
@@ -1176,6 +1185,8 @@ export function startEditor() {
     const parent = $<HTMLSelectElement>("p-parent");
     parent.addEventListener("change", () => void run("update_object", { name: o.name, parent: parent.value }));
 
+    wireMirror(o, run, select, toast);
+    if (o instanceof THREE.Mesh) cut.wire(o.name);
     $("p-dup").addEventListener("click", duplicate);
     $("p-del").addEventListener("click", remove);
   }
@@ -1427,6 +1438,13 @@ export function startEditor() {
       { label: "Mover", key: "G", icon: "move", run: () => setTool("translate"), checked: () => tool === "translate" },
       { label: "Girar", key: "R", icon: "rotate", run: () => setTool("rotate"), checked: () => tool === "rotate" },
       { label: "Escalar", key: "S", icon: "scale", run: () => setTool("scale"), checked: () => tool === "scale" },
+      { sep: true },
+      ...cut.menu(() => selected),
+      { sep: true },
+      { label: "Copiar espelhado pro lado", icon: "mirror", run: () => void mirrorCopy(selected!, "x", run, select, toast), enabled: () => Boolean(obj(selected)) },
+      { label: "Copiar espelhado pra trás", icon: "mirror", run: () => void mirrorCopy(selected!, "z", run, select, toast), enabled: () => Boolean(obj(selected)) },
+      { label: "Copiar espelhado pra cima", icon: "mirror", run: () => void mirrorCopy(selected!, "y", run, select, toast), enabled: () => Boolean(obj(selected)) },
+      { label: "Deixar igual dos dois lados", icon: "mirror", run: () => void mirrorSame(selected!, "x", "+", run, toast), enabled: () => Boolean(meshSel()) },
       { sep: true },
       { label: "Enquadrar", key: "F", icon: "focus", run: () => focusOn(selected) },
       { label: "Modo foco (360°)", key: "/", icon: "turntable", run: toggleFocus, checked: () => focus.active },
@@ -1740,6 +1758,8 @@ export function startEditor() {
     group_objects: "juntando num grupo",
     paint_objects: "pintando várias peças",
     delete_objects: "apagando várias peças",
+    mirror: "espelhando",
+    combine: "recortando",
     delete_object: "apagando",
     bind_to_bone: "prendendo",
     unbind: "soltando",
@@ -1851,6 +1871,8 @@ export function startEditor() {
     group_objects: "juntou num grupo",
     paint_objects: "pintou várias peças",
     delete_objects: "apagou várias peças",
+    mirror: "espelhou",
+    combine: "furou ou juntou",
     save_project: "salvou o projeto",
     open_project: "abriu o projeto",
     new_project: "começou um projeto novo",
@@ -2018,6 +2040,7 @@ export function startEditor() {
       return toggleFocus();
     }
     if (e.key === "Escape") {
+      if (cut.active) return cut.cancel();
       if (focus.active) return focus.exit();
       closeMenu();
       if (scatterPanel.isOpen) return scatterPanel.close();
