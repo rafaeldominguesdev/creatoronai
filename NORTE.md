@@ -32,7 +32,8 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 
 ## Foco agora
 - v1 fechado em 21/12
-- Próximo passo: usar num jogo de verdade na Godot e corrigir o que atrapalhar
+- Próximo passo: o que o Blender tem e serve pra jogo, sempre leve e operável pela IA: modificadores, otimização (LOD e colisão), modelagem fina, UV e texturas, animação (IK e expressões) e formatos (.fbx, .obj, .stl)
+- Depois: usar num jogo de verdade na Godot e corrigir o que atrapalhar
 
 ## Estado
 21/12: v1 quase fechado. 18 ferramentas MCP; `npm test`, `npm run test:godot` e `npm run test:app` passam. Uma sessão real do Claude Code (`claude -p`, só com as ferramentas do CreatorOnAI) fez sozinha uma espada (31s) e um personagem de 8 ossos com animação walk (1min52s); os dois abriram na Godot 4.8. Empacotado em release/CreatorOnAI.app (assinatura ad-hoc). Unity não está instalada. Janela virou editor completo (21/12). Depois (21/12): edição de malha (extrudar, esculpir, subdividir, relevo, alisar, simplificar), 12 texturas procedurais com relevo embutidas no .glb, biblioteca de 15 modelos prontos (inclui terreno e personagem com walk/idle), barra de menus, modos material/sólido/arame/raio-X, abas de propriedades e painéis redimensionáveis. 30 ferramentas MCP; `npm test` tem 6 suítes (30 passos de interface); .glb com textura, malha e biblioteca abrem na Godot. Fim de 21/12: modo de edição na janela (Tab, vértice/aresta/face com o mouse, E/I/Ctrl+B/Ctrl+R), materiais inteligentes (7 presets, curvatura + oclusão da malha, PBR), Ajustes (⌘,), paleta grafite + laranja #ff5b1f e logo C low-poly. 33 ferramentas; `npm test` tem 8 suítes (58 passos de interface) e passa no app empacotado; materiais.glb abre na Godot. Salvar e abrir projeto (.creator, cópia automática, recentes, duplo clique no Finder): 38 ferramentas, 9 suítes, 63 passos de interface. Noite de 21/12: material inteligente assado em imagem com a malha original (caixote de 34.608 pra 12 triângulos), centímetros em toda a janela, cópia automática por sessão. Teste real com 4 sessões do Claude Code: baú velho (falhou em 25 min antes das correções; depois, 7min15s), acampamento salvo em projeto (2min21s) e reaberto e mudado em outra sessão (1min16s); os .glb abrem na Godot. 10 suítes em paralelo (cerca de 30 s), 86 passos de interface.
@@ -72,6 +73,9 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - 2026-12-22 — furar e juntar com a biblioteca manifold-3d (Apache 2.0), que garante malha fechada
 - 2026-12-22 — pintura guardada como traços na peça, transformada em imagem na hora: a malha não muda e dá pra desfazer
 - 2026-12-22 — tutorial em que cada passo só avança quando a pessoa faz de verdade; aparece uma vez, com a cena vazia
+- 2026-12-22 — repositório público, licença MIT, autoria no NOTICE.md — pedido do usuário
+- 2026-12-22 — rumo: o poder do Blender pra fazer jogo, leve e focado na IA; o que é de cinema e edição de vídeo fica fora (proposta aceita) — pedido do usuário
+- 2026-12-22 — erro interno vai pro erros.log, nunca pra uma janela de erro na tela — pedido do usuário
 
 ## Depois (backlog fora do v1)
 - Material inteligente em várias peças de uma vez, com variação entre elas
