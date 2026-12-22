@@ -878,8 +878,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "import_model",
     "change",
-    "Traz um modelo pronto de um arquivo .glb, .gltf ou .obj do computador e põe na cena como peças normais, num grupo: malhas, materiais, imagens, e esqueleto com animações quando cada peça segue um osso só. " +
-      "Dá pra mover, colorir, editar, duplicar, salvar e exportar de novo com as imagens. Modelo com pele que dobra (pesos suaves) vem parado, e a resposta avisa. " +
+    "Traz um modelo pronto de um arquivo .glb, .gltf ou .obj do computador e põe na cena como peças normais, num grupo: malhas, materiais, imagens, esqueleto, pele que dobra com os pesos do arquivo, formas (expressões) e animações. " +
+      "Dá pra mover, colorir, editar, duplicar, salvar e exportar de novo. As animações dele se editam com edit_animation; se for humanoide, add_ready_animation e pose_ik funcionam nele. " +
       "Modelo com mais de 100 m ou menos de 1 cm é ajustado pra 1 m, a não ser que size ou keep_size digam outra coisa.",
     {
       path: z.string().describe("Caminho completo do arquivo .glb, .gltf ou .obj"),
@@ -897,6 +897,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       if (r.animations.length) parts.push(`animações ${r.animations.join(", ")}`);
       const was = r.original.toArray().map((v) => Number(v.toPrecision(3))).join(" x ");
       const scaled = r.factor !== 1 ? ` O arquivo media ${was} m; o tamanho foi ajustado (x${Number(r.factor.toPrecision(3))}).` : "";
+      if (r.shapes.length) parts.push(`formas ${r.shapes.slice(0, 12).join(", ")}${r.shapes.length > 12 ? ` e mais ${r.shapes.length - 12}` : ""}`);
       const notes = r.notes.length ? `\nAtenção: ${r.notes.join(". ")}.` : "";
       return `Criado "${r.name}" (veio de fora): ${parts.join(", ")}.${scaled}${notes}\n${describeChange(r.name)}`;
     },

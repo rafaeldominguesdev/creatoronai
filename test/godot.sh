@@ -27,7 +27,7 @@ esac
 # Animação: esqueleto, expressões mexendo a malha e repetição escolhida no app.
 if [ -f "$root/out/formas.glb" ]; then
   cp "$root/out/formas.glb" "$dest/"
-  [ -f "$root/out/volta.glb" ] && cp "$root/out/volta.glb" "$dest/"
+  [ -f "$root/out/fora-volta.glb" ] && cp "$root/out/fora-volta.glb" "$dest/"
   godot --headless --import >/dev/null 2>&1
   anim=$(godot --headless --script res://anim.gd 2>&1) || code=1
   echo "$anim" | grep -E "^(OK|FALHA|  |SCRIPT ERROR)"

@@ -60,6 +60,6 @@ func check(path: String, face: Array, bones: Array, looped: Array) -> bool:
 
 func _init():
 	var ok = check("res://formas.glb", ["idle", "alegre", "pula"], ["idle", "walk", "run", "alegre", "irma_walk"], ["alegre"])
-	if ResourceLoader.exists("res://volta.glb"):
-		ok = check("res://volta.glb", ["fala"], ["fala", "walk"], []) and ok
+	if ResourceLoader.exists("res://fora-volta.glb"):
+		ok = check("res://fora-volta.glb", ["fala"], ["fala", "walk"], []) and ok
 	quit(0 if ok else 1)

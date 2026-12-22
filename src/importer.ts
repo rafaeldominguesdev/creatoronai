@@ -2,8 +2,12 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, resolve, sep } from "node:path";
 import * as THREE from "three";
 import { boxUV, MAX_TRIANGLES } from "./meshops.js";
+import { addTarget, fourWeights, planRig, shapeTitles, type RigPlan } from "./importrig.js";
 import { addPicture, type PictureSet, type PictureUse } from "./pictures.js";
 import { animations, scene } from "./scene.js";
+import { shapeNames } from "./shapes.js";
+import type { SkinRef } from "./skin.js";
+import { metaOf, trackName } from "./tracks.js";
 
 // Traz um modelo de fora (.glb, .gltf, .obj) como peças normais da cena.
 // O arquivo é dado não confiável: nada é buscado na internet, nada é lido fora da pasta dele,
@@ -27,6 +31,7 @@ export interface ImportResult {
   bones: number;
   animations: string[];
   pictures: number;
+  shapes: string[];
   // Tamanho do arquivo e, se mudou, quanto foi multiplicado.
   original: THREE.Vector3;
   factor: number;
@@ -115,9 +120,11 @@ export async function importModel(opts: ImportOptions): Promise<ImportResult> {
   root.name = title;
 
   let pieces = 0, bones = 0;
+  const shapes = new Set<string>();
   root.traverse((o) => {
     if (o instanceof THREE.Mesh) pieces++;
     if (o instanceof THREE.Bone) bones++;
+    shapeNames(o).forEach((n) => shapes.add(n));
   });
   if (!pieces) throw new Error(["O arquivo não tem nenhuma malha pra trazer", ...count.notes].join(". "));
 
@@ -146,7 +153,7 @@ export async function importModel(opts: ImportOptions): Promise<ImportResult> {
     animations.set(n, clip);
     names.push(n);
   }
-  return { name: title, pieces, triangles: count.triangles, bones, animations: names, pictures: count.pictures.size, original, factor, notes: [...count.notes] };
+  return { name: title, pieces, triangles: count.triangles, bones, animations: names, pictures: count.pictures.size, shapes: [...shapes], original, factor, notes: [...count.notes] };
 }
 
 interface MeshData {
@@ -154,6 +161,8 @@ interface MeshData {
   normal?: Float32Array;
   uv?: Float32Array;
   index: ArrayLike<number>;
+  // Recebe, pra cada ponto da peça pronta, o número dele no arquivo.
+  points?: (src: ArrayLike<number>) => void;
 }
 
 // Só os pontos que as faces usam: no glTF várias peças costumam dividir uma lista grande.
@@ -199,6 +208,10 @@ function buildPiece(d: MeshData, mat: THREE.MeshStandardMaterial, name: string, 
     geo = geo.toNonIndexed();
     geo.computeVertexNormals();
     flat = true;
+  }
+  if (d.points) {
+    const src = [...map.keys()];
+    d.points(geo.index ? src : index.map((v) => src[v]));
   }
   if (!d.uv) boxUV(geo);
   const mesh = new THREE.Mesh(geo, mat);
@@ -418,7 +431,7 @@ class Gltf {
 
   private build(): Loaded {
     const { json } = this;
-    const nodes: Any[] = json.nodes ?? [];
+    const nodes: Any[] = [...(json.nodes ?? [])];
     const parent = new Array<number>(nodes.length).fill(-1);
     nodes.forEach((n, i) => {
       for (const c of n?.children ?? []) {
@@ -455,52 +468,91 @@ class Gltf {
       world.set(i, up ? new THREE.Matrix4().multiplyMatrices(up, o.matrix) : o.matrix.clone());
     }
 
-    // Esqueleto da cena: cada peça segue um osso inteiro. Malha com pesos misturados vem parada.
+    // Esqueleto: cada peça segue um osso inteiro, ou a pele dobra com os pesos do arquivo.
     const meshNodes = order.filter((i) => json.meshes?.[nodes[i].mesh]);
+    const skinOf = (i: number) => (nodes[i].skin === undefined ? undefined : json.skins?.[nodes[i].skin]);
     const soft = new Set<number>();
-    for (const i of meshNodes) {
-      const { skin, mesh } = nodes[i];
-      if (skin === undefined || !json.skins?.[skin]) continue;
-      if (!json.meshes[mesh].primitives?.every((p: Any) => this.rigid(p))) soft.add(skin);
-    }
+    for (const i of meshNodes) if (skinOf(i) && !json.meshes[nodes[i].mesh].primitives?.every((p: Any) => this.rigid(p))) soft.add(nodes[i].skin);
     const moving = new Set<number>();
-    const still = new Set<number>([...soft].flatMap((s) => json.skins[s].joints ?? []));
-    for (const i of meshNodes) {
-      const skin = nodes[i].skin;
-      if (skin !== undefined && json.skins?.[skin] && !soft.has(skin)) for (const j of json.skins[skin].joints ?? []) if (world.has(j)) moving.add(j);
-    }
     const holds = new Set<number>();
-    for (const i of meshNodes) for (let p = i; p >= 0; p = parent[p]) holds.add(p);
-    const channels = (json.animations ?? []).flatMap((a: Any) => a.channels ?? []);
-    for (const c of channels) {
-      const t = c.target?.node;
-      if (["translation", "rotation", "scale"].includes(c.target?.path) && world.has(t) && holds.has(t) && !still.has(t)) moving.add(t);
-      if (c.target?.path === "weights") this.count.notes.add("As expressões por deformação (morph) não vieram");
+    const hold = (i: number) => {
+      for (let p = i; p >= 0; p = parent[p]) holds.add(p);
+    };
+    for (const i of meshNodes) {
+      const skin = skinOf(i);
+      if (!skin) hold(i);
+      else
+        for (const j of skin.joints ?? []) {
+          if (!world.has(j)) continue;
+          moving.add(j);
+          hold(j);
+        }
     }
-    // Entre dois ossos não pode sobrar grupo: o esqueleto é uma corrente só.
-    for (const i of [...moving]) {
-      const path: number[] = [];
-      for (let p = parent[i]; p >= 0; p = parent[p]) {
-        path.push(p);
-        if (moving.has(p)) path.forEach((k) => moving.add(k));
+    for (const a of json.animations ?? [])
+      for (const c of a.channels ?? []) {
+        const t = c.target?.node;
+        if (["translation", "rotation", "scale"].includes(c.target?.path) && world.has(t) && holds.has(t)) moving.add(t);
       }
+    // Entre dois ossos não pode sobrar grupo: o esqueleto é uma corrente só.
+    const fill = () => {
+      for (const i of [...moving]) {
+        const path: number[] = [];
+        for (let p = parent[i]; p >= 0; p = parent[p]) {
+          path.push(p);
+          if (moving.has(p)) path.forEach((k) => moving.add(k));
+        }
+      }
+    };
+    fill();
+    // Pele presa em ossos soltos entre si: eles ganham um osso em comum.
+    for (const s of soft) {
+      const lines = (json.skins[s].joints ?? []).filter((j: number) => world.has(j)).map((j: number) => {
+        const line: number[] = [];
+        for (let p = j; p >= 0; p = parent[p]) line.unshift(p);
+        return line;
+      }) as number[][];
+      const top = (line: number[]) => line.findIndex((k) => moving.has(k));
+      if (new Set(lines.map((l) => l[top(l)])).size < 2) continue;
+      let deep = 0;
+      while (lines.every((l) => l[deep] !== undefined && l[deep] === lines[0][deep])) deep++;
+      if (deep) moving.add(lines[0][deep - 1]);
+      else {
+        const extra = nodes.push({ name: "esqueleto" }) - 1;
+        parent[extra] = -1;
+        local.set(extra, new THREE.Object3D());
+        world.set(extra, new THREE.Matrix4());
+        order.unshift(extra);
+        moving.add(extra);
+        for (const l of lines) parent[l[0]] = extra;
+      }
+      fill();
     }
-    if (soft.size) this.count.notes.add("O esqueleto tem pesos suaves (a pele dobra entre dois ossos) e a cena só prende peças inteiras em ossos: o modelo veio parado, na pose de repouso, sem os ossos nem as animações dele");
+    const plan = planRig({
+      order,
+      parent,
+      local,
+      world,
+      moving,
+      skins: meshNodes.flatMap((i) => (soft.has(nodes[i].skin) ? [{ joints: json.skins[nodes[i].skin].joints ?? [], inverse: this.binds(json.skins[nodes[i].skin]), mesh: i }] : [])),
+    });
 
     const root = new THREE.Group();
     const objects = new Map<number, THREE.Object3D>();
     for (const i of order) {
       const o = moving.has(i) ? new THREE.Bone() : new THREE.Group();
-      const src = local.get(i)!;
+      const src = plan.bones.get(i) ?? local.get(i)!;
       o.position.copy(src.position);
       o.quaternion.copy(src.quaternion);
       o.scale.copy(src.scale);
+      // O osso de cima perdeu a escala: quem está pendurado nele leva a diferença.
+      const grow = plan.bones.has(i) ? undefined : plan.grow.get(parent[i]);
+      if (grow) [o.position, o.scale].forEach((v) => v.multiplyScalar(grow));
       objects.set(i, o);
-      (objects.get(parent[i]) ?? root).add(o);
+      ((plan.tops.has(i) ? undefined : objects.get(parent[i])) ?? root).add(o);
     }
     for (const i of order) if (moving.has(i)) objects.get(i)!.name = this.name(nodes[i].name, `osso_${i}`, true);
 
-    for (const i of meshNodes) this.pieces(i, nodes[i], objects, world, moving, soft, parent, root);
+    for (const i of meshNodes) this.pieces(i, nodes[i], objects, plan, moving, soft, parent, root);
 
     // Grupo vazio (câmera, luz, osso de esqueleto que não veio) só enche a lista.
     for (const i of [...order].reverse()) {
@@ -520,7 +572,12 @@ class Gltf {
       } else if (!o.name) o.name = this.name(nodes[i].name, "grupo");
     }
     root.traverse((o) => void delete o.userData.local);
-    return { root, clips: this.clips(moving, objects) };
+    return { root, clips: this.clips(moving, objects, plan) };
+  }
+
+  private binds(skin: Any): THREE.Matrix4[] {
+    const inverse = skin.inverseBindMatrices === undefined ? null : this.accessor(skin.inverseBindMatrices, 16);
+    return (skin.joints ?? []).map((_: number, k: number) => (inverse && inverse.length >= k * 16 + 16 ? new THREE.Matrix4().fromArray(inverse, k * 16) : new THREE.Matrix4()));
   }
 
   // Toda face presa inteira num osso só?
@@ -560,16 +617,18 @@ class Gltf {
     return out;
   }
 
-  private pieces(i: number, node: Any, objects: Map<number, THREE.Object3D>, world: Map<number, THREE.Matrix4>, moving: Set<number>, soft: Set<number>, parent: number[], root: THREE.Group) {
+  private pieces(i: number, node: Any, objects: Map<number, THREE.Object3D>, plan: RigPlan, moving: Set<number>, soft: Set<number>, parent: number[], root: THREE.Group) {
+    const world = plan.rest;
     const mesh = this.json.meshes[node.mesh];
     const label = node.name || mesh.name;
     const skin = node.skin === undefined ? undefined : this.json.skins?.[node.skin];
     const prims: Any[] = mesh.primitives ?? [];
+    const shapes = shapeTitles(mesh, Math.min(256, Math.max(0, ...prims.map((p) => p.targets?.length ?? 0))));
+    const start: Any[] = node.weights ?? mesh.weights ?? [];
     for (const p of prims) {
       if (p.attributes?.POSITION === undefined) continue;
       const draco = Object.keys(p.extensions ?? {}).find((e) => PACKED.includes(e));
       if (draco && this.json.accessors?.[p.attributes.POSITION]?.bufferView === undefined) throw new Error(packedError(draco));
-      if (p.targets?.length) this.count.notes.add("As expressões por deformação (morph) não vieram");
       const { mat, channel } = this.material(p.material);
       const position = this.accessor(p.attributes.POSITION, 3) as Float32Array;
       const n = position.length / 3;
@@ -585,12 +644,21 @@ class Gltf {
       if (p.attributes.COLOR_0 !== undefined) this.vertexColor(same(this.accessor(p.attributes.COLOR_0), SIZES[this.json.accessors[p.attributes.COLOR_0].type]), n, mat);
       const set = mat.userData.pictures as PictureSet | undefined;
       if (set?.normal && uv && normal && p.attributes.TANGENT !== undefined && greenDown({ position, normal, uv, index }, same(this.accessor(p.attributes.TANGENT, 4), 4))) set.greenDown = true;
-      const title = () => this.name(label, "peca");
+      const targets = (p.targets ?? []).slice(0, shapes.length).map((t: Any) => (t?.POSITION === undefined ? null : same(this.accessor(t.POSITION, 3), 3))) as (Float32Array | null)[];
+      const title = () => this.name(targets.length ? String(label ?? "").replace(/[[\]:]/g, "_") : label, "peca");
+      let src: ArrayLike<number> = [];
+      const points = (list: ArrayLike<number>) => void (src = list);
+      const shaped = (piece: THREE.Mesh, moves: (Float32Array | null)[]) => {
+        if (moves.map((m, k) => m && addTarget(piece, shapes[k], m, src, start[k])).some(Boolean)) this.shaped.set(i, [...(this.shaped.get(i) ?? []), piece]);
+      };
 
       if (!skin) {
-        const piece = buildPiece({ position, normal, uv, index }, mat, "", this.count);
+        const piece = buildPiece({ position, normal, uv, index, points }, mat, "", this.count);
         if (!piece) continue;
         piece.name = title();
+        shaped(piece, targets);
+        const grow = plan.grow.get(i);
+        if (grow) piece.scale.setScalar(grow);
         piece.userData.local = true;
         objects.get(i)!.add(piece);
         // Peça dentro de osso se mexe com ele.
@@ -603,33 +671,45 @@ class Gltf {
       }
       // Malha com pele: os pontos vão pra pose de repouso, no espaço do modelo inteiro.
       const joints: number[] = skin.joints ?? [];
-      const inverse = skin.inverseBindMatrices === undefined ? null : this.accessor(skin.inverseBindMatrices, 16);
-      const pose = joints.map((j, k) => {
-        const m = inverse && inverse.length >= k * 16 + 16 ? new THREE.Matrix4().fromArray(inverse, k * 16) : new THREE.Matrix4();
-        return m.premultiply(world.get(j) ?? new THREE.Matrix4());
-      });
+      const pose = this.binds(skin).map((m, k) => m.premultiply(world.get(joints[k]) ?? new THREE.Matrix4()));
       const hasWeights = p.attributes.JOINTS_0 !== undefined && p.attributes.WEIGHTS_0 !== undefined;
       const jointOf = hasWeights ? same(this.accessor(p.attributes.JOINTS_0, 4), 4) : null;
       const weightOf = hasWeights ? same(this.accessor(p.attributes.WEIGHTS_0, 4), 4) : null;
+      const sets = jointOf && weightOf ? [{ joints: jointOf, weights: weightOf }] : [];
+      if (sets.length && p.attributes.JOINTS_1 !== undefined && p.attributes.WEIGHTS_1 !== undefined) sets.push({ joints: same(this.accessor(p.attributes.JOINTS_1, 4), 4), weights: same(this.accessor(p.attributes.WEIGHTS_1, 4), 4) });
+      const moved = targets.map((t) => t && new Float32Array(t.length));
+      const line = new THREE.Vector3();
       const [pos, nor] = [new Float32Array(position.length), normal && new Float32Array(position.length)];
       const [v, d, m, sum] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Matrix3(), new THREE.Vector3()];
+      const linear = pose.map((q) => new THREE.Matrix3().setFromMatrix4(q));
       const turn = pose.map((q) => m.clone().getNormalMatrix(q));
       for (let k = 0; k < n; k++) {
         sum.set(0, 0, 0);
         d.set(0, 0, 0);
         let total = 0;
-        for (let w = 0; w < 4 && jointOf && weightOf; w++) {
-          const [weight, q] = [weightOf[k * 4 + w], pose[jointOf[k * 4 + w]]];
+        for (let w = 0; w < sets.length * 4; w++) {
+          const s = sets[w >> 2];
+          const j = s.joints[k * 4 + (w & 3)];
+          const [weight, q] = [s.weights[k * 4 + (w & 3)], pose[j]];
           if (!(weight > 0) || !q) continue;
           total += weight;
           sum.addScaledVector(v.fromArray(position, k * 3).applyMatrix4(q), weight);
-          if (normal) d.addScaledVector(v.fromArray(normal, k * 3).applyMatrix3(turn[jointOf[k * 4 + w]]), weight);
+          if (normal) d.addScaledVector(v.fromArray(normal, k * 3).applyMatrix3(turn[j]), weight);
+          moved.forEach((m, c) => {
+            if (!m) return;
+            line.fromArray(targets[c]!, k * 3);
+            if (line.lengthSq()) line.applyMatrix3(linear[j]).multiplyScalar(weight).add(v.fromArray(m, k * 3)).toArray(m, k * 3);
+          });
         }
+        if (total > 0) for (const m of moved) if (m) for (let c = 0; c < 3; c++) m[k * 3 + c] /= total;
         if (total > 0) sum.divideScalar(total).toArray(pos, k * 3);
         else sum.fromArray(position, k * 3).applyMatrix4(world.get(i)!).toArray(pos, k * 3);
         if (nor) (total > 0 ? d : d.fromArray(normal!, k * 3)).toArray(nor, k * 3);
       }
-      const owner = !soft.has(node.skin) && jointOf && weightOf ? this.owners(jointOf, weightOf) : null;
+      let owner = sets.length === 1 && jointOf && weightOf ? this.owners(jointOf, weightOf) : null;
+      const bends = soft.has(node.skin);
+      // Em personagem de pele, só vira peça de osso a que segue um osso só (olho, dente); o resto fica com os pesos.
+      if (bends && owner && Array.from(index).some((v) => owner![v] !== owner![index[0]])) owner = null;
       const parts = new Map<number, number[]>();
       if (owner)
         for (let f = 0; f + 2 < index.length; f += 3) {
@@ -640,17 +720,28 @@ class Gltf {
         }
       else parts.set(-1, Array.from(index));
       for (const [j, list] of parts) {
-        const piece = buildPiece({ position: pos, normal: nor, uv, index: list }, parts.size > 1 ? mat.clone() : mat, "", this.count);
+        const piece = buildPiece({ position: pos, normal: nor, uv, index: list, points }, parts.size > 1 ? mat.clone() : mat, "", this.count);
         if (!piece) continue;
         const bone = objects.get(j);
         // Peça de um esqueleto ganha o nome do osso, que diz mais que o da malha inteira.
         piece.name = bone?.name && moving.has(j) ? this.name(`${label || "peca"}_${bone.name}`, "peca") : title();
         if (bone?.name && moving.has(j)) piece.userData.bone = bone.name;
+        else if (bends && sets.length) {
+          const names = joints.map((k) => (moving.has(k) ? objects.get(k)!.name : ""));
+          const w = fourWeights(sets, src, (k) => Boolean(names[k]));
+          piece.geometry.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(w.index, 4));
+          piece.geometry.setAttribute("skinWeight", new THREE.Float32BufferAttribute(w.weight, 4));
+          let top = objects.get(joints.find((k) => moving.has(k))!)!;
+          while (top.parent instanceof THREE.Bone) top = top.parent;
+          piece.userData.skin = { root: top.name, soft: 0.5, bones: names } satisfies SkinRef;
+        }
         center(piece);
+        shaped(piece, moved);
         root.add(piece);
       }
     }
   }
+  private shaped = new Map<number, THREE.Mesh[]>();
 
   // Cor pintada nos pontos não existe na cena. Se for uma cor só, vira a cor do material.
   private vertexColor(c: Float32Array, n: number, mat: THREE.MeshStandardMaterial) {
@@ -659,39 +750,78 @@ class Gltf {
     if (n) mat.color.multiply(new THREE.Color().setRGB(c[0], c[1], c[2], THREE.LinearSRGBColorSpace));
   }
 
-  private clips(moving: Set<number>, objects: Map<number, THREE.Object3D>): THREE.AnimationClip[] {
+  private clips(moving: Set<number>, objects: Map<number, THREE.Object3D>, plan: RigPlan): THREE.AnimationClip[] {
     const out: THREE.AnimationClip[] = [];
     const taken = new Set<string>();
+    const still = (node: number, props: Set<string>, end: number) => {
+      const was = plan.posed.get(node)!;
+      return (["position", "quaternion"] as const).filter((p) => !props.has(p)).map((p) => (p === "position" ? new THREE.VectorKeyframeTrack(trackName(objects.get(node)!.name, p), [0, end], [...was[p].toArray(), ...was[p].toArray()]) : new THREE.QuaternionKeyframeTrack(trackName(objects.get(node)!.name, p), [0, end], [...was[p].toArray(), ...was[p].toArray()])));
+    };
     for (const a of this.json.animations ?? []) {
       const tracks: THREE.KeyframeTrack[] = [];
+      const has = new Map<number, Set<string>>();
       for (const c of a.channels ?? []) {
         const s = a.samplers?.[c.sampler];
-        const prop = { translation: "position", rotation: "quaternion", scale: "scale" }[c.target?.path as string];
-        if (!s || !prop || !moving.has(c.target.node)) continue;
+        const node = c.target?.node;
+        const prop = { translation: "position", rotation: "quaternion", scale: "scale", weights: "weights" }[c.target?.path as string];
+        const pieces = prop === "weights" ? this.shaped.get(node) : undefined;
+        if (!s || !prop || (prop === "weights" ? !pieces : !moving.has(node))) continue;
         const times = this.accessor(s.input, 1) as Float32Array;
-        const size = prop === "quaternion" ? 4 : 3;
-        let values = this.accessor(s.output, size) as Float32Array;
-        if (s.interpolation === "CUBICSPLINE") {
+        const names = pieces ? shapeTitles(this.json.meshes[this.json.nodes[node].mesh], 256) : [];
+        let values = this.accessor(s.output, prop === "weights" ? 1 : prop === "quaternion" ? 4 : 3) as Float32Array;
+        const cubic = s.interpolation === "CUBICSPLINE";
+        const size = prop === "quaternion" ? 4 : prop === "weights" ? Math.floor(values.length / Math.max(1, times.length) / (cubic ? 3 : 1)) : 3;
+        if (cubic) {
           // Curva com tangentes: ficam os quadros, ligados em linha reta.
           const flat = new Float32Array(times.length * size);
           for (let k = 0; k < times.length; k++) flat.set(values.subarray((k * 3 + 1) * size, (k * 3 + 2) * size), k * size);
           values = flat;
         }
-        if (!times.length || values.length < times.length * size || [...times].some((t, k) => !Number.isFinite(t) || t < 0 || (k > 0 && t <= times[k - 1])) || values.some((v) => !Number.isFinite(v))) {
+        if (!times.length || !size || values.length < times.length * size || [...times].some((t, k) => !Number.isFinite(t) || t < 0 || (k > 0 && t <= times[k - 1])) || values.some((v) => !Number.isFinite(v))) {
           this.count.notes.add("Uma parte da animação estava estragada e não veio");
           continue;
         }
+        const add = (track: THREE.KeyframeTrack) => {
+          if (s.interpolation === "STEP") track.setInterpolation(THREE.InterpolateDiscrete);
+          tracks.push(track);
+        };
+        if (pieces) {
+          for (let k = 0; k < Math.min(size, names.length); k++) {
+            const own = Array.from(times, (_, t) => values[t * size + k]);
+            if (own.every((v) => Math.abs(v) < 1e-5)) continue;
+            for (const piece of pieces) if (shapeNames(piece).includes(names[k])) add(new THREE.NumberKeyframeTrack(trackName(piece.name, "morphTargetInfluences", names[k]), Array.from(times), own));
+          }
+          continue;
+        }
+        const list = Array.from(values.subarray(0, times.length * size));
+        const turned = plan.turned.get(node);
+        if (turned) {
+          for (let k = 0; k < list.length; k += size) {
+            if (prop === "quaternion") turned.quaternion(new THREE.Quaternion().fromArray(list, k)).toArray(list, k);
+            else turned[prop as "position" | "scale"](new THREE.Vector3().fromArray(list, k)).toArray(list, k);
+          }
+          if (prop === "scale" && list.every((v) => Math.abs(v - 1) < 1e-3)) continue;
+        }
+        has.set(node, (has.get(node) ?? new Set()).add(prop));
         const Track = prop === "quaternion" ? THREE.QuaternionKeyframeTrack : THREE.VectorKeyframeTrack;
-        const track = new Track(`${objects.get(c.target.node)!.name}.${prop}`, Array.from(times), Array.from(values.subarray(0, times.length * size)));
-        if (s.interpolation === "STEP") track.setInterpolation(THREE.InterpolateDiscrete);
-        tracks.push(track);
+        add(new Track(`${objects.get(node)!.name}.${prop}`, Array.from(times), list));
       }
       if (!tracks.length) continue;
-      const base = String(a.name ?? "").replace(/[\u0000-\u001f"/\\<>]/g, "_").trim().slice(0, 60) || "animacao";
+      const end = Math.max(...tracks.map((t) => t.times[t.times.length - 1]));
+      // Osso sem trilha fica na pose do arquivo, que pode ser outra que a de repouso.
+      if (has.size) for (const node of plan.posed.keys()) tracks.push(...still(node, has.get(node) ?? new Set(), end));
+      const raw = String(a.name ?? "").replace(/[\u0000-\u001f"/\\<>]/g, "_").trim().slice(0, 60) || "animacao";
+      const base = raw.replace(/-loop$/i, "") || raw;
       let name = base;
       for (let k = 2; taken.has(name); k++) name = `${base}_${k}`;
       taken.add(name);
-      out.push(new THREE.AnimationClip(name, -1, tracks));
+      const clip = new THREE.AnimationClip(name, -1, tracks);
+      if (base !== raw) metaOf(clip).loop = true;
+      out.push(clip);
+    }
+    if (plan.posed.size && !out.length) {
+      out.push(new THREE.AnimationClip("pose_original", 1, [...plan.posed.keys()].flatMap((node) => still(node, new Set(), 1))));
+      this.count.notes.add('O personagem veio na pose em que a pele foi presa aos ossos; a pose do arquivo está na animação "pose_original"');
     }
     return out;
   }
@@ -706,7 +836,7 @@ function dataUri(uri: string): Uint8Array | null {
 
 // Em que sentido o verde do relevo aponta. No glTF comum é pra cima da imagem; o que este app exporta é pra baixo,
 // e as tangentes gravadas no arquivo contam qual dos dois é.
-function greenDown(d: Required<MeshData>, tangent: Float32Array): boolean {
+function greenDown(d: Required<Omit<MeshData, "points">>, tangent: Float32Array): boolean {
   let vote = 0;
   const [n, t, b] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const step = Math.max(3, Math.floor(d.index.length / 3 / 200) * 3);
