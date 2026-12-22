@@ -1,3 +1,4 @@
+import { importable } from "../formats.js";
 import type { ToolResult } from "./viewer.js";
 
 // Trazer modelo de fora: pelo menu, pela Biblioteca ou arrastando o arquivo pra dentro da janela.
@@ -9,13 +10,14 @@ interface Hooks {
   created(res: ToolResult): void;
 }
 
-const KINDS = /\.(glb|gltf|obj)$/i;
+const KINDS = new RegExp(`\\.(${importable.join("|")})$`, "i");
+const LIST = importable.map((k) => `.${k}`).join(", ").replace(/, (\.\w+)$/, " ou $1");
 
 export function createImport({ run, toast, spot, created }: Hooks) {
   const veil = document.createElement("div");
   veil.id = "drop-veil";
   veil.hidden = true;
-  veil.innerHTML = "<p>Solte pra trazer o modelo</p><span>Arquivos .glb, .gltf ou .obj</span>";
+  veil.innerHTML = `<p>Solte pra trazer o modelo</p><span>Arquivos ${LIST}</span>`;
   document.body.appendChild(veil);
 
   async function bring(path: string) {
@@ -49,7 +51,7 @@ export function createImport({ run, toast, spot, created }: Hooks) {
     veil.hidden = true;
     const files = [...(e.dataTransfer?.files ?? [])];
     const good = files.filter((f) => KINDS.test(f.name));
-    if (!good.length) return toast("Este arquivo não é um modelo. Solte um .glb, .gltf ou .obj.", true);
+    if (!good.length) return toast(`Este arquivo não é um modelo. Solte um ${LIST}.`, true);
     void (async () => {
       for (const f of good) await bring(window.creator.filePath(f));
     })();

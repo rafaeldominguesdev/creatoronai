@@ -1,4 +1,5 @@
 import pkg from "../package.json" with { type: "json" };
+import { exportTool, lightNote, type ExportDone, type ExportRequest } from "./export-tool.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z, type ZodRawShape } from "zod";
 import {
@@ -11,7 +12,6 @@ import {
   bindSkin,
   skeletonFor,
   checkpoint,
-  lightStats,
   removeHiddenFaces,
   transformMany,
   duplicateMany,
@@ -194,8 +194,10 @@ export interface Hooks {
   render(req: RenderRequest): Promise<string[]>;
   // Cada ação feita, por quem e com que resultado.
   activity(a: Activity): void;
-  // Monta o .glb na janela escondida (que desenha as texturas) e grava no caminho.
-  exportGlb(path: string, light?: boolean): Promise<{ path: string; bytes: number }>;
+  // Monta o arquivo na janela escondida (que desenha as texturas) e grava no caminho.
+  exportModel(req: ExportRequest): Promise<ExportDone>;
+  // Lê .fbx, .stl, .ply e .dae na janela escondida e devolve um .glb.
+  convertModel(kind: string, bytes: Uint8Array): Promise<{ glb: Uint8Array; notes: string[] }>;
   // O que a pessoa selecionou na janela, e pedir pra janela selecionar algo.
   getSelection(): string | null;
   setSelection(name: string | null): void;
@@ -232,8 +234,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
         "Luzes: add_light, e set_ambient com night pra ver de noite. Muitas árvores ou pedras de uma vez: scatter. " +
         "Sempre confira com render_view (fotos) e describe_scene (medidas). " +
         "Uma pessoa pode estar modelando junto pela janela: releia a cena antes de mudar algo e use get_selection pra saber o que ela selecionou. " +
-        "Modelo pronto em arquivo (.glb, .gltf, .obj) entra com import_model. " +
-        "Errou? undo desfaz a última mudança (sua ou da pessoa). Exporte com export_glb pra Godot e Unity. " +
+        "Modelo pronto em arquivo (.glb, .fbx, .obj, .stl e outros) entra com import_model. " +
+        "Errou? undo desfaz a última mudança (sua ou da pessoa). Exporte com export_glb pra Godot e Unity, ou export_model pra .fbx, .obj, .stl e outros. " +
         "Pra continuar outro dia, salve o projeto com save_project e abra com open_project.",
     },
   );
@@ -875,18 +877,18 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "import_model",
     "change",
-    "Traz um modelo pronto de um arquivo .glb, .gltf ou .obj do computador e põe na cena como peças normais, num grupo: malhas, materiais, imagens, e esqueleto com animações quando cada peça segue um osso só. " +
+    "Traz um modelo pronto de um arquivo .glb, .gltf, .fbx, .obj, .dae, .stl ou .ply do computador e põe na cena como peças normais, num grupo: malhas, materiais, imagens, e esqueleto com animações quando cada peça segue um osso só. " +
       "Dá pra mover, colorir, editar, duplicar, salvar e exportar de novo com as imagens. Modelo com pele que dobra (pesos suaves) vem parado, e a resposta avisa. " +
       "Modelo com mais de 100 m ou menos de 1 cm é ajustado pra 1 m, a não ser que size ou keep_size digam outra coisa.",
     {
-      path: z.string().describe("Caminho completo do arquivo .glb, .gltf ou .obj"),
+      path: z.string().describe("Caminho completo do arquivo .glb, .gltf, .fbx, .obj, .dae, .stl ou .ply"),
       name: z.string().optional().describe("Nome do grupo (padrão: o nome do arquivo)"),
       size: z.number().positive().max(10000).optional().describe("Ajusta o maior lado do modelo pra este tamanho, em metros"),
       keep_size: z.boolean().default(false).describe("Mantém o tamanho do arquivo mesmo que seja absurdo"),
       position: vec3.optional().describe("Onde fica o meio da base do modelo (padrão: a posição que veio no arquivo)"),
     },
     async ({ path, name, size, keep_size, position }) => {
-      const r = await importModel({ path, name, size, keepSize: keep_size, position });
+      const r = await importModel({ path, name, size, keepSize: keep_size, position, convert: hooks.convertModel });
       const n = (v: number, one: string, many: string) => `${v.toLocaleString("pt-BR")} ${v === 1 ? one : many}`;
       const parts = [n(r.pieces, "peça", "peças"), n(r.triangles, "triângulo", "triângulos")];
       if (r.pictures) parts.push(n(r.pictures, "imagem", "imagens"));
@@ -1111,7 +1113,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "save_project",
     "read",
     `Salva o projeto inteiro (peças, malhas editadas, materiais, ossos e animações) num arquivo .${EXTENSION}, pra continuar depois com open_project. ` +
-      "Sem path, grava no arquivo atual do projeto. Diferente de export_glb, que gera o arquivo pra engine.",
+      "Sem path, grava no arquivo atual do projeto. Diferente de export_model, que gera o arquivo pra engine.",
     { path: z.string().optional().describe(`Caminho absoluto do arquivo .${EXTENSION}; sem ele, usa o arquivo atual`) },
     async ({ path }) => {
       const out = await saveProject(path);
@@ -1302,14 +1304,30 @@ export function createToolbox(hooks: Hooks): Toolbox {
   );
 
   define(
+    "export_model",
+    "read",
+    "Grava a cena num arquivo; o formato sai da extensão do path. " +
+      ".glb: Godot e Unity (use este na dúvida). .gltf: igual, com imagens soltas. .fbx: Unity, Unreal, Maya e outros, com ossos, animações, luzes e imagens dentro. " +
+      ".obj (+ .mtl e imagens): qualquer programa, só malha e material. .stl: impressora 3D, em milímetros, conferindo se a malha está fechada. .ply: malha única com cor nos pontos. .usdz: ver no iPhone. " +
+      "names exporta só aqueles objetos. Um arquivo por objeto: ponha * no lugar do nome, ex.: /pasta/*.fbx.",
+    {
+      path: z.string().describe("Caminho do arquivo com a extensão do formato, ou /pasta/*.glb pra um arquivo por objeto do topo da cena (ou por nome em names)"),
+      names: z.array(z.string()).min(1).optional().describe("Só estes objetos ou grupos, com o que têm dentro. Peça presa em osso leva o esqueleto junto"),
+      at_origin: z.boolean().optional().describe("Leva o que saiu pra posição zero (padrão: sim com *, não nos outros casos)"),
+      light: z.boolean().default(false).describe("Versão leve pro jogo: tira faces que ninguém vê e junta peças de mesmo material (não serve pra .stl)"),
+      size_mm: z.number().positive().max(100000).optional().describe("Só .stl: tamanho do maior lado em milímetros (padrão: tamanho real, 1 m = 1000 mm)"),
+    },
+    (a) => exportTool({ path: a.path, names: a.names, origin: a.at_origin, light: a.light, sizeMm: a.size_mm }, hooks.exportModel),
+  );
+
+  define(
     "export_glb",
     "read",
-    "Exporta a cena inteira como .glb, que abre na Godot e na Unity. Com light, sai a versão leve pro jogo, com a mesma aparência: tira as faces que ninguém vê (encostadas em outra peça ou enterradas nela) e junta as peças paradas de mesmo material de cada objeto numa malha só. As peças com material inteligente de cada objeto viram uma malha com uma imagem só, bem menor. Use em objeto pronto com muitas peças. Peças presas em osso continuam se mexendo.",
+    "Exporta a cena inteira como .glb, que abre na Godot e na Unity (o mesmo que export_model com .glb). Com light, sai a versão leve pro jogo, com a mesma aparência: tira as faces que ninguém vê (encostadas em outra peça ou enterradas nela) e junta as peças paradas de mesmo material de cada objeto numa malha só. As peças com material inteligente de cada objeto viram uma malha com uma imagem só, bem menor. Use em objeto pronto com muitas peças. Peças presas em osso continuam se mexendo.",
     { path: z.string().describe("Caminho do arquivo .glb a gravar"), light: z.boolean().default(false).describe("Versão leve (perde os nomes das peças no arquivo; a cena no app não muda)") },
     async ({ path, light }) => {
-      const out = await hooks.exportGlb(path, light);
-      const done = light ? `. Versão leve: ${lightStats.before} malhas viraram ${lightStats.after}, ${lightStats.hidden.toLocaleString("pt-BR")} faces escondidas tiradas` : "";
-      return `Exportado: ${out.path} (${out.bytes} bytes)${done}`;
+      const out = await hooks.exportModel({ path, format: "glb", light });
+      return `Exportado: ${out.files[0].path} (${out.files[0].bytes} bytes)${light ? lightNote() : ""}`;
     },
   );
 

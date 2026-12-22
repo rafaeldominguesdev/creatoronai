@@ -1,12 +1,14 @@
 import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, shell } from "electron";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { fileURLToPath } from "node:url";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { appendFileSync, existsSync, fstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
-import { countMeshes, exportSnapshot, find, historyState, lightStats, scene, snapshot, writeGlb } from "./scene.js";
+import { exportSnapshot, find, historyState, lightStats, scene, snapshot, writeExport } from "./scene.js";
 import { onlyNew } from "./geomcache.js";
+import { formats, importable, type Exported, type Format } from "./formats.js";
+import type { ExportRequest } from "./export-tool.js";
 import { EXTENSION, countPieces, markDirty, onProjectStatus, projectData, projectStatus, writeRecovery } from "./project.js";
 
 // Quem abriu o app (Claude Code ou teste) pode fechar antes dele: escrever num pipe fechado não é erro pra mostrar na tela.
@@ -250,29 +252,45 @@ async function render(req: RenderRequest): Promise<string[]> {
   return result;
 }
 
-// O .glb é montado na janela escondida, que desenha as texturas; aqui só grava o arquivo.
-async function exportGlb(path: string, light = false) {
+// Pede um trabalho pra janela escondida e espera a resposta.
+async function ask<T extends object>(channel: string, reply: string, data: object, seconds: number, late: string): Promise<T> {
   if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
-  await ready(renderer);
+  const win = renderer;
+  await ready(win);
   const id = ++renderSeq;
-  const compiled = exportSnapshot(light);
-  const data = new Promise<ArrayBuffer>((res, rej) => {
-    const timer = setTimeout(() => rej(new Error("A exportação demorou demais")), 60000);
-    ipcMain.once(`exported:${id}`, (_e, out: ArrayBuffer | { error: string }) => {
+  const answer = new Promise<T>((res, rej) => {
+    const timer = setTimeout(() => {
+      ipcMain.removeAllListeners(`${reply}:${id}`);
+      // Pode ter travado com um arquivo ruim: a próxima chamada abre outra.
+      if (!win.isDestroyed()) win.destroy();
+      rej(new Error(late));
+    }, seconds * 1000);
+    ipcMain.once(`${reply}:${id}`, (_e, out: T | { error: string }) => {
       clearTimeout(timer);
-      if (out instanceof ArrayBuffer) res(out);
-      else if (ArrayBuffer.isView(out)) res(new Uint8Array(out.buffer, out.byteOffset, out.byteLength).slice().buffer);
-      else rej(new Error(out.error));
+      if ("error" in out) rej(new Error(out.error));
+      else res(out);
     });
   });
-  renderer.webContents.send("export", { id, scene: compiled, light });
-  const out = await data;
-  if (light) lightStats.after = countMeshes(out);
-  return writeGlb(path, out);
+  win.webContents.send(channel, { id, ...data });
+  return answer;
 }
 
+// O arquivo é montado na janela escondida, que desenha as texturas e sabe todos os formatos; aqui só grava.
+async function exportModel({ path, format, light, only, sizeMm }: ExportRequest) {
+  const base = basename(path, extname(path));
+  const out = await ask<Exported>("export", "exported", { scene: exportSnapshot(light, only), light, format, base, sizeMm }, 120, "A exportação passou de 2 minutos. Simplifique as malhas pesadas ou exporte por partes com names.");
+  if (light) lightStats.after = out.meshes;
+  const files = [];
+  for (const f of out.files) files.push(await writeExport(f.name ? join(dirname(resolve(path)), f.name) : path, f.data));
+  return { ...out, files };
+}
+
+// .fbx, .stl, .ply e .dae viram .glb na janela escondida, e o importador segue dele.
+const convertModel = (kind: string, bytes: Uint8Array) => ask<{ glb: Uint8Array; notes: string[] }>("convert", "converted", { kind, bytes }, 60, "O arquivo demorou mais de 1 minuto pra abrir. Simplifique no programa de origem ou exporte como .glb.");
+
 const toolbox = createToolbox({
-  exportGlb,
+  exportModel,
+  convertModel,
   changed: (source) => {
     // A janela só aparece quando alguém começa a modelar, não a cada sessão nova do Claude Code.
     if (pref("autoOpen", true)) openViewer();
@@ -399,22 +417,42 @@ async function projectCommand(cmd: string, arg?: string) {
 }
 ipcMain.handle("project", (_e, cmd: string, arg?: string) => projectCommand(cmd, arg));
 
-async function exportDialog(light = false) {
-  const win = parentWin();
-  const opts = {
-    title: "Exportar pra Godot e Unity",
-    defaultPath: join(pref("exportDir", "") || app.getPath("documents"), light ? "modelo-leve.glb" : "modelo.glb"),
-    filters: [{ name: "glTF binário", extensions: ["glb"] }],
-  };
-  const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
-  if (res.canceled || !res.filePath) return null;
-  return toolbox.invoke("export_glb", { path: res.filePath, light }, "voce");
+// O que a janela pede ao exportar: formato, versão leve, só alguns objetos, e um arquivo por objeto numa pasta.
+interface ExportChoice {
+  format?: Format;
+  light?: boolean;
+  names?: string[];
+  each?: boolean;
 }
-ipcMain.handle("export-dialog", (_e, light?: boolean) => exportDialog(light === true));
+
+async function exportDialog({ format = "glb", light = false, names, each = false }: ExportChoice = {}) {
+  if (!Object.hasOwn(formats, format)) return null;
+  const win = parentWin();
+  const dir = pref("exportDir", "") || app.getPath("documents");
+  let path: string;
+  if (each) {
+    const opts = { title: "Escolha a pasta: cada objeto vira um arquivo", buttonLabel: "Exportar aqui", defaultPath: dir, properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[] };
+    const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+    if (res.canceled || !res.filePaths[0]) return null;
+    path = join(res.filePaths[0], `*.${format}`);
+  } else {
+    const name = names?.length === 1 ? names[0].replace(/[/\\:*?"<>|]/g, "_") : "modelo";
+    const opts = {
+      title: `Exportar ${formats[format].label}: ${formats[format].use}`,
+      defaultPath: join(dir, `${name}${light ? "-leve" : ""}.${format}`),
+      filters: [{ name: formats[format].label, extensions: [format] }],
+    };
+    const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+    if (res.canceled || !res.filePath) return null;
+    path = res.filePath;
+  }
+  return toolbox.invoke("export_model", { path, light, names }, "voce");
+}
+ipcMain.handle("export-dialog", (_e, choice?: ExportChoice) => exportDialog(choice));
 
 ipcMain.handle("choose-model", async () => {
   const win = parentWin();
-  const opts = { title: "Trazer modelo", filters: [{ name: "Modelos 3D", extensions: ["glb", "gltf", "obj"] }], properties: ["openFile"] as "openFile"[] };
+  const opts = { title: "Trazer modelo", filters: [{ name: "Modelos 3D", extensions: importable }], properties: ["openFile"] as "openFile"[] };
   const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
   return res.canceled ? null : res.filePaths[0] ?? null;
 });
@@ -502,6 +540,10 @@ function buildMenu() {
           { type: "separator" },
           { label: "Trazer modelo…", accelerator: "CommandOrControl+I", click: () => send("import", null) },
           { label: "Exportar .glb…", accelerator: "CommandOrControl+E", click: () => projectCommand("export") },
+          {
+            label: "Exportar em outro formato",
+            submenu: (Object.keys(formats) as Format[]).filter((f) => f !== "glb").map((f) => ({ label: `${formats[f].label}: ${formats[f].use}`, click: () => send("export-as", f) })),
+          },
         ],
       },
       {

@@ -6,6 +6,8 @@ import { applyTextures } from "./textures.js";
 import { receivePictures } from "./pictures.js";
 import { packSmart } from "./light-atlas.js";
 import type { PictureSet } from "../picture-types.js";
+import { convert } from "./formats/convert.js";
+import { bring } from "./formats/bring.js";
 
 export interface RenderJob {
   id: number;
@@ -23,7 +25,7 @@ export interface RenderJob {
 export function startRenderMode() {
   // Exportação: monta a cena pronta, desenha as texturas e gera o .glb aqui, onde existe canvas.
   const loader = new THREE.ObjectLoader();
-  window.creator.onExport(async ({ id, scene, light }) => {
+  window.creator.onExport(async ({ id, scene, light, format, base, sizeMm }) => {
     try {
       await receivePictures(scene);
       const root = loader.parse(scene as any);
@@ -89,9 +91,18 @@ export function startRenderMode() {
         }
       });
       const out = await new GLTFExporter().parseAsync(root, { binary: true, animations: root.animations });
-      window.creator.exported(id, out as ArrayBuffer);
+      window.creator.exported(id, await convert(out as ArrayBuffer, { format, base, sizeMm }));
     } catch (err) {
       window.creator.exported(id, { error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  // Modelo de fora em .fbx, .stl, .ply ou .dae: vira .glb aqui, longe do processo principal, e o importador segue dele.
+  window.creator.onConvert(async ({ id, kind, bytes }) => {
+    try {
+      window.creator.converted(id, await bring(kind, bytes));
+    } catch (err) {
+      window.creator.converted(id, { error: err instanceof Error ? err.message : String(err) });
     }
   });
 

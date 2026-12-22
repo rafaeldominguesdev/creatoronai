@@ -14,6 +14,7 @@ import { applyPaint, strokesOf } from "./paint.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
 import { getPicture, loadPictures, picturesOf, savePictures, usedPictures } from "./pictures.js";
 import { keepUV } from "./uvkeep.js";
+import { keepClips, keepOnly, type Only } from "./only.js";
 
 export type Vec3 = [number, number, number];
 export type Vec2 = [number, number];
@@ -988,9 +989,10 @@ function rootBone(bone: THREE.Bone): THREE.Bone {
 
 // Cópia da cena pronta pra exportar ou desenhar: peças presas em ossos viram SkinnedMesh.
 // Na exportação, as peças de cada esqueleto viram uma malha só (um esqueleto, como personagem de jogo).
-export function compile(forExport = false, light = false): THREE.Scene {
+export function compile(forExport = false, light = false, only?: Only): THREE.Scene {
   scene.updateMatrixWorld(true);
   const out = scene.clone(true);
+  if (only) keepOnly(out, only);
   buildLights(out);
   if (forExport) delete out.userData.ambient;
   out.updateMatrixWorld(true);
@@ -1077,6 +1079,7 @@ export function compile(forExport = false, light = false): THREE.Scene {
     for (const top of [...out.children]) lighten(top);
   }
   out.animations = [...animations.values()];
+  if (only) keepClips(out);
   return out;
 }
 
@@ -1433,19 +1436,12 @@ export function describeScene(target?: string, levels = Infinity): string {
 }
 
 // A exportação acontece na janela escondida (que sabe desenhar as texturas); aqui só sai a cena pronta e o arquivo é gravado.
-export function exportSnapshot(light = false): unknown {
-  return withPictures(compile(true, light));
+export function exportSnapshot(light = false, only?: Only): unknown {
+  return withPictures(compile(true, light, only));
 }
 
-// Quantas malhas a engine vai desenhar, lidas do arquivo pronto.
-export function countMeshes(glb: ArrayBuffer): number {
-  const length = new DataView(glb).getUint32(12, true);
-  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, length)));
-  return (json.nodes ?? []).filter((n: { mesh?: number }) => n.mesh !== undefined).length;
-}
-
-export async function writeGlb(path: string, data: ArrayBuffer): Promise<{ path: string; bytes: number }> {
-  const buffer = Buffer.from(data);
+export async function writeExport(path: string, data: Uint8Array): Promise<{ path: string; bytes: number }> {
+  const buffer = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
   const full = resolve(path);
   await mkdir(dirname(full), { recursive: true });
   await writeFile(full, buffer);
