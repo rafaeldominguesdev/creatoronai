@@ -9,11 +9,14 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { createFocus } from "./focus.js";
 import { createLightIcons, isLight, lightInfo, lightPanel, nightBox, wireLightPanel } from "./lights-view.js";
 import { createScatterPanel } from "./scatter-panel.js";
+import { personForm, wirePerson } from "./person-form.js";
+import { isSoft, rigHtml, wireRig } from "./rig.js";
 import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
 import { applyTextures, textureKinds } from "./textures.js";
 import { createEditMode } from "./editmode.js";
 import { createCut } from "./cut.js";
+import { createTutorial } from "./tutorial.js";
 import { createPainter } from "./painter.js";
 import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.js";
 import { createImport } from "./import-ui.js";
@@ -178,6 +181,16 @@ export function startEditor() {
   });
   (window as unknown as { __editMode: unknown }).__editMode = edit;
 
+  const tutorial = createTutorial({
+    orbit,
+    painting: () => painter.active,
+    empty: () => !content.children.length,
+    pick: () => {
+      if (!current() && content.children[0]) select(content.children[0].name);
+      if (!painter.active) setTool("translate");
+    },
+  });
+  $("empty-learn").addEventListener("click", () => tutorial.start());
   const painter = createPainter({
     host: $("canvas-host"),
     canvas: renderer.domElement,
@@ -211,6 +224,7 @@ export function startEditor() {
       toast(res.content[0]?.text ?? "Erro", true);
       return null;
     }
+    tutorial.did(tool);
     return res;
   }
 
@@ -432,7 +446,7 @@ export function startEditor() {
     $("sel-many").hidden = all;
     $("sel-360").hidden = many.length > 0;
     $("sel-group").hidden = !several();
-    $("sel-hint").textContent = adding ? "Clique em cada peça que você quer; clique de novo pra tirar" : !any ? "Clique numa peça pra mexer nela, ou pegue tudo de uma vez" : isSkinned(o) ? "Esta peça segue um osso: mova o osso" : hints[tool];
+    $("sel-hint").textContent = adding ? "Clique em cada peça que você quer; clique de novo pra tirar" : !any ? "Clique numa peça pra mexer nela, ou pegue tudo de uma vez" : isSkinned(o) ? isSoft(o!) ? "Esta peça dobra com o esqueleto: gire um osso" : "Esta peça segue um osso: mova o osso" : hints[tool];
     $("sel-all-label").textContent = all ? "Desmarcar" : "Selecionar tudo";
     const up = o ? (o.userData.source?.parent as string | undefined) || (o.parent !== content ? o.parent?.name : "") : "";
     const parent = $("sel-parent");
@@ -640,6 +654,7 @@ export function startEditor() {
       glideTo((cam) => frame(cam, box, "iso", 1.35));
     }
     renderTimeline(playingClip, t);
+    if (wanted) playClip(wanted);
     select(selection ?? current(), true);
     renderHistory();
     renderCount();
@@ -674,7 +689,7 @@ export function startEditor() {
       const twisty = children.length
         ? `<button class="tw" data-toggle="${esc(o.name)}" aria-label="${open ? "Recolher" : "Expandir"}">${icon(open ? "chevronDown" : "chevronRight", 12)}</button>`
         : `<span class="tw"></span>`;
-      const meta = o.userData.bone ? `${icon("link", 12)}` : "";
+      const meta = o.userData.bone || isSoft(o) ? `${icon("link", 12)}` : "";
       rows.push(
         `<div class="row${o.name === selected || all || picked.has(o.name) ? " sel" : ""}" role="treeitem" aria-selected="${o.name === selected || all || picked.has(o.name)}" data-name="${esc(o.name)}" style="padding-left:${6 + depth * 14}px">` +
           `${twisty}<span class="ic">${icon(k.icon, 14)}</span><span class="nm">${esc(o.name)}</span><span class="meta">${meta}</span></div>`,
@@ -807,6 +822,7 @@ export function startEditor() {
     });
   }
 
+  const rigCtx = { content, esc, run, toast, play: (n: string) => playClip(n) };
   function renderProps() {
     const body = $("props");
     const o = obj(selected);
@@ -824,7 +840,7 @@ export function startEditor() {
     );
     if (isLight(o)) parts.push(lightPanel(o, isNight()));
     parts.push(`<div data-ptab="object"><div class="sec"><div class="sec-title">Transformação</div>${vecRow("Posição", "position", t.position, 0.01)}${vecRow("Rotação", "rotation", t.rotation, 1)}${vecRow("Escala", "scale", t.scale, 0.01)}`);
-    if (isSkinned(o)) parts.push(`<p class="note">Presa no osso ${esc(o.userData.bone)}: na área 3D, mova o osso. Aqui você edita a peça.</p>`);
+    if (isSkinned(o)) parts.push(`<p class="note">${isSoft(o) ? "Dobra junto com o esqueleto" : `Presa no osso ${esc(o.userData.bone)}`}: na área 3D, mova o osso. Aqui você edita a peça.</p>`);
     parts.push(`</div></div>`);
 
     const spec = o.userData.spec as Record<string, unknown> | undefined;
@@ -857,16 +873,8 @@ export function startEditor() {
           textureRows(m) +
           `</div></div>`,
       );
-      const boneNames = listNames((x) => x instanceof THREE.Bone);
-      if (boneNames.length) {
-        const cur = (o.userData.bone as string | undefined) ?? "";
-        parts.push(
-          `<div data-ptab="rig"><div class="sec"><div class="sec-title">Esqueleto</div><div class="prow"><span class="lbl">Osso</span><select class="sel" id="p-bone"><option value="">Solta</option>${boneNames
-            .map((b) => `<option ${b === cur ? "selected" : ""}>${esc(b)}</option>`)
-            .join("")}</select></div></div></div>`,
-        );
-      }
     }
+    parts.push(rigHtml(o, rigCtx));
 
     if (o instanceof THREE.Mesh) parts.push(cut.html());
     parts.push(mirrorHtml(o));
@@ -1211,10 +1219,7 @@ export function startEditor() {
     const res = document.getElementById("p-smart-res") as HTMLSelectElement | null;
     res?.addEventListener("change", () => void setSmartMat(o, { resolution: Number(res.value) || undefined }));
 
-    const bone = document.getElementById("p-bone") as HTMLSelectElement | null;
-    bone?.addEventListener("change", () => {
-      void (bone.value ? run("bind_to_bone", { target: o.name, bone: bone.value }) : run("unbind", { target: o.name }));
-    });
+    wireRig(o, rigCtx);
 
     const parent = $<HTMLSelectElement>("p-parent");
     parent.addEventListener("change", () => void run("update_object", { name: o.name, parent: parent.value }));
@@ -1394,28 +1399,33 @@ export function startEditor() {
     ["chest", "Baú", "chest"],
     ["sword", "Espada", "sword"],
     ["shield", "Escudo", "shield"],
-    ["character", "Personagem", "character"],
+    ["character", "Boneco simples", "character"],
   ];
   $("library").innerHTML =
     `<button class="btn lib-import" id="lib-import">${icon("upload", 15)}Trazer modelo…</button>` +
     `<p class="lib-note">Abre um .glb, .gltf ou .obj do seu computador. Também dá pra arrastar o arquivo pra cá.</p>` +
     `<button class="btn lib-scatter" id="lib-scatter">${icon("scatter", 15)}Espalhar vários de uma vez</button>` +
     `<p class="lib-note">Ou escolha um destes. São peças normais, dá pra editar depois, e variam a cada vez.</p>` +
-    library.map(([kind, label, ic]) => `<button class="lib-item" data-prefab="${kind}"><span class="ic">${icon(ic, 22)}</span>${label}</button>`).join("");
+    library.map(([kind, label, ic]) => `<button class="lib-item" data-prefab="${kind}"><span class="ic">${icon(ic, 22)}</span>${label}</button>`).join("") +
+    personForm();
   let prefabSeed = Math.floor(Math.random() * 1000);
   $("library").addEventListener("click", async (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-prefab]");
-    if (!b) return;
+    if (b) await addFromLibrary(b.dataset.prefab!);
+  });
+  wirePerson((look) => void addFromLibrary("person", { look }));
+  async function addFromLibrary(kind: string, extra: Record<string, unknown> = {}) {
     const parent = selectedGroupOrBone();
     const res = await run("add_prefab", {
-      kind: b.dataset.prefab,
+      kind,
+      ...extra,
       position: [r3(orbit.target.x), 0, r3(orbit.target.z)],
       seed: prefabSeed++,
       parent: parent && !(parent instanceof THREE.Bone) ? parent.name : undefined,
     });
     const n = createdName(res);
     if (n) select(n);
-  });
+  }
   const scatterPanel = createScatterPanel({ content, library, run, created: createdName, selected: () => obj(selected), select, look: (n) => focusOn(n), toast });
   $("lib-scatter").addEventListener("click", () => scatterPanel.open());
   const importer = createImport({
@@ -1516,6 +1526,8 @@ export function startEditor() {
       { label: "Simplificar pela metade", icon: "simplify", run: meshOp("simplify_mesh", { ratio: 0.5 }), enabled: () => Boolean(meshSel()) },
     ],
     view: [
+      { label: "Tutorial de 1 minuto", icon: "check", run: () => tutorial.start() },
+      { sep: true },
       { label: "Frente", key: "1", run: () => setView("front") },
       { label: "Lado", key: "3", run: () => setView("right") },
       { label: "Topo", key: "7", run: () => setView("top") },
@@ -1761,6 +1773,16 @@ export function startEditor() {
     renderPlay();
   }
 
+  // Toca a animação que acabou de ser criada; se a cena nova ainda não chegou na janela, espera por ela.
+  let wanted: string | null = null;
+  function playClip(name: string) {
+    const here = clips.some((c) => c.name === name);
+    wanted = here ? null : name;
+    if (!here) return;
+    clipSel.value = name;
+    setClip(name, 0, true);
+  }
+
   function stopAnimation() {
     if (!action) return;
     playing = false;
@@ -1816,8 +1838,10 @@ export function startEditor() {
     combine: "recortando",
     delete_object: "apagando",
     bind_to_bone: "prendendo",
+    bind_skin: "prendendo a pele de",
     unbind: "soltando",
     add_animation: "animando",
+    add_ready_animation: "animando",
     undo: "desfazendo",
     redo: "refazendo",
     render_view: "conferindo nas fotos",
@@ -1939,8 +1963,10 @@ export function startEditor() {
     delete_object: "apagou",
     clear_scene: "limpou a cena",
     bind_to_bone: "prendeu",
+    bind_skin: "prendeu a pele de",
     unbind: "soltou",
     add_animation: "criou animação",
+    add_ready_animation: "animou",
     delete_animation: "apagou animação",
     undo: "desfez",
     redo: "refez",
@@ -2099,6 +2125,7 @@ export function startEditor() {
     }
     if (e.key === "Escape") {
       if (painter.active) return painter.stop();
+      if (tutorial.active) return tutorial.close();
       if (cut.active) return cut.cancel();
       if (focus.active) return focus.exit();
       closeMenu();
@@ -2197,6 +2224,7 @@ export function startEditor() {
     stepCamera(dt);
     focus.frame(dt);
     updateCursors(dt);
+    tutorial.update();
     orbit.update();
     lightIcons.frame();
     edit.frame();
@@ -2211,4 +2239,5 @@ export function startEditor() {
   renderProps();
   renderHistory();
   renderConn();
+  setTimeout(() => void tutorial.firstTime(), 900);
 }

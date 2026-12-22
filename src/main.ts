@@ -9,6 +9,9 @@ import { countMeshes, exportSnapshot, find, historyState, lightStats, scene, sna
 import { onlyNew } from "./geomcache.js";
 import { EXTENSION, countPieces, markDirty, onProjectStatus, projectData, projectStatus, writeRecovery } from "./project.js";
 
+// Quem abriu o app (Claude Code ou teste) pode fechar antes dele: escrever num pipe fechado não é erro pra mostrar na tela.
+for (const pipe of [process.stdout, process.stderr]) pipe.on("error", () => {});
+
 const here = dirname(fileURLToPath(import.meta.url));
 const staticDir = join(here, "..", "static");
 // No desenvolvimento o processo é o "Electron"; o nome e o ícone certos vêm daqui.

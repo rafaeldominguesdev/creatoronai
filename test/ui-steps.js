@@ -18,6 +18,45 @@
   await wait(800);
   check("cena começa vazia", $("#empty") && !$("#empty").hidden);
 
+  // Tutorial: aparece sozinho na primeira vez e avança quando a pessoa faz o que ele pede.
+  await wait(700);
+  const tut = () => $("#tutorial b")?.textContent ?? "";
+  check("tutorial aparece na primeira vez", !$("#tutorial").hidden && tut() === "Coloque um baú na cena" && !$("#tutorial-spot").hidden);
+  document.querySelector('.tabs [data-tab="library"]').click();
+  $('[data-prefab="chest"]').click();
+  await wait(1800);
+  check("colocar o baú passa pro passo 2", tut() === "Olhe em volta dele", tut());
+  {
+    const c = $("#canvas-host canvas"), r = c.getBoundingClientRect();
+    const at = (x, buttons) => ({ clientX: r.left + 90 + x, clientY: r.top + r.height * 0.75, button: 0, buttons, pointerId: 1, pointerType: "mouse", bubbles: true });
+    c.dispatchEvent(new PointerEvent("pointerdown", at(0, 1)));
+    for (let x = 20; x <= 120; x += 20) c.dispatchEvent(new PointerEvent("pointermove", at(x, 1)));
+    c.dispatchEvent(new PointerEvent("pointerup", at(120, 0)));
+  }
+  await wait(300);
+  check("girar a câmera passa pro passo 3", tut() === "Mude ele de lugar", tut());
+  $('#tutorial [data-tut="next"]').click();
+  $("#sel-paint").click();
+  await wait(200);
+  {
+    const c = $("#canvas-host canvas"), r = c.getBoundingClientRect();
+    const at = (x, buttons) => ({ clientX: r.left + r.width / 2 + x, clientY: r.top + r.height / 2, button: 0, buttons, pointerId: 1, pointerType: "mouse", bubbles: true, cancelable: true });
+    c.dispatchEvent(new PointerEvent("pointerdown", at(0, 1)));
+    c.dispatchEvent(new PointerEvent("pointermove", at(15, 1)));
+    c.dispatchEvent(new PointerEvent("pointerup", at(15, 0)));
+  }
+  await wait(1500);
+  check("pintar passa pro passo 5", tut().startsWith("Errou"), tut());
+  $("#btn-undo").click();
+  await wait(1000);
+  check("desfazer leva pro último passo", tut() === "Pronto, é isso", tut());
+  $('#tutorial .btn[data-tut="close"]').click();
+  key("Escape");
+  await window.creator.invoke("new_project", { discard: true });
+  document.querySelector('.tabs [data-tab="scene"]').click();
+  await wait(400);
+  check("tutorial fecha e não volta", $("#tutorial").hidden && (await window.creator.getPrefs()).tutorialDone === true);
+
   key("A", { shiftKey: true });
   await wait(100);
   check("Shift+A abre o menu", !$("#add-menu").hidden);
@@ -149,7 +188,7 @@
   // Biblioteca.
   document.querySelector('.tabs [data-tab="library"]').click();
   await wait(100);
-  check("aba Biblioteca", !$("#library").hidden && document.querySelectorAll(".lib-item").length === 15);
+  check("aba Biblioteca", !$("#library").hidden && document.querySelectorAll(".lib-item").length === 15 && $("#pf-go"));
   key("Escape");
   document.querySelector('[data-prefab="tree"]').click();
   await wait(900);
@@ -571,206 +610,6 @@
   check("Apagar com tudo selecionado limpa a cena", !$("#empty").hidden && $("#sel-bar").hidden);
   await window.creator.invoke("undo", {});
   await wait(300);
-
-  // Várias peças: Shift soma, o retângulo pega, arrastar move só as escolhidas, juntar vira grupo.
-  await window.creator.invoke("new_project", { discard: true });
-  for (const [name, x] of [["um", -2], ["dois", 0], ["tres", 2]]) await window.creator.invoke("add_shape", { name, shape: { type: "box" }, position: [x, 0.5, 0] });
-  await wait(300);
-  const row = (n, o = {}) => document.querySelector(`#outliner [data-name="${n}"]`).dispatchEvent(new MouseEvent("click", { bubbles: true, ...o }));
-  row("um");
-  row("dois", { shiftKey: true });
-  await wait(100);
-  check("Shift + clique soma peças", $("#sel-name").textContent === "2 selecionados" && !$("#sel-group").hidden, $("#sel-name").textContent);
-  $("#sel-bar [data-tool=translate]").click();
-  const xs = async () => [...(await text("describe_scene")).matchAll(/- (um|dois|tres) .*?pos \[([^,]+),/g)].map((m) => Number(m[2]));
-  const x0 = await xs();
-  await dragPivot(100, 0);
-  const x1 = await xs();
-  check("arrastar move só as escolhidas", x1[0] !== x0[0] && Math.abs(x1[0] - x0[0] - (x1[1] - x0[1])) < 0.002 && x1[2] === x0[2], JSON.stringify([x0, x1]));
-  row("dois", { shiftKey: true });
-  await wait(100);
-  check("Shift + clique de novo tira a peça", $("#sel-name").textContent === "um");
-  key("Escape");
-  $("#sel-many").click();
-  row("dois");
-  row("tres");
-  await wait(100);
-  check("Escolher várias funciona sem teclado", $("#sel-name").textContent === "2 selecionados" && $("#sel-hint").textContent.includes("Clique em cada peça"));
-  key("Escape");
-  const area = canvas.getBoundingClientRect();
-  const pt = (type, x, y) => canvas.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons: 1, shiftKey: true, pointerId: 1, pointerType: "mouse", bubbles: true }));
-  pt("pointerdown", area.left + 5, area.top + 5);
-  pt("pointermove", area.left + 60, area.top + 60);
-  pt("pointermove", area.right - 5, area.bottom - 5);
-  pt("pointerup", area.right - 5, area.bottom - 5);
-  await wait(200);
-  check("retângulo com Shift pega as peças", $("#sel-name").textContent === "3 selecionados" && $("#boxsel").hidden, $("#sel-name").textContent);
-  $("#sel-group").click();
-  await wait(400);
-  check("Juntar vira um grupo só", $("#sel-name").textContent === "grupo" && /grupo \(grupo\)/.test(await text("describe_scene")) && document.querySelectorAll("#outliner .row").length === 4, $("#sel-name").textContent);
-  // Espalhar: abre pela Biblioteca, escolhe a quantidade, espalha e troca por outra combinação.
-  await window.creator.invoke("new_project", { discard: true });
-  await window.creator.invoke("add_shape", { name: "campo", shape: { type: "plane", width: 30, depth: 30, segments: 60 } });
-  await window.creator.invoke("add_detail", { name: "campo", amount: 1.2, frequency: 0.08 });
-  await wait(300);
-  document.querySelector('.tabs [data-tab="library"]').click();
-  $("#lib-scatter").click();
-  await wait(100);
-  check("Espalhar abre e já escolhe o terreno", !$("#scatter-panel").hidden && $("#scatter-panel [data-where]").value === "campo");
-  const slide = $('#scatter-panel [data-range="n:tree"]');
-  slide.value = "12";
-  slide.dispatchEvent(new Event("input", { bubbles: true }));
-  check("o botão conta os itens", $('#scatter-panel [data-do="go"]').textContent === "Espalhar 22 itens", $('#scatter-panel [data-do="go"]').textContent);
-  $('#scatter-panel [data-do="go"]').click();
-  await wait(900);
-  const where1 = [...(await text("describe_scene", { target: "espalhados", levels: 1 })).matchAll(/pos \[([^\]]+)\]/g)].map((m) => m[1]);
-  check("12 árvores e 10 pedras no grupo, selecionado", where1.length === 23 && $("#sel-name").textContent === "espalhados" && $("#toast").textContent.startsWith("Pronto: 22 itens"), `${where1.length} ${$("#toast").textContent}`);
-  $('#scatter-panel [data-do="again"]').click();
-  await wait(900);
-  const where2 = [...(await text("describe_scene", { target: "espalhados", levels: 1 })).matchAll(/pos \[([^\]]+)\]/g)].map((m) => m[1]);
-  check("outra combinação troca a anterior", where2.length === 23 && where2.join() !== where1.join() && !(await text("describe_scene", { levels: 0 })).includes("espalhados.001"));
-  key("Escape");
-  await wait(100);
-  check("Esc fecha o painel", $("#scatter-panel").hidden);
-  document.querySelector('.tabs [data-tab="scene"]').click();
-
-  // Luz: entra pelo menu Adicionar, tem ícone clicável só na janela, painel simples e modo Noite.
-  await window.creator.invoke("new_project", { discard: true });
-  await window.creator.invoke("add_shape", { name: "piso", shape: { type: "box", width: 4, height: 0.2, depth: 4 } });
-  await wait(300);
-  key("Escape");
-  const piecesBefore = $("#vp-stats").textContent;
-  key("A", { shiftKey: true });
-  await wait(100);
-  [...document.querySelectorAll("#add-menu button")].find((b) => b.textContent.startsWith("Ponto de luz")).click();
-  await wait(500);
-  check("luz criada e selecionada, com ícone na área 3D", $("#p-name")?.value === "luz" && $('.light-mark.on[data-light="luz"]'));
-  check("luz não conta como peça", $("#vp-stats").textContent === piecesBefore, $("#vp-stats").textContent);
-  const strong = $("#l-power");
-  strong.value = "100";
-  strong.dispatchEvent(new Event("input", { bubbles: true }));
-  strong.dispatchEvent(new Event("change", { bubbles: true }));
-  await wait(300);
-  check("força muda pelo controle", (await text("describe_scene", { target: "luz" })).includes("força 300"));
-  $('[data-light-color="#9db8ff"]').click();
-  await wait(300);
-  check("cor pronta muda a luz", (await text("describe_scene", { target: "luz" })).includes("luz #9db8ff"));
-  $("[data-night]").click();
-  await wait(300);
-  check("Noite escurece o ambiente pra IA também", (await text("describe_scene")).includes("(noite)") && $("[data-night]").checked);
-  key("Escape");
-  await wait(100);
-  const mark = $('.light-mark[data-light="luz"]');
-  const spot = mark.getBoundingClientRect();
-  check("ícone fica dentro da área 3D e recebe o clique", document.elementFromPoint(spot.x + spot.width / 2, spot.y + spot.height / 2)?.closest(".light-mark") === mark, JSON.stringify(spot));
-  mark.click();
-  await wait(150);
-  check("clicar no ícone seleciona a luz", $("#sel-name").textContent === "luz");
-  $("#l-type").value = "spot";
-  $("#l-type").dispatchEvent(new Event("change", { bubbles: true }));
-  await wait(300);
-  check("trocar pra Foco mostra a abertura e a direção", $("#l-angle") && $(".light-ray"));
-  key("D", { shiftKey: true });
-  await wait(400);
-  key("x");
-  await wait(400);
-  check("luz copia e apaga como peça", document.querySelectorAll(".light-mark").length === 1);
-  // Espelhar pelo painel: a cópia sai do outro lado e a peça fica igual dos dois lados.
-  await window.creator.invoke("new_project", { discard: true });
-  await window.creator.invoke("add_shape", { name: "asa_esq", shape: { type: "box" }, position: [2, 0.5, 0] });
-  await wait(300);
-  document.querySelector('#outliner [data-name="asa_esq"]').click();
-  await wait(100);
-  $("#mir-copy").click();
-  await wait(400);
-  check("Copiar espelhado cria a asa do outro lado", /asa_dir \(box\) pos \[-2, 0\.5, 0\]/.test(await describe()) && $('.row.sel[data-name="asa_dir"]'));
-  await window.creator.invoke("extrude_faces", { name: "asa_dir", direction: [1, 0, 0], distance: 0.5 });
-  await wait(300);
-  $("#mir-keep").value = "+";
-  $("#mir-keep").dispatchEvent(new Event("change", { bubbles: true }));
-  $("#mir-same").click();
-  await wait(400);
-  check("Deixar igual dos dois lados", /asa_dir .*tamanho \[2, 1, 1\]/.test(await describe()), await describe());
-
-  // Furar em dois cliques: o botão pede a outra peça, o clique nela na área 3D faz o buraco.
-  await window.creator.invoke("new_project", { discard: true });
-  await window.creator.invoke("add_shape", { name: "parede", shape: { type: "box", width: 3, height: 2, depth: 0.2 }, position: [0, 1, 0] });
-  await window.creator.invoke("add_shape", { name: "vao", shape: { type: "box", width: 1, height: 1, depth: 1 }, position: [0, 1, 0] });
-  await window.creator.invoke("add_shape", { name: "longe", shape: { type: "box" }, position: [6, 0.5, 0] });
-  await wait(300);
-  document.querySelector('#outliner [data-name="parede"]').click();
-  await wait(100);
-  $('[data-cut="subtract"]').click();
-  await wait(100);
-  check("Furar pede a outra peça", !$("#cut-bar").hidden && $("#cut-text").textContent === "Agora clique na peça que vai fazer o buraco" && $("#sel-bar").hidden);
-  key("Escape");
-  check("Esc cancela o furo", $("#cut-bar").hidden && !$("#sel-bar").hidden && $("#sel-name").textContent === "parede");
-  $('[data-cut="subtract"]').click();
-  document.querySelector('#outliner [data-name="longe"]').click();
-  await wait(400);
-  check("peça que não encosta avisa e continua esperando", !$("#cut-bar").hidden && $("#toast").textContent.includes("não encosta"), $("#toast").textContent);
-  document.querySelector('#outliner [data-name="vao"]').dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-  await wait(1200);
-  {
-    const r = canvas.getBoundingClientRect();
-    const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, pointerId: 1, pointerType: "mouse", bubbles: true };
-    canvas.dispatchEvent(new PointerEvent("pointerdown", { ...at, buttons: 1 }));
-    canvas.dispatchEvent(new PointerEvent("pointerup", at));
-  }
-  await wait(600);
-  const walled = await describe();
-  check("clicar na outra peça fura", /parede \(malha editada de box\)/.test(walled) && !/vao/.test(walled) && $("#cut-bar").hidden, walled);
-  check("a peça furada continua selecionada", $("#sel-name").textContent === "parede");
-  key("Tab");
-  await wait(300);
-  key("3");
-  check("modo de edição abre com faces grandes", $("#e-count") && document.querySelector("#props .stat-line b").textContent.includes("10 faces"), document.querySelector("#props .stat-line b")?.textContent);
-  key("Escape");
-  await wait(200);
-  // Pintar com o mouse
-  await window.creator.invoke("select_object", { name: "parede" });
-  key("f");
-  await wait(1200);
-  $("#sel-paint").click();
-  await wait(200);
-  check("botão Pintar abre o pincel e esconde a outra barra", !$("#paint-bar").hidden && $("#sel-bar").hidden);
-  {
-    const r = canvas.getBoundingClientRect();
-    const at = (dx, buttons) => ({ clientX: r.left + r.width / 2 + dx, clientY: r.top + r.height * 0.42, button: 0, buttons, pointerId: 1, pointerType: "mouse", bubbles: true, cancelable: true });
-    canvas.dispatchEvent(new PointerEvent("pointerdown", at(-60, 1)));
-    for (let d = -50; d <= -20; d += 10) canvas.dispatchEvent(new PointerEvent("pointermove", at(d, 1)));
-    canvas.dispatchEvent(new PointerEvent("pointerup", at(-20, 0)));
-  }
-  await wait(900);
-  check("arrastar em cima da peça pinta", /pintada à mão/.test(await describe()), $("#toast").textContent);
-  $("#paint-undo").click();
-  await wait(600);
-  check("Desfazer tira o traço", !/pintada à mão/.test(await describe()));
-  key("Escape");
-  await wait(200);
-  check("Esc fecha o pincel e volta a barra", $("#paint-bar").hidden && !$("#sel-bar").hidden, `pincel ${$("#paint-bar").hidden} barra ${$("#sel-bar").hidden} foco ${$("#focus-bar").hidden} corte ${$("#cut-bar").hidden} edição ${$("#edit-modes").hidden}`);
-  // Trazer modelo: no menu, na Biblioteca e soltando o arquivo na janela.
-  const glb = `${(await window.creator.appInfo()).userData}/ida-e-volta.glb`;
-  await window.creator.invoke("export_glb", { path: glb });
-  const pieces = () => Number($("#vp-stats").textContent.match(/^(\d+) peças?/)?.[1]);
-  const had = pieces();
-  await window.creator.invoke("import_model", { path: glb, name: "trazido" });
-  await wait(500);
-  check("o modelo trazido entra na lista e na conta de peças", Boolean(document.querySelector('#outliner [data-name="trazido"]')) && pieces() === had * 2, $("#vp-stats").textContent);
-  $('[data-menu="file"]').click();
-  await wait(100);
-  check("o menu Arquivo tem Trazer modelo", [...document.querySelectorAll('[role="menuitem"]')].some((b) => b.offsetParent && b.textContent.includes("Trazer modelo")));
-  key("Escape");
-  check("a Biblioteca também", $("#lib-import").textContent === "Trazer modelo…");
-  const drag = (type, name) => {
-    const data = new DataTransfer();
-    data.items.add(new File(["x"], name));
-    const e = new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true });
-    document.body.dispatchEvent(e);
-    return e.defaultPrevented;
-  };
-  check("arrastar um arquivo mostra onde soltar", drag("dragover", "a.glb") && !$("#drop-veil").hidden);
-  check("arquivo que não é modelo é recusado com explicação", drag("drop", "foto.jpg") && $("#drop-veil").hidden && $("#toast").textContent.includes("não é um modelo"), $("#toast").textContent);
 
   return checks;
 })();

@@ -311,6 +311,8 @@ export function mirrorCopy(opts: { name: string; axis: Axis; at?: number; newNam
     renamed.set(from.name, copy.name);
   }
   for (const [from, copy] of pairs) if (from.userData.bone) copy.userData.bone = otherBone(from.userData.bone);
+  // Pele que dobra: a cópia segue o esqueleto copiado junto.
+  for (const [from, copy] of pairs) if (from.userData.skin) copy.userData.skin = { ...from.userData.skin, root: renamed.get(from.userData.skin.root) ?? from.userData.skin.root };
 
   if (outside.length) notes.push(`Peças presas nesses ossos também foram espelhadas: ${outside.map((o) => renamed.get(o.name)).join(", ")}`);
   if (made.length) notes.push(`Ossos criados do outro lado: ${made.join(", ")}`);

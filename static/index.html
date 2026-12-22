@@ -95,6 +95,7 @@
         <span class="dot"></span><span id="cut-text"></span>
         <button id="cut-cancel" title="Cancelar (Esc)">Cancelar</button>
       </div>
+      <div id="tutorial" class="tutorial" role="dialog" aria-label="Tutorial" aria-live="polite" hidden></div>
       <div id="paint-ring" class="paint-ring" hidden></div>
       <div id="paint-bar" class="sel-bar" role="toolbar" aria-label="Pintar" hidden></div>
       <div id="sel-bar" class="sel-bar" role="toolbar" aria-label="O que fazer com a seleção" hidden>
@@ -122,6 +123,7 @@
         <p class="empty-title">Cena vazia</p>
         <p>Peça um modelo ao Claude Code ou comece na mão com <kbd>⇧A</kbd>.</p>
         <div class="empty-actions">
+          <button id="empty-learn" class="btn primary">Aprender em 1 minuto</button>
           <button id="empty-open" class="btn">Abrir projeto…</button>
           <button id="empty-recover" class="btn" hidden>Recuperar a última cena</button>
         </div>
@@ -170,5 +172,6 @@
 <div id="tip" class="tip" hidden></div>
 
 <script type="module" src="../dist/viewer.js"></script>
+<div id="tutorial-spot" class="tutorial-spot" hidden></div>
 </body>
 </html>

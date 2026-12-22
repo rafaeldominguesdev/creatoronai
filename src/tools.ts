@@ -7,6 +7,8 @@ import {
   addShape,
   animations,
   bindToBone,
+  bindSkin,
+  skeletonFor,
   checkpoint,
   lightStats,
   removeHiddenFaces,
@@ -50,6 +52,7 @@ import { NIGHT, addLight, describeAmbient, setAmbient, updateLight } from "./lig
 import { scatter, type ScatterRecipe } from "./scatter.js";
 import { editTopology, meshTopology } from "./scene.js";
 import * as topo from "./topology.js";
+import { addReadyAnimation, readyKinds, readyLabels, type ReadyKind } from "./animations.js";
 import { smartKinds, smartPresets } from "./smart-presets.js";
 import { makeSymmetric, mirrorCopy } from "./mirror.js";
 import { addStroke, strokesOf } from "./paint.js";
@@ -146,6 +149,8 @@ const shape = z.discriminatedUnion("type", [
   }),
 ]);
 
+const color6 = z.string().regex(/^#[0-9a-fA-F]{6}$/, "cor em hex, ex.: #d9a27c");
+
 const shapeNames: Record<string, string> = {
   box: "caixa",
   sphere: "esfera",
@@ -222,7 +227,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       instructions:
         "Modelador 3D. Unidades em metros, Y pra cima, a frente olha pra +Z. " +
         "Monte objetos com add_shape (formas prontas, extrude pra contornos, lathe pra peças giradas, loft pra forma orgânica) e agrupe com add_group. " +
-        "Pra animar: crie ossos com add_bone (cada osso na junta, ex.: ombro), prenda as peças com bind_to_bone e crie add_animation com quadros-chave por osso. " +
+        "Pra animar: crie ossos com add_bone (cada osso na junta, ex.: ombro), prenda as peças com bind_to_bone (peça rígida) ou bind_skin (pele que dobra) e crie add_animation com quadros-chave por osso, ou use add_ready_animation (andar, correr, pular, atacar...) num personagem com braços e pernas. " +
         "Luzes: add_light, e set_ambient com night pra ver de noite. Muitas árvores ou pedras de uma vez: scatter. " +
         "Sempre confira com render_view (fotos) e describe_scene (medidas). " +
         "Uma pessoa pode estar modelando junto pela janela: releia a cena antes de mudar algo e use get_selection pra saber o que ela selecionou. " +
@@ -731,7 +736,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "change",
     "Cria um modelo pronto da biblioteca, montado com peças normais (dá pra editar cada peça depois): " +
       prefabKinds.map((k) => `${k} (${prefabLabels[k]})`).join(", ") +
-      ". O baú vem com a animação 'open' e o personagem com 'walk' e 'idle'. seed muda a variação (árvores, pedras e terreno ficam diferentes).",
+      ". O baú vem com a animação 'open' e o personagem com 'walk' e 'idle'. person é uma pessoa de corpo inteiro com pele que dobra, rosto, mãos, roupa e esqueleto completo, já com 'idle', 'walk' e 'run': escolha altura, corpo e cores em look (character é o boneco simples de caixas). seed muda a variação (árvores, pedras e terreno ficam diferentes).",
     {
       kind: z.enum(prefabKinds as [string, ...string[]]),
       name: z.string().optional(),
@@ -741,6 +746,18 @@ export function createToolbox(hooks: Hooks): Toolbox {
       scale: vec3.optional(),
       seed: z.number().int().default(1),
       light: z.boolean().optional().describe("Só na tocha: true acende, com uma luz de verdade na chama (sem isto, ela só tem a cor de fogo)"),
+      look: z
+        .object({
+          height: z.number().min(0.9).max(2.4).optional().describe("Altura em metros (padrão 1.75)"),
+          build: z.enum(["slim", "normal", "strong"]).optional().describe("Corpo: slim (magro), normal ou strong (forte)"),
+          skin: color6.optional().describe("Cor da pele"),
+          hair: color6.optional().describe("Cor do cabelo"),
+          shirt: color6.optional().describe("Cor da camisa"),
+          pants: color6.optional().describe("Cor da calça"),
+          shoes: color6.optional().describe("Cor do sapato"),
+        })
+        .optional()
+        .describe("Só pra kind person: como a pessoa é"),
       face_to: faceToField,
       rest_on: restOnField,
     },
@@ -1159,9 +1176,29 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "bind_to_bone",
     "change",
     "Prende uma peça (ou todas as peças de um grupo) num osso: quando o osso gira, a peça vai junto. A peça não sai do lugar. " +
-      "Cada peça segue um osso só (peça rígida, bom pra low-poly).",
+      "Cada peça segue um osso só (peça rígida, bom pra low-poly). Pra malha contínua que dobra, use bind_skin.",
     { target: z.string().describe("Peça ou grupo"), bone: z.string() },
     ({ target, bone }) => `Presas no osso "${bone}": ${bindToBone(target, bone).join(", ")}`,
+  );
+
+  define(
+    "bind_skin",
+    "change",
+    "Pele que dobra: prende uma malha contínua (ex.: feita com loft, com o braço inteiro numa peça só) no esqueleto inteiro. Cada ponto segue até 4 ossos com pesos calculados sozinhos, então cotovelo e joelho dobram sem quebrar. " +
+      "Num grupo, as peças soltas são presas juntas (as que se encostam nos mesmos pontos não abrem na emenda), e as já presas num osso só com bind_to_bone (olho, espada na mão) ficam como estão. " +
+      "Monte antes o esqueleto na posição de repouso, com os ossos dentro da malha. Os pesos se refazem sozinhos quando você muda a malha ou move um osso. " +
+      "A malha precisa de cortes perto das juntas (3 ou mais em volta do cotovelo). Confira com render_view numa pose dobrada.",
+    {
+      target: z.string().describe("Peça ou grupo"),
+      bone: z.string().optional().describe("Osso de cima do esqueleto (ou do pedaço dele que puxa a pele); sem ele, o esqueleto do mesmo grupo"),
+      softness: z.number().min(0.05).max(2).default(0.5).describe("Maciez das dobras: menor = dobra mais seca, maior = mais espalhada"),
+    },
+    ({ target, bone, softness }) => {
+      const r = bindSkin(target, bone, softness);
+      const kept = r.kept.length ? ` Já presas num osso só, ficaram como estão: ${r.kept.join(", ")}.` : "";
+      const weak = r.weak.length ? ` Poucos pontos pra dobrar bem: ${r.weak.join(", ")} (use subdivide com smooth false antes).` : "";
+      return `Pele presa no esqueleto "${r.root}": ${r.bound.join(", ")}.${kept}${weak}`;
+    },
   );
 
   define("unbind", "change", "Solta uma peça (ou as peças de um grupo) do osso.", { target: z.string() }, ({ target }) => `${unbind(target)} peça(s) soltas.`);
@@ -1186,6 +1223,29 @@ export function createToolbox(hooks: Hooks): Toolbox {
     (args) => {
       const clip = addAnimation(args);
       return `Animação "${clip.name}" criada: ${clip.duration}s, ${clip.tracks.length} trilha(s).`;
+    },
+  );
+
+  define(
+    "add_ready_animation",
+    "change",
+    "Põe uma animação pronta num personagem com esqueleto humanoide, de qualquer tamanho e proporção: " +
+      readyKinds.map((k) => `${k} (${readyLabels[k].toLowerCase()})`).join(", ") +
+      ". Acha os ossos pelo nome, em português ou inglês (hips/quadril, spine/coluna, upper_arm_l/braco_e, forearm_l/antebraco_e, thigh_l/coxa_e, shin_l/canela_e, foot_l/pe_e...), e pela posição, e avisa quais faltaram. " +
+      "idle, walk e run repetem sem tranco; as outras tocam uma vez. O personagem anda sem sair do lugar: a resposta diz a velocidade pra usar no jogo sem o pé patinar. " +
+      "Pedir de novo a mesma no mesmo personagem troca a anterior.",
+    {
+      target: z.string().describe("O personagem: o grupo dele, uma peça ou um osso"),
+      kind: z.enum(readyKinds as unknown as [string, ...string[]]),
+      name: z.string().optional().describe("Nome da animação no arquivo (padrão: o próprio tipo, ex.: walk)"),
+      speed: z.number().min(0.25).max(4).default(1).describe("1 = normal, 2 = duas vezes mais rápida"),
+      intensity: z.number().min(0.2).max(1.5).default(1).describe("Tamanho do movimento: 0.5 = discreto, 1.5 = exagerado"),
+    },
+    ({ target, kind, name, speed, intensity }) => {
+      const r = addReadyAnimation({ root: skeletonFor(target).name, kind: kind as ReadyKind, name, speed, intensity });
+      const gone = r.missing.length ? ` Faltaram ossos, e essa parte do corpo fica dura: ${r.missing.join(", ")}.` : "";
+      const pace = r.travel ? ` No jogo, mova o personagem a ${r.travel.toFixed(2)} m/s pra o pé não patinar.` : "";
+      return `Animação "${r.name}" ${r.replaced ? "trocada" : "criada"} (${readyLabels[kind as ReadyKind]}): ${r.duration}s, ${r.loop ? "repete sem parar" : "toca uma vez"}.${pace}${gone}`;
     },
   );
 

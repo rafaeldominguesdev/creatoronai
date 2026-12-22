@@ -474,3 +474,24 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .paint-colors button[aria-pressed="true"] { background: var(--c); box-shadow: 0 0 0 2px var(--bg-1), 0 0 0 3px var(--text); }
 .paint-size { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
 .paint-size input { width: 90px; }
+
+/* Aba Esqueleto */
+[data-ptab="rig"] .btn { border-color: var(--line-strong); background: var(--bg-2); margin-bottom: 8px; }
+.ready-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.ready-list .btn { margin: 0; justify-content: flex-start; min-width: 0; }
+
+/* Criar uma pessoa, na biblioteca */
+.person-form { grid-column: 1 / -1; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 10px; }
+.pf-colors { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin: 8px 0 10px; }
+.pf-colors label { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
+.pf-colors input { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-1, 4px); background: none; }
+.person-form .btn { width: 100%; justify-content: center; border-color: var(--line-strong); background: var(--bg-2); }
+
+.tutorial { position: absolute; left: 50%; top: 48px; transform: translateX(-50%); z-index: 7; width: 340px; padding: 12px 14px 14px; background: var(--bg-1); border: 1px solid var(--accent-line); border-radius: var(--r-3); }
+.tutorial[hidden], .tutorial-spot[hidden] { display: none; }
+.tutorial b { display: block; font-size: 15px; color: var(--text); }
+.tutorial p { margin: 4px 0 10px; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.tut-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; color: var(--text-3); }
+.tut-top button, .tut-skip { padding: 2px 0; border: 0; background: none; color: var(--text-3); }
+.tut-top button:hover, .tut-skip:hover { color: var(--text); }
+.tutorial-spot { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; border: 2px solid var(--accent); border-radius: var(--r-2); }
