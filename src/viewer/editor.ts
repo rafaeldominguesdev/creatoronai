@@ -20,6 +20,7 @@ import { createTutorial } from "./tutorial.js";
 import { createPainter } from "./painter.js";
 import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.js";
 import { createImport } from "./import-ui.js";
+import { modifiersHtml, wireModifiers } from "./modifiers-panel.js";
 import { receivePictures } from "./pictures.js";
 import { fieldStep, isLength, openSettings, prefs, shown, startSettings, stored, unitTag, type Unit } from "./settings.js";
 import { smartKinds, smartPresets, type SmartSpec } from "../smart-presets.js";
@@ -614,6 +615,10 @@ export function startEditor() {
     const r = renderer.domElement.getBoundingClientRect();
     return { pivot: [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height], shown, floor: grid.visible, targetY: orbit.target.y, angle: Math.atan2(d.x, d.z), distance: d.length() };
   };
+  (window as any).__modState = (name: string) => {
+    const g = (obj(name) as THREE.Mesh).geometry;
+    return { triangles: (g.index ? g.index.count : g.getAttribute("position").count) / 3 };
+  };
   // Entra no que está selecionado; se já é ele que está em foco, sai.
   function toggleFocus() {
     if (focus.active && (!selected || selected === focus.name)) return focus.exit();
@@ -854,6 +859,7 @@ export function startEditor() {
       const pts = Array.isArray(spec.points) ? `<p class="note">Contorno com ${(spec.points as unknown[]).length} pontos. Peça ao Claude pra redesenhar.</p>` : "";
       parts.push(`<div data-ptab="mesh"><div class="sec"><div class="sec-title">Forma</div>${rows}${pts}${flatBox(o)}</div></div>`);
     }
+    if (o instanceof THREE.Mesh && !editing) parts.push(modifiersHtml(o));
     if (o instanceof THREE.Mesh && !editing) parts.push(meshSection(o, Boolean(spec)));
 
     if (o instanceof THREE.Mesh) {
@@ -893,7 +899,10 @@ export function startEditor() {
     wireProps(o);
     if (isLight(o)) wireLightPanel(o, run);
     if (editing) edit.wirePanel(body);
-    else wireMesh(o);
+    else {
+      wireMesh(o);
+      if (o instanceof THREE.Mesh) wireModifiers(o, { run, look: () => realMats(o)[0], unit: () => prefs.unit, redraw: renderProps });
+    }
   }
 
   // Abas de propriedades: a escolha fica entre seleções, como no Blender.
@@ -936,7 +945,7 @@ export function startEditor() {
       `<label><span>${label}${unitTag(key)}</span><input type="number" id="${id}" data-len="${key}" data-unit="${prefs.unit}" value="${shown(key, value)}" step="${shown(key, step)}"></label>`;
     return (
       `<div data-ptab="mesh"><div class="sec"><div class="sec-title">Polígonos</div>` +
-      `<div class="stat-line"><span>${edited ? "Malha editada" : "Forma original"}</span><b>${tris.toLocaleString("pt-BR")} triângulos</b></div>` +
+      `<div class="stat-line"><span>${o.userData.modSource ? "Com os modificadores" : edited ? "Malha editada" : "Forma original"}</span><b>${tris.toLocaleString("pt-BR")} triângulos</b></div>` +
       (hasSpec ? "" : flatBox(o)) +
       `</div><div class="sec"><div class="sec-title">Subdividir</div>` +
       `<div class="op"><div class="fields"><label>Níveis<select id="m-sub-levels"><option>1</option><option>2</option><option>3</option></select></label>` +
@@ -1982,6 +1991,8 @@ export function startEditor() {
     add_detail: "pôs relevo em",
     smooth_mesh: "alisou",
     simplify_mesh: "simplificou",
+    set_modifiers: "mudou os modificadores de",
+    apply_modifiers: "aplicou os modificadores de",
     remove_hidden_faces: "otimizou",
     set_texture: "texturizou",
     set_smart_material: "aplicou material em",

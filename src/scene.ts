@@ -14,6 +14,8 @@ import { applyPaint, strokesOf } from "./paint.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
 import { getPicture, loadPictures, picturesOf, savePictures, usedPictures } from "./pictures.js";
 import { keepUV } from "./uvkeep.js";
+import { applyModifiers, asShown, hasMods, modsOf, notesText, resultOf, shownGeometry } from "./modifiers.js";
+import { modText } from "./mod-specs.js";
 
 export type Vec3 = [number, number, number];
 export type Vec2 = [number, number];
@@ -360,7 +362,7 @@ export function setSmart(name: string, spec: SmartSpec | null): string[] {
 
 export function triangles(name: string): number {
   const obj = find(name);
-  return obj instanceof THREE.Mesh ? ops.triangleCount(obj.geometry) : 0;
+  return obj instanceof THREE.Mesh ? ops.triangleCount(shownGeometry(obj)) : 0;
 }
 
 export function getShape(name: string): { spec: ShapeSpec; flat: boolean } | null {
@@ -647,11 +649,11 @@ export function restOn(name: string, targetName: string) {
   const box = worldBox(obj);
   if (box.isEmpty()) throw new Error(`"${name}" não tem peças pra apoiar`);
   const at = obj.getWorldPosition(new THREE.Vector3());
-  const top = new THREE.Box3().setFromObject(target).max.y;
+  const top = worldBox(target).max.y;
   const ray = new THREE.Raycaster(new THREE.Vector3(at.x, top + 1, at.z), new THREE.Vector3(0, -1, 0));
   const inside = new Set<THREE.Object3D>();
   obj.traverse((o) => inside.add(o));
-  const hit = ray.intersectObject(target, true).find((h) => !inside.has(h.object));
+  const hit = asShown(target, () => ray.intersectObject(target, true)).find((h) => !inside.has(h.object));
   if (!hit) throw new Error(`"${name}" está em x=${fmt(at.x)}, z=${fmt(at.z)} e "${targetName}" não passa por ali. Mude a posição.`);
   const world = at.clone();
   world.y += hit.point.y - box.min.y;
@@ -662,7 +664,7 @@ export function restOn(name: string, targetName: string) {
 export function seatPart(name: string, y: number) {
   const obj = find(name) as THREE.Mesh;
   obj.updateMatrix();
-  const geo = obj.geometry.clone().applyMatrix4(obj.matrix);
+  const geo = shownGeometry(obj).clone().applyMatrix4(obj.matrix);
   geo.computeBoundingBox();
   obj.position.y += y - geo.boundingBox!.min.y;
   geo.dispose();
@@ -670,7 +672,15 @@ export function seatPart(name: string, y: number) {
 
 // Formato que a janela usa pra reconstruir a cena com o ObjectLoader do three.js.
 export function snapshot(): unknown {
-  return withPictures(compile());
+  const data = withPictures(compile()) as any;
+  // A janela também precisa das malhas de origem, pro modo de edição e pra prévia dos modificadores.
+  const have = new Set((data.geometries ?? []).map((g: any) => g.uuid));
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || !hasMods(o) || have.has(o.geometry.uuid)) return;
+    have.add(o.geometry.uuid);
+    data.geometries.push(o.geometry.toJSON());
+  });
+  return data;
 }
 
 function withPictures(ready: THREE.Scene): unknown {
@@ -691,7 +701,7 @@ function pickMany(names?: string[]): THREE.Object3D[] {
 function boxOf(objs: THREE.Object3D[]): THREE.Box3 {
   scene.updateMatrixWorld(true);
   const box = new THREE.Box3();
-  for (const o of objs) box.expandByObject(o);
+  asShown(objs, () => objs.forEach((o) => box.expandByObject(o)));
   if (box.isEmpty()) for (const o of objs) box.expandByPoint(o.getWorldPosition(new THREE.Vector3()));
   return box;
 }
@@ -913,7 +923,7 @@ export function bindSkin(target: string, boneName: string | undefined, soft: num
   root.traverse((b) => {
     if (b instanceof THREE.Bone) bones++;
   });
-  const weak = bones > 1 ? use.filter((m) => corners(m.geometry) < 24).map((m) => m.name) : [];
+  const weak = bones > 1 ? use.filter((m) => corners(shownGeometry(m)) < 24).map((m) => m.name) : [];
   return { root: root.name, bound: use.map((m) => m.name), kept: all.filter((m) => !use.includes(m)).map((m) => m.name), weak };
 }
 
@@ -994,6 +1004,7 @@ export function compile(forExport = false, light = false): THREE.Scene {
   buildLights(out);
   if (forExport) delete out.userData.ambient;
   out.updateMatrixWorld(true);
+  applyModifiers(out);
   applySmart(out);
   applyPaint(out);
   const skeletons = new Map<THREE.Bone, THREE.Skeleton>();
@@ -1056,6 +1067,9 @@ export function compile(forExport = false, light = false): THREE.Scene {
     out.traverse((o) => {
       delete o.userData.polys;
       delete o.userData.crease;
+      delete o.userData.modifiers;
+      delete o.userData.modSource;
+      delete o.userData.modNotes;
     });
     for (const skeleton of skeletons.values()) mergeSkinned(out, skeleton);
     shareMaterials(out);
@@ -1281,13 +1295,15 @@ export function removeHiddenFaces(target?: string): { before: number; removed: n
   const pieces: { mesh: THREE.Mesh; geo: THREE.BufferGeometry; solid: boolean; keep: boolean }[] = [];
   const visit = (o: THREE.Object3D) => {
     // O desgaste do material inteligente é desenhado pela forma da peça: cortar faces mudaria as manchas.
+    // Com modificadores, a malha de origem não tem as faces que aparecem: ela fica inteira.
     // Peça presa em osso se mexe: o que está escondido agora pode aparecer na animação.
     if (o instanceof THREE.Bone || o.userData.bone || o.userData.skin) return;
     if (o instanceof THREE.Mesh && o.matrixWorld.determinant() > 0) {
       const m = o.material as THREE.MeshStandardMaterial;
-      const geo = new THREE.BufferGeometry().setAttribute("position", o.geometry.getAttribute("position").clone());
-      geo.setIndex(o.geometry.index ?? Array.from({ length: geo.getAttribute("position").count }, (_, i) => i));
-      pieces.push({ mesh: o, geo: geo.applyMatrix4(o.matrixWorld), solid: !m.transparent && m.opacity >= 1 && !m.alphaTest, keep: Boolean(m.userData?.smart) });
+      const shape = shownGeometry(o);
+      const geo = new THREE.BufferGeometry().setAttribute("position", shape.getAttribute("position").clone());
+      geo.setIndex(shape.index ?? Array.from({ length: geo.getAttribute("position").count }, (_, i) => i));
+      pieces.push({ mesh: o, geo: geo.applyMatrix4(o.matrixWorld), solid: !m.transparent && m.opacity >= 1 && !m.alphaTest, keep: Boolean(m.userData?.smart) || hasMods(o) });
     }
     for (const c of o.children) visit(c);
   };
@@ -1339,7 +1355,7 @@ const v3 = (v: THREE.Vector3 | THREE.Euler, f = (n: number) => n) => `[${fmt(f(v
 
 // Caixa no mundo medida vértice por vértice: a rápida cresce quando a peça está girada.
 function worldBox(obj: THREE.Object3D): THREE.Box3 {
-  return new THREE.Box3().setFromObject(obj, true);
+  return asShown(obj, () => new THREE.Box3().setFromObject(obj, true));
 }
 
 function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): string[] {
@@ -1382,7 +1398,12 @@ function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): str
     }
     const strokes = strokesOf(obj).length;
     if (strokes) parts.push(`pintada à mão (${strokes} ${strokes === 1 ? "traço" : "traços"})`);
-    parts.push(`${Math.round(ops.triangleCount(obj.geometry)).toLocaleString("pt-BR")} triângulos`);
+    const mods = modsOf(obj);
+    if (mods.length) {
+      const notes = hasMods(obj) ? resultOf(obj).notes : [];
+      parts.push(`modificadores: ${mods.map((m, i) => `${i + 1}. ${modText(m)}`).join("; ")}${notes.length ? ` (atenção: ${notesText(notes, mods)})` : ""}`);
+    }
+    parts.push(`${Math.round(ops.triangleCount(shownGeometry(obj))).toLocaleString("pt-BR")} triângulos`);
   }
   const lines = [parts.join(", ")];
   if (levels <= 0) {
@@ -1400,7 +1421,7 @@ function sceneTotals(): string {
   scene.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     pieces++;
-    tris += ops.triangleCount(o.geometry);
+    tris += ops.triangleCount(shownGeometry(o));
   });
   const count = `${pieces} ${pieces === 1 ? "peça" : "peças"}, ${Math.round(tris).toLocaleString("pt-BR")} triângulos`;
   if (all.isEmpty()) return `Cena inteira: ${count}.`;

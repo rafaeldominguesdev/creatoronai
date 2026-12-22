@@ -611,5 +611,58 @@
   await window.creator.invoke("undo", {});
   await wait(300);
 
+  // Modificadores: adicionar pelo menu, arrastar com prévia, desligar, trocar a ordem, editar a original e aplicar.
+  {
+    await text("clear_scene");
+    await text("add_shape", { name: "bloco", shape: { type: "box", width: 1, height: 1, depth: 1 } });
+    await wait(300);
+    document.querySelector('#outliner [data-name="bloco"]').click();
+    await wait(100);
+    $('#ptabs [data-ptabbtn="mesh"]').click();
+    const tris = async () => Number(/- bloco .*?([\d.]+) triângulos/.exec(await text("describe_scene"))[1].replace(".", ""));
+    $("#mod-add").click();
+    check("menu de modificadores tem nome e frase", $("#mod-menu").querySelectorAll("button").length === 10 && $('[data-mod-add="bevel"]').textContent === "Arredondar quinasTira o fio das quinas vivas" && !$("#mod-menu").hidden);
+    $('[data-mod-add="bevel"]').click();
+    await wait(400);
+    const rounded = await tris();
+    check("Arredondar entra na lista e muda a peça", $("#mods .mod b").textContent === "Arredondar quinas" && rounded > 100, rounded);
+    const seen = () => window.__modState("bloco");
+    const drag = $('#mods input[type=range][data-mod-key="segments"]');
+    const shownBefore = seen().triangles;
+    drag.value = "6";
+    drag.dispatchEvent(new Event("input", { bubbles: true }));
+    await wait(120);
+    check("arrastar mostra a prévia sem mexer na cena", seen().triangles > shownBefore && (await tris()) === rounded, `${shownBefore} ${seen().triangles}`);
+    drag.dispatchEvent(new Event("change", { bubbles: true }));
+    await wait(400);
+    const finer = await tris();
+    check("soltar grava, igual à prévia", finer > rounded && seen().triangles === finer, finer);
+    $("#mod-add").click();
+    $('[data-mod-add="array"]').click();
+    await wait(400);
+    check("Repetir em fila multiplica", (await tris()) === finer * 3);
+    $('[data-mod-act="up"][data-i="1"]').click();
+    await wait(400);
+    check("Subir troca a ordem", [...document.querySelectorAll("#mods .mod b")].map((b) => b.textContent).join() === "Repetir em fila,Arredondar quinas");
+    $('[data-mod-act="on"][data-i="1"]').click();
+    await wait(400);
+    check("desligar volta as quinas vivas", (await tris()) === 36 && $("#mods .mod.off"));
+    key("Tab");
+    await wait(300);
+    check("Tab edita a malha original", seen().triangles === 12 && $("#props").textContent.includes("Esta é a malha original") && $("#props").textContent.includes("8 vértices"));
+    key("Tab");
+    await wait(300);
+    check("sair mostra o resultado", seen().triangles === 36);
+    $("#mod-apply").click();
+    await wait(400);
+    check("Aplicar vira malha", !$("#mods .mod") && (await tris()) === 36 && !(await text("describe_scene")).includes("modificadores"));
+    await window.creator.invoke("undo", {});
+    await wait(300);
+    check("desfazer traz a lista de volta", document.querySelectorAll("#mods .mod").length === 2);
+    $('[data-mod-act="del"][data-i="0"]').click();
+    await wait(300);
+    check("Apagar tira só ele", document.querySelectorAll("#mods .mod").length === 1 && (await tris()) === 12);
+  }
+
   return checks;
 })();

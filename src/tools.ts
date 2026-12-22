@@ -59,6 +59,9 @@ import { makeSymmetric, mirrorCopy } from "./mirror.js";
 import { addStroke, strokesOf } from "./paint.js";
 import { combine } from "./boolean.js";
 import { importModel } from "./importer.js";
+import { applyAll, modifierList, setModifiers } from "./modifier-tools.js";
+import { activeMods } from "./mod-specs.js";
+import { modsOf } from "./modifiers.js";
 import * as THREE from "three";
 
 // Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
@@ -446,7 +449,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "change",
     "Otimiza: tira os polígonos que ninguém vê, onde as peças se encostam ou se atravessam (o fundo do vaso em cima da mesa, a ponta do cano dentro da parede). " +
       "A aparência não muda. Sai só a face toda coberta por uma peça sólida: a coberta em parte fica inteira, porque cortar no meio criaria mais polígonos. " +
-      "Peça totalmente enterrada é apagada. Peça transparente ou aberta (plane) não esconde nada, e peça com material inteligente ou presa em osso fica inteira. " +
+      "Peça totalmente enterrada é apagada. Peça transparente ou aberta (plane) não esconde nada, e peça com material inteligente, com modificadores ou presa em osso fica inteira. " +
       "Rode no fim, com tudo no lugar: se mover uma peça depois, aparece o buraco (undo volta).",
     { target: z.string().optional().describe("Só dentro deste grupo; sem ele, a cena inteira") },
     ({ target }) => {
@@ -608,7 +611,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
       limit: z.number().int().min(1).max(2000).default(400),
     },
     ({ name, direction, angle, min, max, limit }) => {
-      const { topology: t } = meshTopology(name);
+      const { topology: t, mesh } = meshTopology(name);
+      const mods = activeMods(modsOf(mesh)).length;
       const dir = direction ? new THREE.Vector3(...direction).normalize() : null;
       const cos = Math.cos(THREE.MathUtils.degToRad(angle));
       const box = min && max ? new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)) : null;
@@ -623,7 +627,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       const quads = t.loops.filter((l, f) => l.length === 4 && !t.holes[f]).length;
       const big = t.holes.filter(Boolean).length;
       const head =
-        `"${name}": ${t.pos.length / 3} vértices, ${t.edges.length} arestas, ${t.faces.length} faces (${quads} quadrados, ${t.faces.length - quads - big} triângulos${big ? `, ${big} polígonos` : ""})` +
+        `"${name}"${mods ? ` (malha de origem, sem ${mods === 1 ? "o modificador" : `os ${mods} modificadores`})` : ""}: ${t.pos.length / 3} vértices, ${t.edges.length} arestas, ${t.faces.length} faces (${quads} quadrados, ${t.faces.length - quads - big} triângulos${big ? `, ${big} polígonos` : ""})` +
         (filtered ? `; o filtro pegou ${faces.length} faces e ${verts.length} vértices` : "");
       if (faces.length + verts.length > limit) {
         return `${head}.\nGrande demais pra listar (${faces.length + verts.length} itens, limite ${limit}). Filtre com direction ou min/max, ou aumente limit.`;
@@ -1023,8 +1027,34 @@ export function createToolbox(hooks: Hooks): Toolbox {
       const done = { subtract: `"${name}" furada com ${list}`, union: `"${name}" juntada com ${list} numa malha só`, intersect: `"${name}" ficou só com a parte em comum com ${list}` }[op];
       const missed = r.missed.length ? ` Não encostam nela e ficaram de fora: ${r.missed.join(", ")}.` : "";
       const split = r.parts > 1 ? ` A peça ficou em ${r.parts} pedaços soltos.` : "";
-      return `${done}.${missed}${split}\n${describeChange(name)}`;
+      const baked = r.baked ? ` Os modificadores de "${name}" foram aplicados antes.` : "";
+      return `${done}.${baked}${missed}${split}\n${describeChange(name)}`;
     },
+  );
+
+  define(
+    "set_modifiers",
+    "change",
+    "Modificadores, como os do Blender: efeitos em lista por cima da peça, que mudam a qualquer hora sem estragar a malha de origem. " +
+      "Manda a lista inteira, na ordem em que valem, e ela troca a anterior; [] tira todos. describe_scene mostra a lista atual. Campo que faltar sai do tamanho da peça. Medidas e eixos no espaço da peça.\n" +
+      "- mirror: refaz o outro lado igual, soldado no meio (modele só metade)\n" +
+      "- array: repete em fila; radial: repete em roda (raios, pétalas, colunas, dentes de engrenagem)\n" +
+      "- bevel: arredonda as quinas vivas; subdivide: mais polígonos e forma lisa\n" +
+      "- solidify: dá espessura a um plano ou casca aberta, ou deixa oca uma peça fechada\n" +
+      "- bend, twist, taper: entortar, torcer e afinar uma ponta; os cortes necessários entram sozinhos\n" +
+      "- decimate: menos triângulos\n" +
+      "Ex.: viga torcida em fila: [{type:'bevel',width:0.01},{type:'twist',angle:180},{type:'array',count:5,offset:[0.5,0,0]}]. " +
+      "update_shape e edit_mesh continuam mexendo na malha de origem, e o efeito se refaz. Pinte com paint_strokes por último: a tinta fica no lugar onde foi posta.",
+    { name: z.string().describe("Peça (não grupo)"), modifiers: modifierList },
+    async ({ name, modifiers }) => `${await setModifiers(name, modifiers)}\n${describeChange(name)}`,
+  );
+
+  define(
+    "apply_modifiers",
+    "change",
+    "Transforma o resultado dos modificadores em malha de verdade, pra editar as partes novas com edit_mesh. A peça perde as medidas de forma. Não precisa aplicar pra exportar. Num grupo, vale pra todas as peças dentro.",
+    { name: z.string(), up_to: z.number().int().min(1).optional().describe("Só até este número da lista; os de baixo continuam como modificadores") },
+    async ({ name, up_to }) => `${await applyAll(name, up_to)}\n${describeChange(name)}`,
   );
 
   define("delete_object", "change", "Apaga um objeto ou grupo, com tudo que estiver dentro.", { name: z.string() }, ({ name }) => {
