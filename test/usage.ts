@@ -157,9 +157,12 @@ const junto = join(dir, "junto.glb");
 await must("export_glb", { path: solto });
 await must("export_glb", { path: junto, light: true });
 const [a1, a2] = [await validate(solto), await validate(junto)];
-assert.equal(a1.json.meshes.length, 13);
+assert.equal(a1.json.nodes.filter((n: any) => n.mesh !== undefined).length, 13);
+assert.equal(a1.json.meshes.length, 3, "peças iguais dividem a malha: ripa clara, ripa escura e vaso");
 assert.equal(a2.json.meshes.length, 3, "2 malhas da cerca e o vaso");
-assert.equal(a2.info.totalTriangleCount, a1.info.totalTriangleCount);
+// O validador conta cada malha uma vez; aqui conta cada vez que ela aparece.
+const drawn = (j: any) => j.nodes.filter((n: any) => n.mesh !== undefined).reduce((sum: number, n: any) => sum + j.meshes[n.mesh].primitives.reduce((t: number, p: any) => t + j.accessors[p.indices ?? p.attributes.POSITION].count / 3, 0), 0);
+assert.equal(drawn(a2.json), drawn(a1.json));
 assert.match(await must("describe_scene"), /t11/, "a cena no app continua com as peças");
 // Faces escondidas: caixas iguais empilhadas perdem as 4 do encosto; a enterrada some; atrás de vidro nada some; a só encostada em parte fica.
 const caixa = (name: string, y: number, w: number, o: object = {}) => must("add_shape", { name, parent: "pilha", shape: { type: "box", width: w, height: 1, depth: w }, position: [0, y, 0], ...o });
