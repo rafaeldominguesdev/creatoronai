@@ -244,7 +244,7 @@ export function unwrap(geo: THREE.BufferGeometry, scale: THREE.Vector3, resoluti
 }
 
 // Dois triângulos no plano se sobrepõem se nenhum lado de nenhum deles separa os dois.
-function overlap(f: Float64Array, a: number, b: number, eps: number): boolean {
+export function overlap(f: Float64Array, a: number, b: number, eps: number): boolean {
   for (const [p, q] of [[a, b], [b, a]])
     for (let e = 0; e < 6; e += 2) {
       const n = (e + 2) % 6;
@@ -260,7 +260,7 @@ function overlap(f: Float64Array, a: number, b: number, eps: number): boolean {
 }
 
 // Ângulo (cosseno e seno) do menor retângulo em volta dos pontos, deitado: sempre encosta num lado do contorno convexo.
-function tightAngle(f: Float64Array, tris: number[]): [number, number] {
+export function tightAngle(f: Float64Array, tris: number[]): [number, number] {
   const p: [number, number][] = [];
   for (const t of tris) for (let k = 0; k < 6; k += 2) p.push([f[t * 6 + k], f[t * 6 + k + 1]]);
   p.sort((a, b) => a[0] - b[0] || a[1] - b[1]);

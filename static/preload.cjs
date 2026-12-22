@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer, webFrame, webUtils } = require("electron");
 contextBridge.exposeInMainWorld("creator", {
   onScene: (fn) => ipcRenderer.on("scene", (_e, data) => fn(data)),
   onRender: (fn) => ipcRenderer.on("render", (_e, req) => fn(req)),
+  onWork: (fn) => ipcRenderer.on("work", (_e, req) => fn(req)),
+  worked: (id, result) => ipcRenderer.send(`worked:${id}`, result),
   onActivity: (fn) => ipcRenderer.on("activity", (_e, a) => fn(a)),
   onStatus: (fn) => ipcRenderer.on("status", (_e, s) => fn(s)),
   onSelect: (fn) => ipcRenderer.on("select", (_e, name) => fn(name)),
@@ -17,6 +19,7 @@ contextBridge.exposeInMainWorld("creator", {
   exportDialog: (opts) => ipcRenderer.invoke("export-dialog", opts),
   onExportAs: (fn) => ipcRenderer.on("export-as", (_e, format) => fn(format)),
   chooseModel: () => ipcRenderer.invoke("choose-model"),
+  chooseImage: () => ipcRenderer.invoke("choose-image"),
   filePath: (file) => webUtils.getPathForFile(file),
   onImport: (fn) => ipcRenderer.on("import", () => fn()),
   getPrefs: () => ipcRenderer.invoke("prefs-get"),

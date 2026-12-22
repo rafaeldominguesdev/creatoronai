@@ -8,16 +8,23 @@ interface Hooks {
   // Onde o modelo pousa: o ponto do chão pra onde a câmera olha.
   spot(): [number, number, number];
   created(res: ToolResult): void;
+  // Imagem solta em cima de uma peça.
+  image(path: string, x: number, y: number): Promise<void>;
 }
 
+const IMAGE = /\.(png|jpe?g|webp)$/i;
 const KINDS = new RegExp(`\\.(${importable.join("|")})$`, "i");
 const LIST = importable.map((k) => `.${k}`).join(", ").replace(/, (\.\w+)$/, " ou $1");
 
-export function createImport({ run, toast, spot, created }: Hooks) {
+export function createImport({ run, toast, spot, created, image }: Hooks) {
   const veil = document.createElement("div");
   veil.id = "drop-veil";
   veil.hidden = true;
-  veil.innerHTML = `<p>Solte pra trazer o modelo</p><span>Arquivos ${LIST}</span>`;
+  const say = (picture: boolean) => {
+    veil.classList.toggle("picture", picture);
+    veil.innerHTML = picture ? "<p>Solte em cima da peça que vai receber a imagem</p>" : `<p>Solte pra trazer o modelo</p><span>Arquivos ${LIST}</span>`;
+  };
+  say(false);
   document.body.appendChild(veil);
 
   async function bring(path: string) {
@@ -40,6 +47,7 @@ export function createImport({ run, toast, spot, created }: Hooks) {
   document.addEventListener("dragover", (e) => {
     if (!hasFile(e)) return;
     e.preventDefault();
+    if (veil.hidden) say(Boolean(e.dataTransfer?.items[0]?.type.startsWith("image/")));
     veil.hidden = false;
   });
   document.addEventListener("dragleave", (e) => {
@@ -51,7 +59,9 @@ export function createImport({ run, toast, spot, created }: Hooks) {
     veil.hidden = true;
     const files = [...(e.dataTransfer?.files ?? [])];
     const good = files.filter((f) => KINDS.test(f.name));
-    if (!good.length) return toast(`Este arquivo não é um modelo. Solte um ${LIST}.`, true);
+    const picture = files.find((f) => IMAGE.test(f.name));
+    if (!good.length && picture) return void image(window.creator.filePath(picture), e.clientX, e.clientY);
+    if (!good.length) return toast(`Este arquivo não serve aqui. Solte um modelo ${LIST}, ou uma imagem .png, .jpg ou .webp.`, true);
     void (async () => {
       for (const f of good) await bring(window.creator.filePath(f));
     })();

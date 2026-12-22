@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { z } from "zod";
+import { refreshDecals } from "./decal.js";
 import { MAX_MODIFIERS, modLabels, type Modifier } from "./mod-specs.js";
 import { bakeModifiers, fillDefaults, hasMods, modifiersReady, modsOf, notesText, resultOf } from "./modifiers.js";
 import { find, triangles } from "./scene.js";
@@ -48,6 +49,7 @@ export async function setModifiers(name: string, asked: z.infer<typeof modifierL
   if (!asked.length) {
     if (!modsOf(mesh).length) return `"${name}" já estava sem modificadores.`;
     delete mesh.userData.modifiers;
+    refreshDecals(mesh);
     return `Modificadores de "${name}" tirados: voltou a malha de origem.`;
   }
   const list = fillDefaults(mesh, asked as Parameters<typeof fillDefaults>[1]);
@@ -56,6 +58,7 @@ export async function setModifiers(name: string, asked: z.infer<typeof modifierL
   const notes = hasMods(mesh) ? resultOf(mesh).notes : [];
   const failed = notes.find((n) => n.failed);
   if (failed) throw new Error(`O modificador ${failed.index} (${list[failed.index - 1].type}) não funcionou: ${failed.text}.`);
+  refreshDecals(mesh);
   return `"${name}" com ${list.length} ${list.length === 1 ? "modificador" : "modificadores"}.${notes.length ? ` Atenção: ${notesText(notes, list)}.` : ""}`;
 }
 

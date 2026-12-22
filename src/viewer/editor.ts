@@ -21,6 +21,9 @@ import { createCut } from "./cut.js";
 import { createTutorial } from "./tutorial.js";
 import { createPainter } from "./painter.js";
 import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.js";
+import { createImages, imageHtml } from "./image-panel.js";
+import { createDetailPanel } from "./detail-panel.js";
+import { createUvPanel } from "./uv-panel.js";
 import { createImport } from "./import-ui.js";
 import { modifiersHtml, wireModifiers } from "./modifiers-panel.js";
 import { createExportMenu } from "./export-menu.js";
@@ -185,6 +188,7 @@ export function startEditor() {
     setTool: (t) => setTool(t),
     xray: () => shading === "wire" || shading === "xray",
     changed: () => editChanged(),
+    seam: (n, edges, mode) => uvPanel.seam(n, edges, mode),
   });
   (window as unknown as { __editMode: unknown }).__editMode = edit;
 
@@ -223,6 +227,11 @@ export function startEditor() {
     mixer?.stopAllAction();
   }
   const cut = createCut({ run: (t, a) => run(t, a), toast: (t, e) => toast(t, e), obj: (n) => obj(n), select: (n) => select(n), changed: () => renderSelBar() });
+
+  const images = createImages({ run: (t, a) => run(t, a), toast: (t, e) => toast(t, e), select: (n) => select(n), canvas: renderer.domElement, host: $("canvas-host"), camera: () => camera, content, look: (m) => realMats(m)[0] });
+  const uvPanel = createUvPanel((t, a) => run(t, a), (t, e) => toast(t, e), content, world, (m) => realMats(m)[0]);
+  const detailPanel = createDetailPanel((t, a) => run(t, a), (t, e) => toast(t, e), (n) => select(n), (m) => realMats(m)[0]);
+  Object.assign(window, { __images: images, __content: content });
 
   // Ações: sempre pelas mesmas ferramentas da IA.
   async function run(tool: string, args: Record<string, unknown> = {}): Promise<ToolResult | null> {
@@ -767,6 +776,7 @@ export function startEditor() {
       o.castShadow = shading !== "wire" && shading !== "xray" && !o.userData.glow;
     });
     document.querySelectorAll<HTMLButtonElement>("[data-shading]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.shading === shading)));
+    if (shading === "material") uvPanel.sync();
   }
   // Peças iguais dividem o material; a escolhida ganha o seu, pra mostrar a cor enquanto a pessoa arrasta sem pintar as outras.
   function ownMaterial(o: THREE.Mesh) {
@@ -853,6 +863,7 @@ export function startEditor() {
       body.innerHTML = (several() ? manyPanel() : "") + sceneInfo();
       wireMany();
       $("ptabs").innerHTML = "";
+      uvPanel.showSeams(null);
       return;
     }
     const k = kindOf(o);
@@ -898,6 +909,9 @@ export function startEditor() {
           `</div></div>`,
       );
     }
+    parts.push(imageHtml(o, (m) => realMats(m)[0]));
+    parts.push(uvPanel.html(o));
+    parts.push(detailPanel.html(o));
     parts.push(rigHtml(o, rigCtx));
 
     if (o instanceof THREE.Mesh) parts.push(cut.html());
@@ -916,6 +930,10 @@ export function startEditor() {
     body.innerHTML = parts.join("");
     renderPtabs();
     wireProps(o);
+    images.wire(o, renderProps);
+    uvPanel.wire(o);
+    detailPanel.wire(o);
+    uvPanel.showSeams(editing ? o : null);
     if (isLight(o)) wireLightPanel(o, run);
     if (editing) edit.wirePanel(body);
     else {
@@ -1058,7 +1076,7 @@ export function startEditor() {
       return smartRows + `<div class="prow"><span class="lbl">Textura</span><select class="sel" id="p-tex"><option value="none" selected>Nenhuma</option>${textureKinds.map((k) => `<option value="${k}">${textureNames[k] ?? k}</option>`).join("")}</select></div>`;
     }
     const tex = m.userData?.texture as { kind: string; color: string; color2: string; scale: number; bump: number } | undefined;
-    const picture = m.userData?.pictures ? `<option value="picture" selected>Imagem do arquivo</option>` : "";
+    const picture = m.userData?.pictures ? `<option value="picture" selected>Imagem</option>` : "";
     const options = `${picture}<option value="none">Nenhuma</option>${textureKinds.map((k) => `<option value="${k}" ${tex?.kind === k ? "selected" : ""}>${textureNames[k] ?? k}</option>`).join("")}`;
     let rows = `<div class="prow"><span class="lbl">Textura</span><select class="sel" id="p-tex">${options}</select></div>`;
     if (tex) {
@@ -1470,6 +1488,7 @@ export function startEditor() {
   });
   $("btn-weight").addEventListener("click", () => (game.isOpen ? game.close() : game.open()));
   const importer = createImport({
+    image: images.drop,
     run,
     toast,
     spot: () => [r3(orbit.target.x), 0, r3(orbit.target.z)],
@@ -1906,6 +1925,12 @@ export function startEditor() {
     set_lod: "fazendo versões de longe de",
     set_collision: "pondo colisão em",
     set_texture: "texturizando",
+    unwrap_uv: "abrindo a peça",
+    check_textures: "medindo as imagens",
+    bake_detail: "passando o detalhe de",
+    set_texture_size: "mudando o tamanho das imagens",
+    set_image: "pondo imagem em",
+    add_decal: "colando",
     set_smart_material: "pintando",
     add_prefab: "montando",
     scatter: "espalhando",
@@ -2039,6 +2064,12 @@ export function startEditor() {
     set_lod: "fez versões de longe de",
     set_collision: "pôs colisão em",
     set_texture: "texturizou",
+    unwrap_uv: "abriu a peça",
+    check_textures: "mediu as imagens",
+    bake_detail: "passou o detalhe de",
+    set_texture_size: "mudou o tamanho das imagens",
+    set_image: "pôs imagem em",
+    add_decal: "colou o adesivo",
     set_smart_material: "aplicou material em",
     add_prefab: "montou",
     scatter: "espalhou",

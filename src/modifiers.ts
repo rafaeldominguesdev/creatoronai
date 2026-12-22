@@ -609,7 +609,7 @@ export const hasMods = (o: THREE.Object3D) => o instanceof THREE.Mesh && activeM
 export function sourceOf(mesh: THREE.Mesh, modifiers = modsOf(mesh)): ModSource {
   const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.Material[];
   const look = mats[0]?.userData ?? {};
-  return { geometry: mesh.geometry, modifiers, flat: Boolean(mesh.userData.flat), crease: mesh.userData.crease, uv: look.pictures ? "image" : look.texture ? "face" : "box" };
+  return { geometry: mesh.geometry, modifiers, flat: Boolean(mesh.userData.flat), crease: mesh.userData.crease, uv: look.pictures || mesh.userData.uv ? "image" : look.texture ? "face" : "box" };
 }
 
 export const resultOf = (mesh: THREE.Mesh): ModResult => evaluate(sourceOf(mesh));

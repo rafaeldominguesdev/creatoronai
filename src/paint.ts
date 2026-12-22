@@ -47,7 +47,7 @@ export function addStroke(mesh: THREE.Mesh, world: [number, number, number][], l
 }
 
 // Ponto da malha mais perto, medido em metros do mundo.
-function nearest(geo: THREE.BufferGeometry, scale: THREE.Vector3) {
+export function nearest(geo: THREE.BufferGeometry, scale: THREE.Vector3) {
   const pos = geo.getAttribute("position");
   const index = geo.index;
   const count = (index ? index.count : pos.count) / 3;
@@ -141,10 +141,10 @@ export function applyPaint(out: THREE.Object3D) {
     const pos = src.getAttribute("position");
     let sum = 0;
     for (let i = 0; i < pos.count; i++) sum += (pos.getX(i) * 3 + pos.getY(i) * 5 + pos.getZ(i) * 7) * ((i % 97) + 1);
-    const key = `${src.uuid}|${sum}|${src.getAttribute("position").count}|${scale.toArray().map((n) => n.toFixed(3))}`;
+    const key = `${src.uuid}|${sum}|${src.getAttribute("position").count}|${scale.toArray().map((n) => n.toFixed(3))}|${o.userData.texSize ?? ""}`;
     let hit = cache.get(key);
     if (!hit) {
-      const atlas = unwrap(src, scale);
+      const atlas = unwrap(src, scale, o.userData.texSize as number | undefined);
       const geometry = withAtlas(src, atlas);
       // A textura comum continua no mesmo lugar de antes da pintura.
       const uv = src.getAttribute("uv");

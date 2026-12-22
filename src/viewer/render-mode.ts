@@ -3,6 +3,9 @@ import { boneHelper, frame, loadInto, makeStage, wireLights, type View } from ".
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { applyTextures } from "./textures.js";
 import { receivePictures } from "./pictures.js";
+import { addTangents } from "./tangents.js";
+import { showChecker } from "./checker.js";
+import { startWork } from "./work.js";
 import { packSmart } from "./light-atlas.js";
 import { isCollider } from "../collision.js";
 import { addLevels, previewLevel } from "../lod.js";
@@ -25,10 +28,12 @@ export interface RenderJob {
   bones?: boolean;
   lod?: number;
   collision?: boolean;
+  checker?: boolean;
 }
 
 // Janela escondida que tira as fotos que a IA pede.
 export function startRenderMode() {
+  startWork();
   // Exportação: monta a cena pronta, desenha as texturas e gera o .glb aqui, onde existe canvas.
   const loader = new THREE.ObjectLoader();
   window.creator.onExport(async ({ id, scene, light, format, base, sizeMm, textures, textureSize }) => {
@@ -67,26 +72,6 @@ export function startRenderMode() {
         ready.add(geo);
         if (!mats.some((m) => m.normalMap) || !geo.getAttribute("uv") || !geo.getAttribute("normal")) return;
         if (!geo.index) geo.setIndex(Array.from({ length: geo.getAttribute("position").count }, (_, i) => i));
-        geo.computeTangents();
-        // Em polos e cantos a textura não varia e a tangente sai zerada: usa qualquer direção perpendicular à normal.
-        const tan = geo.getAttribute("tangent");
-        const nor = geo.getAttribute("normal");
-        const t = new THREE.Vector3();
-        const n = new THREE.Vector3();
-        for (let i = 0; i < tan.count; i++) {
-          t.fromBufferAttribute(tan, i);
-          const w = tan.getW(i);
-          if (t.lengthSq() > 1e-10 && (w === 1 || w === -1)) {
-            t.normalize();
-            tan.setXYZW(i, t.x, t.y, t.z, w);
-            continue;
-          }
-          n.fromBufferAttribute(nor, i);
-          t.set(1, 0, 0);
-          if (Math.abs(n.x) > 0.9) t.set(0, 0, 1);
-          t.sub(n.clone().multiplyScalar(t.dot(n))).normalize();
-          tan.setXYZW(i, t.x, t.y, t.z, 1);
-        }
         // Relevo de fora com o verde pra cima: a tangente vira junto.
         const done = new Set<number>();
         const ranges = geo.groups.length ? geo.groups : [{ start: 0, count: geo.index!.count, materialIndex: 0 }];
@@ -95,7 +80,7 @@ export function startRenderMode() {
           if (!set?.normal || set.greenDown) continue;
           for (let k = g.start; k < g.start + g.count; k++) done.add(geo.index!.getX(k));
         }
-        for (const v of done) tan.setW(v, -tan.getW(v));
+        addTangents(geo, done);
       });
       root.traverse((o) => {
         if (!(o instanceof THREE.Mesh)) return;
@@ -136,6 +121,7 @@ export function startRenderMode() {
       await receivePictures(job.scene);
       const clips = loadInto(content, job.scene);
       applyTextures(content);
+      if (job.checker) showChecker(content);
       const ambient = (content.userData.ambient as number | undefined) ?? 1;
       stage.setAmbient(ambient);
       world.background = day.clone().lerp(new THREE.Color("#05070d"), 1 - ambient);

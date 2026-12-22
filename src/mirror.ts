@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { animations, buildGeometry, editMesh, facet, find, freeName, scene, type ShapeSpec, type Vec2, type Vec3 } from "./scene.js";
 import * as ops from "./meshops.js";
 import * as topo from "./topology.js";
+import type { DecalRecipe } from "./decal.js";
+import { ownUV } from "./images.js";
 import { mirrorStrokes, moveStrokes, strokesOf } from "./paint.js";
 import { bakeModifiers, mirrorModifiers, modsOf, shownGeometry } from "./modifiers.js";
 
@@ -79,7 +81,7 @@ function samePoints(a: THREE.BufferGeometry, b: THREE.BufferGeometry): boolean {
 }
 
 // Aplica um espelho na malha e, se ela saiu do avesso, inverte a ordem dos vértices de cada triângulo.
-function mirrorGeometry(src: THREE.BufferGeometry, m: THREE.Matrix4): THREE.BufferGeometry {
+function mirrorGeometry(src: THREE.BufferGeometry, m: THREE.Matrix4, keepUV = false): THREE.BufferGeometry {
   const geo = src.clone().applyMatrix4(m);
   if (m.determinant() < 0) {
     if (geo.index) {
@@ -101,7 +103,7 @@ function mirrorGeometry(src: THREE.BufferGeometry, m: THREE.Matrix4): THREE.Buff
       }
     }
   }
-  ops.boxUV(geo);
+  if (!keepUV) ops.boxUV(geo);
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   return geo;
@@ -113,9 +115,14 @@ function mirrorMesh(mesh: THREE.Mesh, m: THREE.Matrix4, signs: THREE.Vector3 | n
   if (mods.length && !signs) {
     bakeModifiers(mesh);
   } else if (mods.length) mesh.userData.modifiers = mirrorModifiers(mods, signs!);
-  const geo = mirrorGeometry(mesh.geometry, m);
+  const geo = mirrorGeometry(mesh.geometry, m, ownUV(mesh));
   mesh.geometry = geo;
   if (strokesOf(mesh).length) mesh.userData.paint = moveStrokes(strokesOf(mesh), m);
+  const glued = mesh.userData.decal as DecalRecipe | undefined;
+  if (glued && signs) {
+    const turn = (v: Vec3) => v.map((n, i) => n * signs.getComponent(i)) as Vec3;
+    mesh.userData.decal = { ...glued, at: turn(glued.at), normal: turn(glued.normal), right: turn(glued.right), flip: signs.x * signs.y * signs.z < 0 ? !glued.flip : glued.flip };
+  } else delete mesh.userData.decal;
   mesh.material = (mesh.material as THREE.Material).clone();
   let spec = mesh.userData.spec as ShapeSpec | undefined;
   if (!spec) return;
@@ -125,7 +132,7 @@ function mirrorMesh(mesh: THREE.Mesh, m: THREE.Matrix4, signs: THREE.Vector3 | n
     if (next) {
       let built = buildGeometry(next);
       if (mesh.userData.flat) built = facet(built);
-      if (samePoints(built, geo)) {
+      if (!ownUV(mesh) && samePoints(built, geo)) {
         ops.boxUV(built);
         mesh.geometry = built;
         mesh.userData.spec = next;

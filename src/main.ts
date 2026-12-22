@@ -271,6 +271,23 @@ async function renderOnce(req: RenderRequest): Promise<string[]> {
   return result;
 }
 
+// Conta pesada (abrir malha, passar detalhe) na janela escondida.
+async function work<T>(kind: string, data: unknown): Promise<T> {
+  if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
+  await ready(renderer);
+  const id = ++renderSeq;
+  const result = new Promise<T>((res, rej) => {
+    const timer = setTimeout(() => rej(new Error("A conta passou de 5 minutos. Simplifique a malha ou diminua a imagem e tente de novo.")), 300000);
+    ipcMain.once(`worked:${id}`, (_e, out: { ok: T } | { error: string }) => {
+      clearTimeout(timer);
+      if ("error" in out) rej(new Error(out.error));
+      else res(out.ok);
+    });
+  });
+  renderer.webContents.send("work", { id, kind, data });
+  return result;
+}
+
 // Pede um trabalho pra janela escondida e espera a resposta.
 async function ask<T extends object>(channel: string, reply: string, data: object, seconds: number, late: string): Promise<T> {
   if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
@@ -316,6 +333,7 @@ const convertModel = (kind: string, bytes: Uint8Array) => ask<{ glb: Uint8Array;
 const toolbox = createToolbox({
   exportModel,
   convertModel,
+  work,
   changed: (source) => {
     // A janela só aparece quando alguém começa a modelar, não a cada sessão nova do Claude Code.
     if (pref("autoOpen", true)) openViewer();
@@ -483,6 +501,13 @@ ipcMain.handle("export-dialog", (_e, choice?: ExportChoice) => exportDialog(choi
 ipcMain.handle("choose-model", async () => {
   const win = parentWin();
   const opts = { title: "Trazer modelo", filters: [{ name: "Modelos 3D", extensions: importable }], properties: ["openFile"] as "openFile"[] };
+  const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  return res.canceled ? null : res.filePaths[0] ?? null;
+});
+
+ipcMain.handle("choose-image", async () => {
+  const win = parentWin();
+  const opts = { title: "Usar uma imagem", filters: [{ name: "Imagens", extensions: ["png", "jpg", "jpeg", "webp"] }], properties: ["openFile"] as "openFile"[] };
   const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
   return res.canceled ? null : res.filePaths[0] ?? null;
 });

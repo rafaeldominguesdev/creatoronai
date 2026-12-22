@@ -34,7 +34,10 @@ declare global {
       setSelection(name: string | null): void;
       exportDialog(opts?: ExportChoice): Promise<ToolResult | null>;
       onExportAs(fn: (format: Format) => void): void;
+      onWork(fn: (job: { id: number; kind: string; data: any }) => void): void;
+      worked(id: number, result: unknown): void;
       chooseModel(): Promise<string | null>;
+      chooseImage(): Promise<string | null>;
       filePath(file: File): string;
       onImport(fn: () => void): void;
       onProject(fn: (s: ProjectInfo) => void): void;

@@ -63,6 +63,7 @@ import { applyAll, modifierList, setModifiers } from "./modifier-tools.js";
 import { activeMods } from "./mod-specs.js";
 import { modsOf } from "./modifiers.js";
 import { registerOptimize } from "./optimize-tools.js";
+import { textureTools } from "./texture-tools.js";
 import * as THREE from "three";
 
 // Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
@@ -179,6 +180,7 @@ export interface RenderRequest {
   bones?: boolean;
   lod?: number;
   collision?: boolean;
+  checker?: boolean;
 }
 
 export type Source = "ia" | "voce";
@@ -198,6 +200,8 @@ export interface Hooks {
   changed(source: Source): void;
   // Devolve um PNG em base64 por vista pedida.
   render(req: RenderRequest): Promise<string[]>;
+  // Conta pesada feita na janela escondida, sem travar o app.
+  work<T>(kind: string, data: unknown): Promise<T>;
   // Cada ação feita, por quem e com que resultado.
   activity(a: Activity): void;
   // Monta o arquivo na janela escondida (que desenha as texturas) e grava no caminho.
@@ -1390,10 +1394,11 @@ export function createToolbox(hooks: Hooks): Toolbox {
       bones: z.boolean().default(false).describe("Desenhar os ossos por cima"),
       lod: z.number().int().min(1).max(3).optional().describe("Mostrar a versão de longe deste nível nos objetos com set_lod"),
       collision: z.boolean().default(false).describe("Desenhar em arame as formas de colisão de set_collision"),
+      checker: z.boolean().default(false).describe("Mostra um xadrez no lugar das texturas, pra ver onde a imagem estica ou muda de tamanho"),
     },
-    async ({ views, target, width, height, animation, time, bones, lod, collision }) => {
+    async ({ views, target, width, height, animation, time, bones, lod, collision, checker }) => {
       if (animation && !animations.has(animation)) throw new Error(`Não existe animação chamada "${animation}"`);
-      const pngs = await hooks.render({ views, target, width, height, animation, time, bones, lod, collision });
+      const pngs = await hooks.render({ views, target, width, height, animation, time, bones, lod, collision, checker });
       const pose = animation ? ` (animação ${animation} em ${time}s)` : "";
       return [
         { type: "text", text: `Vistas: ${views.join(", ")}${pose}` },
@@ -1403,6 +1408,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
   );
 
   registerOptimize(define);
+  textureTools(define, hooks);
 
   return { server, invoke };
 }

@@ -4,7 +4,7 @@ import type { Picture, PictureSet } from "./picture-types.js";
 
 export type { Picture, PictureSet, PictureUse } from "./picture-types.js";
 
-export const pictureSlots = ["map", "normal", "orm", "emissive", "ao"] as const;
+export const pictureSlots = ["map", "normal", "orm", "emissive", "ao", "rough", "metal"] as const;
 export const MAX_SIDE = 8192;
 
 const store = new Map<string, Picture>();

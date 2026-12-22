@@ -1,10 +1,12 @@
 // Funções feitas em separado usadas na mesma peça.
 import assert from "node:assert/strict";
 import { connect, validate } from "./helpers.js";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { png } from "./png.js";
 
-const { client, must } = await connect();
+const app = await connect();
+const { client, must } = app;
 
 // Peça com modificador: colisão, versões de longe e raio-x olham o resultado, não a malha original.
 await must("add_shape", { name: "tabua", shape: { type: "box", width: 0.2, height: 1, depth: 0.05 } });
@@ -35,6 +37,25 @@ assert.equal(parts(await out("fbx")), parts(glb));
 assert.equal(parts(await out("obj")), parts(glb));
 assert.match(await must("export_model", { path: resolve("out/juntos-leve.glb"), light: true, textures: "webp", texture_size: 256 }), /Versão leve/);
 await validate("out/juntos-leve.glb");
+
+// Imagem, encaixe, adesivo e detalhe em peça com modificador.
+await writeFile("out/juntos.png", png(64, 64, (u, v) => [255 * u, 255 * v, 80, 255]));
+await must("new_project");
+await must("add_shape", { name: "haste", shape: { type: "box", width: 0.4, height: 2, depth: 0.4 } });
+await must("set_modifiers", { name: "haste", modifiers: [{ type: "bevel" }, { type: "bend", angle: 60 }] });
+await must("unwrap_uv", { name: "haste", method: "auto" });
+await must("set_image", { name: "haste", path: resolve("out/juntos.png") });
+assert.match(await must("check_textures", { name: "haste" }), /haste/);
+// Entortada, a ponta sai do lugar da malha original: o adesivo tem que achar a curva.
+const seen = /- haste .*? de \[([^\]]+)\] a \[([^\]]+)\]/.exec(await must("describe_scene"))!;
+const [low, high] = [seen[1], seen[2]].map((t) => t.split(",").map(Number));
+await must("add_decal", { target: "haste", path: resolve("out/juntos.png"), at: [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, high[2]], size: 0.2, name: "selo" });
+assert.match(await must("describe_scene"), /selo/);
+assert.match(await must("bake_detail", { from: "haste", triangles: 100, size: 256, name: "haste_leve" }), /haste_leve/);
+await app.mustFail("bake_detail", { from: "haste_leve", to: "haste", size: 256 }, "tem modificadores");
+await app.shoot("juntos", { views: ["iso", "front"], width: 700, height: 600 });
+await must("export_glb", { path: "out/juntos-imagem.glb" });
+await validate("out/juntos-imagem.glb");
 
 await client.close();
 console.log("ok: funções juntas na mesma peça");

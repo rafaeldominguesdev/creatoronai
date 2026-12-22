@@ -291,7 +291,7 @@ function createPreview(o: THREE.Mesh, ctx: Ctx) {
     if (!list || !source || !o.parent) return;
     const look = ctx.look();
     const t0 = performance.now();
-    const r = evaluate({ geometry: source, modifiers: list, flat: Boolean(o.userData.flat), crease: o.userData.crease, uv: look.userData?.pictures ? "image" : look.userData?.texture ? "face" : "box" });
+    const r = evaluate({ geometry: source, modifiers: list, flat: Boolean(o.userData.flat), crease: o.userData.crease, uv: look.userData?.pictures || o.userData.uv ? "image" : look.userData?.texture ? "face" : "box" });
     slow = performance.now() - t0 > SLOW;
     if (r.notes.some((n) => n.failed)) return;
     if (last && last !== r.geometry) last.dispose();

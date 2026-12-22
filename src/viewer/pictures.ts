@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { addTangents } from "./tangents.js";
 import type { Picture, PictureSet, PictureUse } from "../picture-types.js";
 
 // Imagens dos modelos importados: chegam junto com a cena, uma vez cada, e viram texturas aqui.
@@ -25,11 +26,28 @@ export function receivePictures(data: unknown): Promise<unknown> {
   return Promise.all(loading.values());
 }
 
-function textureOf(use: PictureUse, color: boolean, bitmap: ImageBitmap): THREE.Texture {
-  const key = JSON.stringify([use, color]);
+// Imagem maior que o limite escolhido é desenhada menor.
+function shrink(bitmap: ImageBitmap, max?: number): ImageBitmap | OffscreenCanvas {
+  const k = max ? max / Math.max(bitmap.width, bitmap.height) : 1;
+  if (k >= 1) return bitmap;
+  let from: ImageBitmap | OffscreenCanvas = bitmap;
+  const [w, h] = [Math.max(1, Math.round(bitmap.width * k)), Math.max(1, Math.round(bitmap.height * k))];
+  // De metade em metade: reduzir muito de uma vez deixa a imagem serrilhada.
+  while (from.width > w) {
+    const c: OffscreenCanvas = new OffscreenCanvas(Math.max(w, Math.ceil(from.width / 2)), Math.max(h, Math.ceil(from.height / 2)));
+    const g = c.getContext("2d")!;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(from, 0, 0, c.width, c.height);
+    from = c;
+  }
+  return from;
+}
+
+function textureOf(use: PictureUse, color: boolean, bitmap: ImageBitmap, max?: number): THREE.Texture {
+  const key = JSON.stringify([use, color, max]);
   let t = textures.get(key);
   if (!t) {
-    t = new THREE.Texture(bitmap);
+    t = new THREE.Texture(shrink(bitmap, max));
     t.flipY = false;
     t.wrapS = use.wrapS as THREE.Wrapping;
     t.wrapT = use.wrapT as THREE.Wrapping;
@@ -59,7 +77,7 @@ export function applyPictures(root: THREE.Object3D) {
         const go = () => {
           const b = bitmaps.get(use.id);
           if (!b) return;
-          const t = textureOf(use, color, b);
+          const t = textureOf(use, color, b, set.max);
           inUse.add(t);
           assign(t);
           m.needsUpdate = true;
@@ -71,10 +89,16 @@ export function applyPictures(root: THREE.Object3D) {
       put(set.map, true, (t) => (m.map = t));
       put(set.normal, false, (t) => (m.normalMap = t));
       put(set.orm, false, (t) => (m.roughnessMap = m.metalnessMap = t));
+      put(set.rough, false, (t) => (m.roughnessMap = t));
+      put(set.metal, false, (t) => (m.metalnessMap = t));
       put(set.emissive, true, (t) => (m.emissiveMap = t));
       put(set.ao, false, (t) => (m.aoMap = t));
       const bump = set.normalScale ?? 1;
-      if (set.normal) m.normalScale.set(bump, set.greenDown ? bump : -bump);
+      // Detalhe assado foi medido com estas tangentes: sem elas o relevo sairia com emendas.
+      if (set.baked && set.normal && o.geometry.getAttribute("uv")) {
+        if (!o.geometry.getAttribute("tangent")) addTangents(o.geometry, "all");
+        m.normalScale.set(bump, set.greenDown ? -bump : bump);
+      } else if (set.normal) m.normalScale.set(bump, set.greenDown ? bump : -bump);
     }
   });
   for (const [key, t] of textures) {

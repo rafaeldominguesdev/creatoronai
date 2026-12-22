@@ -12,7 +12,7 @@ import * as topo from "./topology.js";
 import { applySmart } from "./smart.js";
 import { applyPaint, strokesOf } from "./paint.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
-import { getPicture, loadPictures, picturesOf, savePictures, usedPictures } from "./pictures.js";
+import { loadPictures, picturesOf, savePictures, usedPictures } from "./pictures.js";
 import { keepUV } from "./uvkeep.js";
 import { applyModifiers, asShown, hasMods, modsOf, notesText, resultOf, shownGeometry } from "./modifiers.js";
 import { modText } from "./mod-specs.js";
@@ -21,6 +21,9 @@ import { lodOf } from "./lod.js";
 import { shareGeometries } from "./share.js";
 import { lighter, simplifyReady } from "./simplify.js";
 import { keepClips, keepOnly, type Only } from "./only.js";
+import { applyPlaces, describeImages, dropPictures, ownUV } from "./images.js";
+import { refreshDecals } from "./decal.js";
+import { unwrapGeometry } from "./uv.js";
 
 export type Vec3 = [number, number, number];
 export type Vec2 = [number, number];
@@ -226,10 +229,12 @@ export async function updateShape(name: string, changes: Record<string, unknown>
   let geo = buildGeometry(spec);
   if (useFlat) geo = facet(geo);
   ops.boxUV(geo);
+  if (obj.userData.uv) geo = unwrapGeometry(geo, obj.getWorldScale(new THREE.Vector3()), obj.userData.uv).geometry;
   obj.geometry.dispose();
   obj.geometry = geo;
   obj.userData.spec = spec;
   obj.userData.flat = useFlat;
+  refreshDecals(obj);
 }
 
 // Edição de malha: a peça deixa de ser forma paramétrica e passa a guardar a geometria editada.
@@ -241,7 +246,7 @@ export async function editMesh(name: string, run: (geo: THREE.BufferGeometry, me
   let next = ops.finalize(raw, Boolean(obj.userData.flat), obj.userData.crease);
   delete next.userData.polys;
   // Imagem de modelo importado tem lugar certo na peça: a edição não pode embaralhar.
-  if (picturesOf(obj)) next = keepUV(obj.geometry, next);
+  if (ownUV(obj)) next = keepUV(obj.geometry, next);
   obj.geometry.dispose();
   obj.geometry = next;
   if (obj.userData.spec) obj.userData.base = obj.userData.spec.type;
@@ -249,6 +254,7 @@ export async function editMesh(name: string, run: (geo: THREE.BufferGeometry, me
   if (polys) obj.userData.polys = polys;
   else delete obj.userData.polys;
   obj.userData.shape = "mesh";
+  refreshDecals(obj);
   return obj;
 }
 
@@ -364,8 +370,7 @@ export function setTexture(name: string, spec: TextureSpec | null): string[] {
   const done: string[] = [];
   find(name).traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
-    // Sai a imagem que veio de fora e, com ela, o encaixe dela: textura do app é medida em metros.
-    if (picturesOf(o)) ops.boxUV(o.geometry);
+    dropPictures(o);
     const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
     for (const m of mats) {
       // Objeto novo: o histórico de desfazer guarda o userData antigo por referência.
@@ -384,6 +389,7 @@ export function setSmart(name: string, spec: SmartSpec | null): string[] {
   const done: string[] = [];
   find(name).traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
+    dropPictures(o);
     const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
     for (const m of mats) {
       const { texture: _t, smart: _s, pictures: _p, ...rest } = m.userData;
@@ -1041,6 +1047,7 @@ export function compile(forExport = false, light = false, only?: Only): THREE.Sc
   if (forExport) delete out.userData.ambient;
   out.updateMatrixWorld(true);
   applyModifiers(out);
+  applyPlaces(out, forExport);
   applySmart(out);
   applyPaint(out);
   const colliders = forExport ? takeColliders(out) : [];
@@ -1439,8 +1446,9 @@ function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): str
     if (m.emissive.getHex()) parts.push(`luz própria #${m.emissive.getHexString()}`);
     if (m.opacity < 1) parts.push(`opacidade ${fmt(m.opacity)}`);
     const tex = m.userData?.texture as TextureSpec | undefined;
-    const picture = getPicture(picturesOf(obj)?.map?.id ?? "");
-    if (picture) parts.push(`textura de imagem do arquivo importado (${picture.width}x${picture.height})`);
+    const images = describeImages(obj);
+    if (images) parts.push(images);
+    if (obj.userData.uv && !obj.userData.decal) parts.push(`aberta em ${obj.userData.uv.islands ?? "?"} pedaço(s)`);
     if (tex) parts.push(`textura ${tex.kind} (${tex.color} e ${tex.color2}, ${tex.scale} m)`);
     const smart = m.userData?.smart as SmartSpec | undefined;
     const preset = smart && smartPresets[smart.preset];
