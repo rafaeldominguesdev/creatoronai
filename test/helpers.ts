@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import validator from "gltf-validator";
+import * as THREE from "three";
 
 // Pasta de dados própria: os testes não podem mexer nos recentes nem na cópia automática de quem usa o app.
 process.env.CREATORONAI_USER_DATA ??= mkdtempSync(join(tmpdir(), "creatoronai-teste-"));
@@ -74,4 +75,31 @@ export async function validate(path: string) {
 function glbJson(bytes: Buffer): any {
   const length = bytes.readUInt32LE(12);
   return JSON.parse(bytes.subarray(20, 20 + length).toString("utf8"));
+}
+
+// Volume no mundo: positivo = faces pra fora. Soma das arestas zerada = malha fechada.
+export function solid(m: THREE.Mesh) {
+  const p = m.geometry.getAttribute("position");
+  const idx = m.geometry.index;
+  const n = idx ? idx.count : p.count;
+  // Com escala negativa, quem desenha lê os triângulos ao contrário.
+  const back = m.matrixWorld.determinant() < 0;
+  const raw = (i: number) => (back && i % 3 ? i - (i % 3) + 3 - (i % 3) : i);
+  const at = (i: number) => new THREE.Vector3().fromBufferAttribute(p, idx ? idx.getX(raw(i)) : raw(i)).applyMatrix4(m.matrixWorld);
+  const key = (v: THREE.Vector3) => v.toArray().map((c) => Math.round(c * 1e4)).join();
+  const edges = new Map<string, number>();
+  let volume = 0;
+  let normals = true;
+  for (let t = 0; t < n; t += 3) {
+    const v = [at(t), at(t + 1), at(t + 2)];
+    volume += v[0].dot(v[1].clone().cross(v[2])) / 6;
+    const face = v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0]));
+    const nor = new THREE.Vector3().fromBufferAttribute(m.geometry.getAttribute("normal"), idx ? idx.getX(t) : t).transformDirection(m.matrixWorld);
+    if (face.length() > 1e-7 && face.normalize().dot(nor) < 0.3) normals = false;
+    for (let e = 0; e < 3; e++) {
+      const [a, b] = [key(v[e]), key(v[(e + 1) % 3])];
+      if (a !== b) edges.set(a < b ? `${a}|${b}` : `${b}|${a}`, (edges.get(a < b ? `${a}|${b}` : `${b}|${a}`) ?? 0) + (a < b ? 1 : -1));
+    }
+  }
+  return { volume, closed: [...edges.values()].every((v) => v === 0), normals };
 }

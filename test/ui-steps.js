@@ -589,5 +589,41 @@
   await wait(400);
   check("Deixar igual dos dois lados", /asa_dir .*tamanho \[2, 1, 1\]/.test(await describe()), await describe());
 
+  // Furar em dois cliques: o botão pede a outra peça, o clique nela na área 3D faz o buraco.
+  await window.creator.invoke("new_project", { discard: true });
+  await window.creator.invoke("add_shape", { name: "parede", shape: { type: "box", width: 3, height: 2, depth: 0.2 }, position: [0, 1, 0] });
+  await window.creator.invoke("add_shape", { name: "vao", shape: { type: "box", width: 1, height: 1, depth: 1 }, position: [0, 1, 0] });
+  await window.creator.invoke("add_shape", { name: "longe", shape: { type: "box" }, position: [6, 0.5, 0] });
+  await wait(300);
+  document.querySelector('#outliner [data-name="parede"]').click();
+  await wait(100);
+  $('[data-cut="subtract"]').click();
+  await wait(100);
+  check("Furar pede a outra peça", !$("#cut-bar").hidden && $("#cut-text").textContent === "Agora clique na peça que vai fazer o buraco" && $("#sel-bar").hidden);
+  key("Escape");
+  check("Esc cancela o furo", $("#cut-bar").hidden && !$("#sel-bar").hidden && $("#sel-name").textContent === "parede");
+  $('[data-cut="subtract"]').click();
+  document.querySelector('#outliner [data-name="longe"]').click();
+  await wait(400);
+  check("peça que não encosta avisa e continua esperando", !$("#cut-bar").hidden && $("#toast").textContent.includes("não encosta"), $("#toast").textContent);
+  document.querySelector('#outliner [data-name="vao"]').dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  await wait(1200);
+  {
+    const r = canvas.getBoundingClientRect();
+    const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, pointerId: 1, pointerType: "mouse", bubbles: true };
+    canvas.dispatchEvent(new PointerEvent("pointerdown", { ...at, buttons: 1 }));
+    canvas.dispatchEvent(new PointerEvent("pointerup", at));
+  }
+  await wait(600);
+  const walled = await describe();
+  check("clicar na outra peça fura", /parede \(malha editada de box\)/.test(walled) && !/vao/.test(walled) && $("#cut-bar").hidden, walled);
+  check("a peça furada continua selecionada", $("#sel-name").textContent === "parede");
+  key("Tab");
+  await wait(300);
+  key("3");
+  check("modo de edição abre com faces grandes", $("#e-count") && document.querySelector("#props .stat-line b").textContent.includes("10 faces"), document.querySelector("#props .stat-line b")?.textContent);
+  key("Escape");
+  await wait(200);
+
   return checks;
 })();

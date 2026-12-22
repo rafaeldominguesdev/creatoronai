@@ -91,6 +91,7 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 | `get_mesh`, `edit_mesh` | Modo de edição: ler a malha numerada e mover, girar, escalar, extrudar, inserir, chanfrar, corte em loop, subdividir, apagar, juntar, preencher, virar e espelhar |
 | `extrude_faces`, `deform_mesh`, `subdivide`, `add_detail`, `smooth_mesh`, `simplify_mesh` | Editar a malha da peça inteira |
 | `transform_all`, `duplicate_all` | Mover, girar, mudar o tamanho ou copiar a cena inteira de uma vez |
+| `combine` | Furar, juntar numa malha só e ficar com a parte em comum: porta e janela na parede, cano oco, encaixe |
 | `mirror` | Espelhar: cópia do outro lado (braço esquerdo vira direito, com ossos e nomes trocados) ou peça igual dos dois lados |
 | `remove_hidden_faces` | Otimizar: tira os polígonos que não aparecem, onde as peças se encontram |
 | `set_texture`, `set_smart_material` | Texturas geradas pelo app e materiais inteligentes, gravados em imagem sem aumentar a malha |
@@ -143,6 +144,7 @@ Os `.glb` passam pelo validador oficial do glTF. `CREATORONAI_HEADLESS=1` roda s
 | `src/scene.ts` | A cena: formas, grupos, ossos, animações, histórico e exportação. |
 | `src/topology.ts` | Modo de edição: vértices, arestas, faces e as operações. |
 | `src/meshops.ts` | Edição da peça inteira: extrudar, esculpir, subdividir, relevo. |
+| `src/boolean.ts` | Furar, juntar e parte em comum (biblioteca manifold-3d, Apache 2.0). |
 | `src/mirror.ts` | Espelhar peça, grupo e membro com ossos, sem escala negativa. |
 | `src/prefabs.ts` | Receitas da biblioteca de modelos prontos. |
 | `src/viewer/` | A janela: editor, texturas, fotos da IA e ícones. |

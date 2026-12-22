@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import * as THREE from "three";
-import { connect, validate } from "./helpers.js";
+import { connect, solid, validate } from "./helpers.js";
 
 const { client, must, mustFail, shoot } = await connect();
 const file = join(process.env.CREATORONAI_USER_DATA!, "espelho.creator");
@@ -28,29 +28,6 @@ function points(m: THREE.Mesh, flipX = false) {
     out.add([flipX ? -v.x : v.x, v.y, v.z].map((n) => (Math.round(n * 1000) / 1000 || 0).toFixed(3)).join());
   }
   return [...out].sort();
-}
-// Volume no mundo: positivo = faces pra fora. Soma das arestas zerada = malha fechada.
-function solid(m: THREE.Mesh) {
-  const p = m.geometry.getAttribute("position");
-  const idx = m.geometry.index;
-  const n = idx ? idx.count : p.count;
-  const at = (i: number) => new THREE.Vector3().fromBufferAttribute(p, idx ? idx.getX(i) : i).applyMatrix4(m.matrixWorld);
-  const key = (v: THREE.Vector3) => v.toArray().map((c) => Math.round(c * 1e4)).join();
-  const edges = new Map<string, number>();
-  let volume = 0;
-  let normals = true;
-  for (let t = 0; t < n; t += 3) {
-    const v = [at(t), at(t + 1), at(t + 2)];
-    volume += v[0].dot(v[1].clone().cross(v[2])) / 6;
-    const face = v[1].clone().sub(v[0]).cross(v[2].clone().sub(v[0]));
-    const nor = new THREE.Vector3().fromBufferAttribute(m.geometry.getAttribute("normal"), idx ? idx.getX(t) : t).transformDirection(m.matrixWorld);
-    if (face.length() > 1e-7 && face.normalize().dot(nor) < 0.3) normals = false;
-    for (let e = 0; e < 3; e++) {
-      const [a, b] = [key(v[e]), key(v[(e + 1) % 3])];
-      if (a !== b) edges.set(a < b ? `${a}|${b}` : `${b}|${a}`, (edges.get(a < b ? `${a}|${b}` : `${b}|${a}`) ?? 0) + (a < b ? 1 : -1));
-    }
-  }
-  return { volume, closed: [...edges.values()].every((v) => v === 0), normals };
 }
 function mirrored(a: THREE.Mesh, b: THREE.Mesh) {
   assert.deepEqual(points(b), points(a, true), `"${b.name}" não é o espelho de "${a.name}"`);

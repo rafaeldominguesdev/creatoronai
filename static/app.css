@@ -426,3 +426,8 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 
 /* Espelhar */
 .wide-btn { width: 100%; justify-content: center; margin: 4px 0 6px; border-color: var(--line-strong); background: var(--bg-2); color: var(--text); }
+
+/* Furar e juntar: esperando o clique na outra peça */
+.cut-bar { bottom: 34px; gap: 10px; padding: 6px 6px 6px 14px; border-color: var(--accent-line); color: var(--text); font-weight: 600; }
+.cut-bar .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.cut-bar button { border: 1px solid var(--line-strong); font-weight: 400; }

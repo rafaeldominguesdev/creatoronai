@@ -338,6 +338,6 @@ export async function makeSymmetric(opts: { name: string; axis: Axis; keep: "+" 
     at = -box.min[own] > size * 0.2 && box.max[own] > size * 0.2 ? 0 : (box.max[own] + box.min[own]) / 2;
   }
   obj.userData.crease ??= ops.creaseOf(obj.geometry);
-  await editMesh(opts.name, (geo) => topo.toGeometry(topo.mirror(topo.topology(geo), own, keep, at).mesh));
+  await editMesh(opts.name, (geo) => topo.toGeometry(topo.mirror(topo.topology(geo, obj.userData.polys), own, keep, at).mesh));
   return { info: own === opts.axis ? "" : ` A peça está girada: foi usado o eixo ${own.toUpperCase()} dela.` };
 }

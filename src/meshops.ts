@@ -368,8 +368,8 @@ export function creased(src: THREE.BufferGeometry, angle: number): THREE.BufferG
   return out.setIndex(index);
 }
 
-// Descobre pelas normais a partir de que ângulo a peça tem quina viva (180 = lisa por inteiro).
-export function creaseOf(geo: THREE.BufferGeometry): number {
+// Ângulos das dobras da malha: a maior que aparece lisa e a menor que aparece como quina.
+function folds(geo: THREE.BufferGeometry): { soft: number; hard: number } {
   const pos = geo.getAttribute("position");
   const nor = geo.getAttribute("normal");
   const n = geo.index ? geo.index.count : pos.count;
@@ -403,6 +403,14 @@ export function creaseOf(geo: THREE.BufferGeometry): number {
       else hard = Math.min(hard, angle);
     }
   }
+  return { soft, hard };
+}
+
+export const softAngle = (geo: THREE.BufferGeometry) => folds(geo).soft;
+
+// Descobre pelas normais a partir de que ângulo a peça tem quina viva (180 = lisa por inteiro).
+export function creaseOf(geo: THREE.BufferGeometry): number {
+  const { soft, hard } = folds(geo);
   if (hard === 180) return 180;
   return soft < hard ? Math.max((soft + hard) / 2, Math.min(35, hard - 0.5)) : soft + 0.5;
 }

@@ -1,7 +1,7 @@
 // Roda os conjuntos de teste em paralelo, quatro por vez. Cada um abre o próprio app, com pasta de dados própria.
 import { spawn } from "node:child_process";
 
-const suites = ["ui", "smart", "project", "prefabs", "character", "e2e", "mesh", "editmode", "textures", "usage", "mirror"];
+const suites = ["ui", "smart", "project", "prefabs", "character", "e2e", "mesh", "editmode", "textures", "usage", "mirror", "combine"];
 let failed = 0;
 
 function run(name) {

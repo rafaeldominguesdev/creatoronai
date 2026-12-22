@@ -206,7 +206,7 @@ export async function updateShape(name: string, changes: Record<string, unknown>
   const obj = find(name);
   if (obj instanceof THREE.Mesh && !obj.userData.spec && flat !== undefined && Object.keys(changes).length === 0) {
     obj.userData.flat = flat;
-    return editMesh(name, (geo) => ops.welded(geo)).then(() => undefined);
+    return editMesh(name, (geo) => withPolys(ops.welded(geo), obj)).then(() => undefined);
   }
   if (!(obj instanceof THREE.Mesh) || !obj.userData.spec) throw new Error(`"${name}" não é uma forma (malha editada só muda o facetado)`);
   const spec = { ...obj.userData.spec, ...changes, type: obj.userData.spec.type } as ShapeSpec;
@@ -224,40 +224,52 @@ export async function updateShape(name: string, changes: Record<string, unknown>
 export async function editMesh(name: string, run: (geo: THREE.BufferGeometry, mesh: THREE.Mesh) => THREE.BufferGeometry | Promise<THREE.BufferGeometry>): Promise<THREE.Mesh> {
   const obj = find(name);
   if (!(obj instanceof THREE.Mesh)) throw new Error(`"${name}" não é uma peça com malha`);
-  const next = ops.finalize(await run(obj.geometry, obj), Boolean(obj.userData.flat), obj.userData.crease);
+  const raw = await run(obj.geometry, obj);
+  const polys = raw.userData.polys;
+  const next = ops.finalize(raw, Boolean(obj.userData.flat), obj.userData.crease);
+  delete next.userData.polys;
   obj.geometry.dispose();
   obj.geometry = next;
   if (obj.userData.spec) obj.userData.base = obj.userData.spec.type;
   delete obj.userData.spec;
+  if (polys) obj.userData.polys = polys;
+  else delete obj.userData.polys;
   obj.userData.shape = "mesh";
   return obj;
+}
+
+// Faces planas grandes (furo numa parede) sobrevivem às edições que mantêm a ordem dos triângulos.
+function withPolys(geo: THREE.BufferGeometry, mesh: THREE.Mesh): THREE.BufferGeometry {
+  const old = mesh.userData.polys as number[] | undefined;
+  if (old) geo.userData.polys = Array.from({ length: ops.triangleCount(geo) }, (_, i) => old[i] ?? -1);
+  return geo;
 }
 
 // Modo de edição: a malha vista como vértices, arestas e faces numerados (mesmos números na janela).
 export function meshTopology(name: string): { topology: topo.Topology; mesh: THREE.Mesh } {
   const obj = find(name);
   if (!(obj instanceof THREE.Mesh)) throw new Error(`"${name}" não é uma peça com malha`);
-  return { topology: topo.topology(obj.geometry), mesh: obj };
+  return { topology: topo.topology(obj.geometry, obj.userData.polys), mesh: obj };
 }
 
 export async function editTopology(name: string, sel: topo.Selection, op: (t: topo.Topology) => topo.EditResult): Promise<{ info: string; selection: topo.Selection; topology: topo.Topology }> {
   let result: topo.EditResult | null = null;
-  const obj = await editMesh(name, (geo) => {
-    const t = topo.topology(geo);
+  const obj = await editMesh(name, (geo, mesh) => {
+    const t = topo.topology(geo, mesh.userData.polys);
     topo.checkSelection(t, sel);
     result = op(t);
     return topo.toGeometry(result.mesh);
   });
-  const t = topo.topology(obj.geometry);
+  const t = topo.topology(obj.geometry, obj.userData.polys);
   return { info: result!.info, selection: topo.resolveSelection(t, result!), topology: t };
 }
 
 export async function extrudeFaces(name: string, sel: ops.FaceSelection, distance: number, inset: number): Promise<number> {
   let faces = 0;
-  await editMesh(name, (geo) => {
+  await editMesh(name, (geo, mesh) => {
     const r = ops.extrudeFaces(geo, sel, distance, inset);
     faces = r.faces;
-    return r.geo;
+    return withPolys(r.geo, mesh);
   });
   return faces;
 }
@@ -273,7 +285,7 @@ export async function deformMesh(name: string, center: Vec3, radius: number, off
     const r = radius / Math.max(Math.min(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z)), 1e-6);
     const out = ops.deform(geo, c, r, tip.sub(c));
     moved = out.moved;
-    return out.geo;
+    return withPolys(out.geo, mesh);
   });
   return moved;
 }
@@ -880,6 +892,11 @@ export function compile(forExport = false, light = false): THREE.Scene {
     skinned.bind(skeleton, skinned.matrixWorld);
   }
   if (forExport) {
+    // Só o editor usa; no arquivo pra engine seria peso morto.
+    out.traverse((o) => {
+      delete o.userData.polys;
+      delete o.userData.crease;
+    });
     for (const skeleton of skeletons.values()) mergeSkinned(out, skeleton);
     // Sem textura, as coordenadas de textura só pesam no arquivo.
     out.traverse((o) => {
@@ -1054,6 +1071,7 @@ export function removeHiddenFaces(target?: string): { before: number; removed: n
     mesh.geometry = next;
     if (mesh.userData.spec) mesh.userData.base = mesh.userData.spec.type;
     delete mesh.userData.spec;
+    delete mesh.userData.polys;
     mesh.userData.shape = "mesh";
   }
   for (const n of buried) if (scene.getObjectByName(n)) deleteObject(n);
