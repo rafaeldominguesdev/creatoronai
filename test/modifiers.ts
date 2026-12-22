@@ -38,7 +38,7 @@ const kinds: [string, object, object[]][] = [
   ["fila", { type: "box", width: 0.15, height: 0.8, depth: 0.15 }, [{ type: "array", count: 4 }]],
   ["roda", { type: "box", width: 0.12, height: 0.6, depth: 0.12 }, [{ type: "radial", count: 8 }]],
   ["quinas", box, [{ type: "bevel", width: 0.08, segments: 4 }]],
-  ["grosso", { type: "cylinder", radiusTop: 0.4, radiusBottom: 0.3, height: 0.6, openEnded: true }, [{ type: "solidify", thickness: 0.06 }]],
+  ["grosso", { type: "plane", width: 0.9, depth: 0.7 }, [{ type: "bend", along: "x", toward: "y", angle: 150, pivot: 0.5 }, { type: "solidify", thickness: 0.06 }]],
   ["liso", box, [{ type: "subdivide", levels: 3 }]],
   ["torto", { type: "box", width: 0.25, height: 1.4, depth: 0.25 }, [{ type: "bend", angle: 90, toward: "x" }]],
   ["torcido", { type: "box", width: 0.35, height: 1.4, depth: 0.35 }, [{ type: "twist", angle: 180 }]],
@@ -46,7 +46,7 @@ const kinds: [string, object, object[]][] = [
   ["simples", { type: "sphere", radius: 0.5 }, [{ type: "decimate", ratio: 0.3 }]],
 ];
 for (const [i, [name, shape, modifiers]] of kinds.entries()) {
-  await must("add_shape", { name, shape, position: [(i % 5) * 1.7, 0, Math.floor(i / 5) * 2.2], color: "#d08a4a", on_ground: true });
+  await must("add_shape", { name, shape, position: [(i % 5) * 1.7, 0.9, Math.floor(i / 5) * 2.2], color: "#d08a4a" });
   await must("set_modifiers", { name, modifiers });
 }
 let scene = await must("describe_scene");
@@ -63,8 +63,8 @@ assert.equal(source("quinas").geometry.index!.count / 3, 12);
 assert.ok(count(scene, "quinas") > 100, "describe_scene conta o resultado");
 assert.match(scene, /modificadores: 1\. bevel \(width 0\.08, segments 4, angle 30\)/);
 assert.ok(count(scene, "simples") < 0.35 * (source("simples").geometry.index!.count / 3));
-await shoot("mods-todos", { views: ["iso", "front"], size: 1400 });
-for (const [name] of kinds) await shoot(`mod-${name}`, { views: ["iso"], target: name, size: 700 });
+await shoot("mods-todos", { views: ["iso", "front"], width: 1024, height: 1024 });
+for (const [name] of kinds) await shoot(`mod-${name}`, { views: ["iso"], target: name, width: 800, height: 800 });
 await must("export_glb", { path: "out/modificadores.glb" });
 const glb = await validate("out/modificadores.glb");
 assert.doesNotMatch(JSON.stringify(glb.json), /modifiers|modSource|modNotes/, "nada interno vai pro arquivo");
@@ -87,7 +87,9 @@ await must("undo");
 
 // Edição mexe na original; get_mesh avisa.
 assert.match(await must("get_mesh", { name: "viga" }), /malha de origem, sem os 2 modificadores\).*8 vértices/);
-await must("edit_mesh", { name: "viga", select: { box: { min: [-9, 0.4, -9], max: [9, 9, 9] } }, action: "move", offset: [0, 0.5, 0] }).catch(() => "");
+await must("edit_mesh", { name: "viga", op: "move", vertices: [0, 1], offset: [0, 0.05, 0] });
+good((await load()).shown("viga"), "viga editada com modificadores");
+await must("undo");
 
 // Aplicar até um ponto, e tudo.
 await must("apply_modifiers", { name: "viga", up_to: 1 });
@@ -132,7 +134,7 @@ assert.ok(shown("chifre_esq").geometry.index!.count / 3 > 100, "não mexe na out
 
 await must("add_shape", { name: "mesa", shape: { type: "box", width: 0.5, height: 0.1, depth: 0.5 }, position: [0, 0.05, -4], color: "#888888" });
 await must("set_modifiers", { name: "mesa", modifiers: [{ type: "array", count: 5, offset: [0, 0.3, 0] }, { type: "bevel", width: 0.01 }] });
-await must("add_shape", { name: "vaso", shape: { type: "cylinder", radiusTop: 0.1, radiusBottom: 0.1, height: 0.2 }, on_top_of: "mesa", position: [0, 0, -4] });
+await must("add_shape", { name: "vaso", shape: { type: "cylinder", radiusTop: 0.1, radiusBottom: 0.1, height: 0.2 }, rest_on: "mesa", position: [0, 0, -4] });
 near(boxOf((await load()).shown("vaso")).min.y, 1.3, 1e-3, "apoia em cima do resultado");
 await must("add_shape", { name: "broca", shape: { type: "cylinder", radiusTop: 0.05, radiusBottom: 0.05, height: 3 }, position: [0, 0.7, -4] });
 await must("delete_object", { name: "vaso" });
@@ -141,14 +143,12 @@ assert.match(await must("combine", { name: "mesa", with: ["broca"], op: "subtrac
 near(good(shown("mesa"), "furada"), 5 * (0.025 - Math.PI * 0.0025 * 0.1), 1.5e-3, "furou as cinco cópias");
 
 await must("set_modifiers", { name: "mesa", modifiers: [{ type: "array", count: 2, offset: [1, 0, 0] }] });
-await must("set_texture", { name: "mesa", texture: { kind: "wood", color: "#a87a4c", color2: "#6a4526" } });
-await must("set_smart_material", { name: "chifre_esq", material: "rusty_metal" }).catch(async () => {
-  await must("set_smart_material", { name: "chifre_esq", preset: "rusty_metal" });
-});
+await must("set_texture", { name: "mesa", kind: "wood", color: "#a87a4c", color2: "#6a4526" });
+await must("set_smart_material", { name: "chifre_esq", preset: "rusty_iron" });
 await must("add_shape", { name: "tela", shape: { type: "box", width: 1, height: 1, depth: 0.1 }, position: [3, 0.6, 0], color: "#eeeeee" });
 await must("set_modifiers", { name: "tela", modifiers: [{ type: "bevel", width: 0.03 }, { type: "array", count: 2, offset: [1.2, 0, 0] }] });
-await must("paint_strokes", { name: "tela", strokes: [{ points: [[4, 0.3, 0.06], [4.4, 0.9, 0.06]], color: "#c02020", size: 0.15 }] });
-await shoot("mods-junto", { views: ["iso"], size: 1200 });
+await must("paint_strokes", { strokes: [{ name: "tela", points: [[4, 0.3, 0.06], [4.4, 0.9, 0.06]], color: "#c02020", size: 0.15 }] });
+await shoot("mods-junto", { views: ["iso"], width: 1024, height: 1024 });
 await must("export_glb", { path: "out/mods-junto.glb" });
 await validate("out/mods-junto.glb");
 
@@ -158,11 +158,11 @@ await must("add_bone", { name: "ponta", parent: "base", position: [0, 0.7, 0] })
 await must("add_shape", { name: "tentaculo", shape: { type: "box", width: 0.2, height: 1.4, depth: 0.2 }, position: [0, 0.7, 0] });
 await must("set_modifiers", { name: "tentaculo", modifiers: [{ type: "taper", factor: 0.3 }, { type: "subdivide", levels: 3, smooth: false }] });
 await must("bind_skin", { target: "tentaculo", bone: "base" });
-await must("add_animation", { name: "balanco", duration: 1, tracks: [{ target: "ponta", property: "rotation", keys: [{ time: 0, value: [0, 0, 0] }, { time: 0.5, value: [0, 0, 60] }, { time: 1, value: [0, 0, 0] }] }] });
+await must("add_animation", { name: "balanco", duration: 1, tracks: [{ bone: "ponta", keyframes: [{ time: 0, rotation: [0, 0, 0] }, { time: 0.5, rotation: [0, 0, 60] }, { time: 1, rotation: [0, 0, 0] }] }] });
 await must("add_shape", { name: "a", shape: { type: "box", width: 1, height: 1, depth: 1 }, position: [3, 0.5, 0] });
 await must("set_modifiers", { name: "a", modifiers: [{ type: "array", count: 2, offset: [1, 0, 0] }] });
 await must("add_shape", { name: "b", shape: { type: "box", width: 0.4, height: 0.4, depth: 0.4 }, position: [4, 0.5, 0] });
-await must("remove_hidden_faces", {}).catch(() => "");
+await must("remove_hidden_faces", {});
 ({ shown } = await load());
 assert.equal(shown("a").geometry.index!.count / 3, 24, "Otimizar deixa a peça com modificadores inteira");
 await must("export_glb", { path: "out/mods-pele.glb" });
