@@ -35,8 +35,8 @@ O app não depende do Blender nem de outro programa instalado. Não tem login, n
 | **Malha da peça inteira** | Puxar faces, esculpir como argila, subdividir até 1,5 milhão de triângulos, relevo de pedra, alisar e simplificar. |
 | **Texturas** | 12 texturas geradas pelo próprio app (madeira, tábuas, pedra, tijolo, metal, grama, terra, areia, tecido, azulejo e outras), com relevo, que vão junto no `.glb`. |
 | **Materiais inteligentes** | Como no Substance: o app tira da malha as quinas e os cantos (curvatura e oclusão) e põe desgaste nas quinas, sujeira nos cantos e musgo ou poeira em cima. 7 prontos: metal pintado, ferro enferrujado, madeira velha, pedra com musgo, ouro sujo, plástico riscado e tecido sujo, com rugosidade e metal certos no `.glb`. |
-| **Biblioteca** | 15 modelos prontos e editáveis: árvore, pinheiro, arbusto, pedra, cogumelo, terreno, casa, cerca, tocha, caixote, barril, baú, espada, escudo e personagem. |
-| **Esqueleto e animação** | Ossos, peças presas nos ossos e animação por quadros-chave. O personagem sai com uma malha e um esqueleto só. |
+| **Biblioteca** | 16 modelos prontos e editáveis: árvore, pinheiro, arbusto, pedra, cogumelo, terreno, casa, cerca, tocha, caixote, barril, baú, espada, escudo, boneco simples e pessoa (corpo inteiro com rosto, mãos e roupa; você escolhe altura, corpo e cores). |
+| **Esqueleto e animação** | Ossos, pele que dobra no cotovelo e no joelho, peças duras presas num osso, animação por quadros-chave e 8 animações prontas (parado, andar, correr, pular, atacar, tomar dano, cair e acenar) pra qualquer personagem com braços e pernas. O personagem sai com uma malha e um esqueleto só. |
 | **Olho da IA** | Fotos de várias vistas, de uma peça só ou numa pose da animação, e medidas reais de cada peça em cada pose. |
 | **Janela** | Menus, lista da cena, propriedades em abas, linha do tempo, modos material, sólido, arame e raio-X, painéis redimensionáveis e Ajustes (⌘,): cor de destaque, unidade, encaixe, qualidade, câmera e setas da IA. |
 
@@ -94,7 +94,8 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 | `remove_hidden_faces` | Otimizar: tira os polígonos que não aparecem, onde as peças se encontram |
 | `set_texture`, `set_smart_material` | Texturas geradas pelo app e materiais inteligentes, gravados em imagem sem aumentar a malha |
 | `add_group`, `update_object`, `duplicate_object`, `delete_object`, `clear_scene` | Montar e organizar a cena: brilho e transparência, repetir em fila ou em roda, apoiar em cima de outra peça |
-| `add_bone`, `bind_to_bone`, `unbind`, `add_animation`, `delete_animation` | Esqueleto e animação |
+| `add_bone`, `bind_skin`, `bind_to_bone`, `unbind` | Esqueleto: `bind_skin` prende a pele que dobra, `bind_to_bone` prende peça dura num osso só |
+| `add_ready_animation`, `add_animation`, `delete_animation` | Animações prontas ou quadro a quadro |
 | `render_view`, `describe_scene` | Fotos e medidas, pra IA conferir o que fez |
 | `undo`, `redo`, `get_selection`, `select_object` | Histórico e o que a pessoa selecionou na janela |
 | `save_project`, `open_project`, `new_project`, `get_project`, `recover_last_scene` | Salvar e abrir o projeto (.creator) e recuperar a cena se o app fechou sem salvar |

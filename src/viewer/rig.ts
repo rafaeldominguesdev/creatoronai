@@ -13,7 +13,7 @@ interface Ctx {
 
 // Mesmos tipos da ferramenta add_ready_animation, com o nome que a pessoa lê.
 const ready: [string, string][] = [
-  ["idle", "Parado respirando"],
+  ["idle", "Parado"],
   ["walk", "Andar"],
   ["run", "Correr"],
   ["jump", "Pular"],
@@ -42,7 +42,15 @@ export function rigHtml(o: THREE.Object3D, ctx: Ctx): string {
   if (!mesh && !hasBones(o) && !(o.parent && o.parent !== ctx.content && hasBones(o.parent))) return "";
   const cur = (o.userData.bone as string | undefined) ?? "";
   let html = "";
-  if (!(o instanceof THREE.Bone)) {
+  let loose = 0;
+  let soft = 0;
+  o.traverse((m) => {
+    if (!(m instanceof THREE.Mesh)) return;
+    if (isSoft(m)) soft++;
+    else if (!m.userData.bone) loose++;
+  });
+  if (!mesh && soft && !loose) html += `<div class="sec"><div class="sec-title">Pele</div><p class="note">Tudo certo: o corpo já dobra junto com os ossos.</p></div>`;
+  else if (!(o instanceof THREE.Bone)) {
     html += `<div class="sec"><div class="sec-title">Pele</div>`;
     html += isSoft(o)
       ? `<p class="note">Esta peça dobra junto com o esqueleto ${ctx.esc(o.userData.skin.root)}.</p><button class="btn" id="p-unskin">${icon("bone", 14)}Soltar dos ossos</button>`

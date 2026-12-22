@@ -64,6 +64,8 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - 2026-12-21 — modo foco: só o elemento na tela, giro de 360° e setas pra subir e descer — pedido do usuário
 - 2026-12-22 — Otimizar: tira as faces que ninguém vê onde as peças se encontram; exportação leve também junta peças de mesmo material — pedido do usuário
 - 2026-12-22 — Selecionar tudo e barra com palavras na área 3D: funções têm que ser fáceis de entender por quem nunca usou — pedido do usuário
+- 2026-12-22 — pele que dobra com pesos calculados na hora (não ficam salvos): mudar a malha ou o osso refaz sozinho; peças rígidas continuam iguais
+- 2026-12-22 — animações prontas guiadas pelo pé no chão, pra qualquer humanoide, e uma Pessoa de corpo inteiro na biblioteca — pedido de melhorar os personagens
 
 ## Depois (backlog fora do v1)
 - Juntar malhas e texturas na exportação, pra pesar menos no jogo
@@ -74,6 +76,5 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - Windows e Linux
 - Pintura de textura detalhada
 - Importar modelos existentes pra IA editar
-- Pesos suaves entre ossos (pele que dobra, em vez de peças rígidas)
 - Diminuir o app (257 MB, quase tudo é o Chromium do Electron)
 - Ambientação (espalhar árvores e pedras em cima do terreno de forma automática) — pedido do usuário: o app servir pra tudo do jogo; terreno com relevo já existe na biblioteca
