@@ -7,6 +7,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { OutlinePass } from "three/examples/jsm/postprocessing/OutlinePass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { createFocus } from "./focus.js";
+import { createGamePanel } from "./game-panel.js";
 import { createIdle } from "./idle.js";
 import { createLightIcons, isLight, lightInfo, lightPanel, nightBox, wireLightPanel } from "./lights-view.js";
 import { createScatterPanel } from "./scatter-panel.js";
@@ -665,6 +666,7 @@ export function startEditor() {
     renderHistory();
     renderCount();
     scatterPanel.render();
+    game.sceneChanged();
   });
 
   window.creator.onSelect((name) => select(name, true));
@@ -893,6 +895,7 @@ export function startEditor() {
 
     if (o instanceof THREE.Mesh) parts.push(cut.html());
     parts.push(mirrorHtml(o));
+    parts.push(game.html(o));
     const currentParent = (o.userData.source?.parent as string | undefined) ?? (o.parent === content ? "" : o.parent?.name ?? "");
     const parents = listNames((x) => !(x instanceof THREE.Mesh) || x === o.parent, o);
     parts.push(
@@ -1240,6 +1243,7 @@ export function startEditor() {
     parent.addEventListener("change", () => void run("update_object", { name: o.name, parent: parent.value }));
 
     wireMirror(o, run, select, toast);
+    game.wire(o);
     if (o instanceof THREE.Mesh) cut.wire(o.name);
     $("p-dup").addEventListener("click", duplicate);
     $("p-del").addEventListener("click", remove);
@@ -1443,6 +1447,18 @@ export function startEditor() {
   }
   const scatterPanel = createScatterPanel({ content, library, run, created: createdName, selected: () => obj(selected), select, look: (n) => focusOn(n), toast });
   $("lib-scatter").addEventListener("click", () => scatterPanel.open());
+  const game = createGamePanel({
+    content,
+    world,
+    run,
+    selected: () => obj(selected),
+    select,
+    look: (n) => focusOn(n),
+    toast,
+    redraw: () => idle.changed(),
+    opening: () => scatterPanel.close(),
+  });
+  $("btn-weight").addEventListener("click", () => (game.isOpen ? game.close() : game.open()));
   const importer = createImport({
     run,
     toast,
@@ -1495,6 +1511,7 @@ export function startEditor() {
       { label: "Trazer modelo…", key: "⌘I", icon: "upload", run: () => void importer.choose() },
       { label: "Exportar .glb…", key: "⌘E", icon: "download", run: () => void exportFile() },
       { label: "Exportar leve pro jogo…", icon: "download", run: () => void exportFile(true) },
+      { label: "Exportar leve, com imagem comprimida…", icon: "download", run: () => void exportFile(true, { textures: "webp" }) },
       { sep: true },
       { label: "Ajustes…", key: "⌘,", run: openSettings },
       ];
@@ -1538,6 +1555,7 @@ export function startEditor() {
       { label: "Relevo de pedra", icon: "wave", run: meshOp("add_detail", { amount: 0.04, frequency: 3, octaves: 5, seed: 1 }), enabled: () => Boolean(meshSel()) },
       { label: "Alisar", icon: "smooth", run: meshOp("smooth_mesh", { iterations: 3, strength: 0.5 }), enabled: () => Boolean(meshSel()) },
       { label: "Otimizar: tirar o que não aparece", icon: "simplify", run: () => void optimize() },
+      { label: "O que está pesado?", icon: "weight", run: () => game.open() },
       { label: "Simplificar pela metade", icon: "simplify", run: meshOp("simplify_mesh", { ratio: 0.5 }), enabled: () => Boolean(meshSel()) },
     ],
     view: [
@@ -1554,6 +1572,8 @@ export function startEditor() {
       { label: "Raio-X", icon: "xray", run: () => setShading("xray"), checked: () => shading === "xray" },
       { sep: true },
       { label: "Ossos", key: "B", icon: "bone", run: () => toggleBones(), checked: () => showBones },
+      { label: "Formas de colisão", run: () => game.toggleCollision(), checked: () => game.collision },
+      { label: "Como fica de longe", run: () => game.setFar(game.far ? 0 : 2), checked: () => game.far > 0 },
       { label: "Chão", icon: "grid", run: () => $("tool-grid").click(), checked: () => grid.visible },
       { label: "Noite", icon: "sun", run: () => setNight(!isNight()), checked: isNight },
     ],
@@ -1696,8 +1716,8 @@ export function startEditor() {
   $("empty-recover").addEventListener("click", () => void projectCmd("recover"));
   void window.creator.project("status");
 
-  async function exportFile(light = false) {
-    const res = await window.creator.exportDialog(light);
+  async function exportFile(light = false, extra?: { textures?: string; texture_size?: number }) {
+    const res = await window.creator.exportDialog(light, extra);
     if (!res) return;
     if (res.isError) toast(res.content[0]?.text ?? "Erro ao exportar", true);
     else toast(res.content[0]?.text ?? "Exportado");
@@ -1871,6 +1891,9 @@ export function startEditor() {
     smooth_mesh: "alisando",
     simplify_mesh: "simplificando",
     remove_hidden_faces: "otimizando",
+    check_weight: "medindo o peso de",
+    set_lod: "fazendo versões de longe de",
+    set_collision: "pondo colisão em",
     set_texture: "texturizando",
     set_smart_material: "pintando",
     add_prefab: "montando",
@@ -1998,6 +2021,9 @@ export function startEditor() {
     smooth_mesh: "alisou",
     simplify_mesh: "simplificou",
     remove_hidden_faces: "otimizou",
+    check_weight: "mediu o peso de",
+    set_lod: "fez versões de longe de",
+    set_collision: "pôs colisão em",
     set_texture: "texturizou",
     set_smart_material: "aplicou material em",
     add_prefab: "montou",
@@ -2145,6 +2171,7 @@ export function startEditor() {
       if (focus.active) return focus.exit();
       closeMenu();
       if (scatterPanel.isOpen) return scatterPanel.close();
+      if (game.isOpen) return game.close();
       $("conn-pop").hidden = true;
       adding = false;
       return select(null);

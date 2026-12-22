@@ -425,7 +425,7 @@ async function projectCommand(cmd: string, arg?: string) {
 }
 ipcMain.handle("project", (_e, cmd: string, arg?: string) => projectCommand(cmd, arg));
 
-async function exportDialog(light = false) {
+async function exportDialog(light = false, extra: { textures?: string; texture_size?: number } = {}) {
   const win = parentWin();
   const opts = {
     title: "Exportar pra Godot e Unity",
@@ -434,9 +434,9 @@ async function exportDialog(light = false) {
   };
   const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
   if (res.canceled || !res.filePath) return null;
-  return toolbox.invoke("export_glb", { path: res.filePath, light }, "voce");
+  return toolbox.invoke("export_glb", { path: res.filePath, light, ...(extra.textures ? { textures: extra.textures } : {}), ...(extra.texture_size ? { texture_size: extra.texture_size } : {}) }, "voce");
 }
-ipcMain.handle("export-dialog", (_e, light?: boolean) => exportDialog(light === true));
+ipcMain.handle("export-dialog", (_e, light?: boolean, extra?: { textures?: string; texture_size?: number }) => exportDialog(light === true, extra));
 
 ipcMain.handle("choose-model", async () => {
   const win = parentWin();

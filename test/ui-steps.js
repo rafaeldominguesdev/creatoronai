@@ -611,5 +611,52 @@
   await window.creator.invoke("undo", {});
   await wait(300);
 
+  // Peso, colisão e versões de longe.
+  await window.creator.invoke("new_project", {});
+  await window.creator.invoke("add_prefab", { kind: "house", name: "casa" });
+  await window.creator.invoke("add_shape", { name: "bola", shape: { type: "sphere", segments: 128 }, position: [5, 1, 0] });
+  for (let i = 1; i < 4; i++) await window.creator.invoke("duplicate_object", { name: "bola", newName: `bola${i}`, position: [5 + i * 2, 1, 0] });
+  await wait(500);
+  const statsBefore = $("#vp-stats").textContent;
+  $("#btn-weight").click();
+  await wait(900);
+  check("O que está pesado? abre com nota de celular e PC", document.querySelectorAll("#weight-panel [data-device]").length === 2 && $("#weight-panel [data-device] b"), $("#weight-panel").textContent.slice(0, 120));
+  $('#weight-panel [data-look="bola"]').click();
+  await wait(200);
+  check("clicar na peça pesada escolhe ela", $("#sel-name").textContent === "bola" || $("#props").textContent.includes("bola"));
+  const before = $("#weight-panel .wp-list dd").textContent;
+  const fixBall = [...document.querySelectorAll("#weight-panel .wp-fixes li")].find((l) => l.textContent.includes('"bola"'));
+  check("a bola detalhada tem conserto", fixBall, $("#weight-panel .wp-fixes")?.textContent);
+  fixBall?.querySelector("[data-fix]").click();
+  await wait(1500);
+  const after = $("#weight-panel .wp-list dd").textContent;
+  const num = (s) => Number(s.replace(/\./g, ""));
+  check("Consertar tira triângulos e mede de novo", num(after) < num(before) * 0.9, `${before} -> ${after}`);
+  await window.creator.invoke("undo", {});
+  await wait(1500);
+  check("desfazer volta e o painel acompanha", $("#weight-panel .wp-list dd").textContent === before, $("#weight-panel .wp-list dd").textContent);
+  $('#weight-panel [data-do="close"]').click();
+  check("fecha o painel de peso", $("#weight-panel").hidden);
+  $('#outliner [data-name="casa"]').click();
+  await wait(200);
+  $('[data-ptabbtn="object"]')?.click();
+  const setSelect = async (id, value) => {
+    $(id).value = value;
+    $(id).dispatchEvent(new Event("change", { bubbles: true }));
+    await wait(700);
+  };
+  check("propriedades têm colisão e de longe", $("#g-col") && $("#g-lod"));
+  await setSelect("#g-col", "box");
+  check("escolher Caixa põe a colisão", /casa \(grupo\).*colisão box/.test(await describe()), (await describe()).slice(0, 200));
+  check("e já mostra na tela", $("#g-show").checked);
+  check("a colisão não entra na contagem", $("#vp-stats").textContent === statsBefore, `${statsBefore} / ${$("#vp-stats").textContent}`);
+  await setSelect("#g-lod", "2");
+  check("escolher versões de longe guarda no objeto", /casa \(grupo\).*2 versão\(ões\) de longe/.test(await describe()));
+  await setSelect("#g-far", "2");
+  check("ver de longe não muda a contagem", $("#vp-stats").textContent === statsBefore, $("#vp-stats").textContent);
+  await setSelect("#g-far", "0");
+  await setSelect("#g-col", "none");
+  check("Nenhuma tira a colisão", !/colisão box/.test(await describe()));
+
   return checks;
 })();

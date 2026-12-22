@@ -2,35 +2,12 @@ import * as THREE from "three";
 import { compile, find, removeHiddenFaces, scene } from "./scene.js";
 import { getPicture, pictureSlots, picturesOf } from "./pictures.js";
 import type { SmartSpec } from "./smart-presets.js";
-import { lodOf } from "./lod.js";
-import { triCount } from "./lod.js";
+import { lodOf, triCount } from "./lod.js";
 import { shareGeometries } from "./share.js";
 import { lighter } from "./simplify.js";
+import type { Fix, Target, Weight } from "./weight-types.js";
 
 // O que está pesado: mede como a cena sai no arquivo, dá uma nota por alvo e lista os consertos por ordem de ganho.
-export type Target = "mobile" | "pc";
-export interface Fix {
-  text: string;
-  tool: string;
-  args: Record<string, unknown>;
-  // Quanto a nota do pior número melhora: serve só pra ordenar.
-  gain: number;
-  // Peça ou grupo pra mostrar na tela.
-  name?: string;
-}
-export interface Weight {
-  target: Target;
-  what: "objeto" | "cena";
-  triangles: number;
-  draws: number;
-  materials: number;
-  textures: { count: number; mb: number };
-  fileMB: number;
-  notes: Record<Target, { note: number; word: string; worst: string }>;
-  heaviest: { name: string; triangles: number; share: number }[];
-  fixes: Fix[];
-}
-
 type Numbers = { triangles: number; draws: number; textures: number; file: number };
 // Quanto cabe com folga: um objeto sozinho, ou a cena inteira na tela.
 const BUDGET: Record<"objeto" | "cena", Record<Target, Numbers>> = {

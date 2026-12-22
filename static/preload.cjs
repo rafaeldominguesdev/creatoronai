@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld("creator", {
   invoke: (tool, args) => ipcRenderer.invoke("invoke", { tool, args }),
   onSelectAll: (fn) => ipcRenderer.on("select-all", () => fn()),
   setSelection: (name) => ipcRenderer.send("selection", name),
-  exportDialog: (light) => ipcRenderer.invoke("export-dialog", light),
+  exportDialog: (light, extra) => ipcRenderer.invoke("export-dialog", light, extra),
   chooseModel: () => ipcRenderer.invoke("choose-model"),
   filePath: (file) => webUtils.getPathForFile(file),
   onImport: (fn) => ipcRenderer.on("import", () => fn()),

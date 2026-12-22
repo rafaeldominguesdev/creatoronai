@@ -446,6 +446,24 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .sp-foot { display: grid; gap: 6px; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
 .sp-foot .btn { justify-content: center; height: 32px; }
 .sp-foot .btn:not(.primary) { border-color: var(--line-strong); }
+
+.weight-panel { width: 320px; }
+.wp-notes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.wp-notes button { display: grid; grid-template-columns: 1fr auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--bg-2); color: var(--text-2); text-align: left; }
+.wp-notes button[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-weak); color: var(--text); }
+.wp-notes b { grid-row: span 2; align-self: center; font-size: 22px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.wp-notes small { color: var(--text-3); }
+.wp-list { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin: 8px 0 0; color: var(--text-2); }
+.wp-list dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.wp-heavy button { position: relative; display: flex; width: 100%; justify-content: space-between; gap: 8px; padding: 5px 8px; margin-bottom: 2px; border: 0; border-radius: var(--r-1); background: var(--bg-2); color: var(--text-2); overflow: hidden; }
+.wp-heavy button:hover { color: var(--text); background: var(--bg-3); }
+.wp-heavy i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent-line); }
+.wp-heavy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-heavy small { font-variant-numeric: tabular-nums; }
+.wp-fixes { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wp-fixes li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-2); color: var(--text-2); overflow-wrap: anywhere; }
+.wp-fixes .btn { border-color: var(--line-strong); }
+.wp-fixes li:first-child .btn { border-color: var(--accent-line); color: var(--text); }
 .lib-scatter { grid-column: 1 / -1; justify-content: center; border-color: var(--line-strong); height: 32px; color: var(--text); }
 
 /* Luzes */

@@ -14,7 +14,7 @@ import { applyPaint, strokesOf } from "./paint.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
 import { getPicture, loadPictures, picturesOf, savePictures, usedPictures } from "./pictures.js";
 import { keepUV } from "./uvkeep.js";
-import { attachColliders, isCollider, takeColliders } from "./collision.js";
+import { attachColliders, collisionOf, isCollider, takeColliders } from "./collision.js";
 import { lodOf } from "./lod.js";
 import { shareGeometries } from "./share.js";
 import { lighter, simplifyReady } from "./simplify.js";
@@ -1402,6 +1402,10 @@ function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): str
     parts.push(`tamanho ${v3(size)} de ${v3(box.min)} a ${v3(box.max)}`);
   }
   if (light) parts.push(describeLight(light));
+  const hit = collisionOf(obj);
+  if (hit) parts.push(`colisão ${hit.shape}`);
+  const far = lodOf(obj);
+  if (far) parts.push(`${far.levels} versão(ões) de longe`);
   if (obj.userData.bone) {
     const ok = scene.getObjectByName(obj.userData.bone) instanceof THREE.Bone;
     parts.push(ok ? `presa no osso ${obj.userData.bone}` : `presa no osso ${obj.userData.bone} (que não existe mais)`);

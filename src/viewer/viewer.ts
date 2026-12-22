@@ -29,7 +29,7 @@ declare global {
       invoke(tool: string, args: Record<string, unknown>): Promise<ToolResult>;
       onSelectAll(fn: () => void): void;
       setSelection(name: string | null): void;
-      exportDialog(light?: boolean): Promise<ToolResult | null>;
+      exportDialog(light?: boolean, extra?: { textures?: string; texture_size?: number }): Promise<ToolResult | null>;
       chooseModel(): Promise<string | null>;
       filePath(file: File): string;
       onImport(fn: () => void): void;
