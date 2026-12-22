@@ -32,7 +32,7 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 
 ## Foco agora
 - v1 fechado em 21/12
-- Próximo passo: juntar peças e texturas na exportação (um baú feito pela IA sai com 79 malhas e 16 MB pra 7.577 triângulos)
+- Próximo passo: juntar as texturas do material inteligente num atlas só (o baú leve ainda tem 52 malhas e 16 MB, quase tudo imagem)
 
 ## Estado
 21/12: v1 quase fechado. 18 ferramentas MCP; `npm test`, `npm run test:godot` e `npm run test:app` passam. Uma sessão real do Claude Code (`claude -p`, só com as ferramentas do CreatorOnAI) fez sozinha uma espada (31s) e um personagem de 8 ossos com animação walk (1min52s); os dois abriram na Godot 4.8. Empacotado em release/CreatorOnAI.app (assinatura ad-hoc). Unity não está instalada. Janela virou editor completo (21/12). Depois (21/12): edição de malha (extrudar, esculpir, subdividir, relevo, alisar, simplificar), 12 texturas procedurais com relevo embutidas no .glb, biblioteca de 15 modelos prontos (inclui terreno e personagem com walk/idle), barra de menus, modos material/sólido/arame/raio-X, abas de propriedades e painéis redimensionáveis. 30 ferramentas MCP; `npm test` tem 6 suítes (30 passos de interface); .glb com textura, malha e biblioteca abrem na Godot. Fim de 21/12: modo de edição na janela (Tab, vértice/aresta/face com o mouse, E/I/Ctrl+B/Ctrl+R), materiais inteligentes (7 presets, curvatura + oclusão da malha, PBR), Ajustes (⌘,), paleta grafite + laranja #ff5b1f e logo C low-poly. 33 ferramentas; `npm test` tem 8 suítes (58 passos de interface) e passa no app empacotado; materiais.glb abre na Godot. Salvar e abrir projeto (.creator, cópia automática, recentes, duplo clique no Finder): 38 ferramentas, 9 suítes, 63 passos de interface. Noite de 21/12: material inteligente assado em imagem com a malha original (caixote de 34.608 pra 12 triângulos), centímetros em toda a janela, cópia automática por sessão. Teste real com 4 sessões do Claude Code: baú velho (falhou em 25 min antes das correções; depois, 7min15s), acampamento salvo em projeto (2min21s) e reaberto e mudado em outra sessão (1min16s); os .glb abrem na Godot. 10 suítes em paralelo (cerca de 30 s), 86 passos de interface.
@@ -62,6 +62,7 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - 2026-12-21 — v1 fechado só com a Godot; testar na Unity fica pra depois — o usuário usa a Godot
 - 2026-12-21 — forma loft (pele por cima de cortes) pra modelagem orgânica — usuário pediu dragões realistas e as formas básicas não davam conta
 - 2026-12-21 — modo foco: só o elemento na tela, giro de 360° e setas pra subir e descer — pedido do usuário
+- 2026-12-22 — Otimizar: tira as faces que ninguém vê onde as peças se encontram; exportação leve também junta peças de mesmo material — pedido do usuário
 
 ## Depois (backlog fora do v1)
 - Juntar malhas e texturas na exportação, pra pesar menos no jogo
