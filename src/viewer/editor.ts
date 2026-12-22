@@ -74,7 +74,7 @@ function kindOf(o: THREE.Object3D): { label: string; icon: string } {
   if (o instanceof THREE.Bone) return { label: "Osso", icon: "bone" };
   if (o instanceof THREE.Mesh) {
     const shape = o.userData.shape as string | undefined;
-    const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno", mesh: "Malha" };
+    const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno", loft: "Pele", mesh: "Malha" };
     return { label: shape ? names[shape] ?? shape : "Malha", icon: shapeIcon[shape ?? ""] ?? "box" };
   }
   return { label: "Grupo", icon: "group" };

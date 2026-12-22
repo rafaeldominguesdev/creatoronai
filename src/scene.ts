@@ -20,6 +20,7 @@ export type ShapeSpec =
   | { type: "capsule"; radius: number; length: number; segments: number }
   | { type: "extrude"; points: Vec2[]; depth: number; bevel: number }
   | { type: "lathe"; points: Vec2[]; segments: number }
+  | { type: "loft"; sections: [number, number, number][][] }
   | { type: "plane"; width: number; depth: number; segments: number };
 
 export interface MaterialSpec {
@@ -77,7 +78,75 @@ function buildGeometry(shape: ShapeSpec): THREE.BufferGeometry {
       if (shape.points.length < 2) throw new Error("O torno precisa de pelo menos 2 pontos no perfil");
       return new THREE.LatheGeometry(shape.points.map(([r, y]) => new THREE.Vector2(r, y)), shape.segments);
     }
+    case "loft":
+      return loft(shape.sections);
   }
+}
+
+// Pele contínua por cima dos cortes: cada corte é um anel de pontos 3D, e as pontas são fechadas.
+function loft(sections: [number, number, number][][]): THREE.BufferGeometry {
+  const n = sections[0].length;
+  if (sections.some((s) => s.length !== n)) throw new Error("Todos os cortes do loft precisam ter a mesma quantidade de pontos");
+  const rows = sections.length;
+  const ring = new THREE.BufferGeometry();
+  ring.setAttribute("position", new THREE.Float32BufferAttribute(sections.flat(2), 3));
+  const at = (r: number, i: number) => r * n + (i % n);
+  let faces: number[] = [];
+  for (let r = 0; r < rows - 1; r++)
+    for (let i = 0; i < n; i++) faces.push(at(r, i), at(r, i + 1), at(r + 1, i), at(r, i + 1), at(r + 1, i + 1), at(r + 1, i));
+  // A ordem dos pontos pode vir nos dois sentidos: o volume diz qual lado é o de fora.
+  const p = ring.getAttribute("position") as THREE.BufferAttribute;
+  const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const mid = (r: number) => sections[r].reduce((m, v) => m.add(a.set(...v)), new THREE.Vector3()).divideScalar(n);
+  const caps = [mid(0), mid(rows - 1)];
+  let volume = 0;
+  const tri = (x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3) => (volume += x.dot(b.clone().crossVectors(y, z)));
+  for (let k = 0; k < faces.length; k += 3)
+    tri(new THREE.Vector3().fromBufferAttribute(p, faces[k]), new THREE.Vector3().fromBufferAttribute(p, faces[k + 1]), new THREE.Vector3().fromBufferAttribute(p, faces[k + 2]));
+  for (let i = 0; i < n; i++) {
+    tri(caps[0], new THREE.Vector3().fromBufferAttribute(p, at(0, i + 1)), new THREE.Vector3().fromBufferAttribute(p, at(0, i)));
+    tri(caps[1], new THREE.Vector3().fromBufferAttribute(p, at(rows - 1, i)), new THREE.Vector3().fromBufferAttribute(p, at(rows - 1, i + 1)));
+  }
+  const flip = volume < 0;
+  if (flip) faces = faces.map((_, k) => faces[k % 3 === 0 ? k : k % 3 === 1 ? k + 1 : k - 1]);
+  ring.setIndex(faces);
+  ring.computeVertexNormals();
+  const normals = ring.getAttribute("normal");
+
+  // Repete a primeira coluna no fim pra textura fechar a volta, com a mesma normal pra não marcar a emenda.
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  const put = (v: THREE.Vector3, m: THREE.Vector3, u: number, w: number) => (pos.push(...v), nor.push(...m), uv.push(u, w), pos.length / 3 - 1);
+  for (let r = 0; r < rows; r++)
+    for (let i = 0; i <= n; i++) put(a.fromBufferAttribute(p, at(r, i)), c.fromBufferAttribute(normals, at(r, i)), i / n, r / (rows - 1));
+  const w = n + 1;
+  const face = (x: number, y: number, z: number) => {
+    const [i, j, k] = flip ? [x, z, y] : [x, y, z];
+    const v = (q: number) => new THREE.Vector3(pos[q * 3], pos[q * 3 + 1], pos[q * 3 + 2]);
+    if (v(j).sub(v(i)).cross(v(k).sub(v(i))).lengthSq() > 1e-22) index.push(i, j, k);
+  };
+  for (let r = 0; r < rows - 1; r++)
+    for (let i = 0; i < n; i++) {
+      const q = r * w + i;
+      face(q, q + 1, q + w);
+      face(q + 1, q + w + 1, q + w);
+    }
+  for (const [e, r] of [0, rows - 1].entries()) {
+    const inner = mid(e === 0 ? 1 : rows - 2);
+    const out = caps[e].clone().sub(inner).normalize();
+    const center = put(caps[e], out, 0.5, 0.5);
+    const first = pos.length / 3;
+    for (let i = 0; i <= n; i++) put(a.fromBufferAttribute(p, at(r, i)), out, 0.5 + Math.cos((i / n) * Math.PI * 2) / 2, 0.5 + Math.sin((i / n) * Math.PI * 2) / 2);
+    for (let i = 0; i < n; i++) (e === 0 ? face(center, first + i + 1, first + i) : face(center, first + i, first + i + 1));
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(index);
+  return geo;
 }
 
 function buildMaterial(spec: MaterialSpec): THREE.MeshStandardMaterial {

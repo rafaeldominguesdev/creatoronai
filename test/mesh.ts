@@ -55,5 +55,15 @@ await must("export_glb", { path: out });
 const { numWarnings } = await validate(out);
 console.log(`malha: pedra ${before} -> ${big} triângulos, simplificada pra ${small}; .glb com ${numWarnings} avisos`);
 
+// Loft: tubo de 12 lados em 5 cortes, com as pontas fechadas e as faces pra fora, em qualquer sentido dos pontos.
+for (const dir of [1, -1]) {
+  const sections = [0, 1, 2, 3, 4].map((r) => Array.from({ length: 12 }, (_, i) => [r * 0.1, Math.cos((dir * i * Math.PI) / 6) * 0.2, Math.sin((dir * i * Math.PI) / 6) * 0.2]));
+  await must("add_shape", { name: `tubo${dir}`, shape: { type: "loft", sections } });
+  const mesh = await must("get_mesh", { name: `tubo${dir}`, direction: [0, 1, 0], angle: 20 });
+  assert.match(mesh, /normal \(0, 0\.9/, "a face de cima olha pra cima");
+  assert.match(await must("describe_scene", { target: `tubo${dir}` }), /tamanho \[0\.4, 0\.4, 0\.4\].*120 triângulos/s);
+}
+await mustFail("add_shape", { shape: { type: "loft", sections: [[[0, 0, 0], [0, 1, 0], [0, 0, 1]], [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]]] } }, "mesma quantidade");
+
 await client.close();
 console.log("ok: edição de malha");

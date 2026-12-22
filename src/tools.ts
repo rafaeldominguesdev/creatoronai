@@ -122,6 +122,14 @@ const shape = z.discriminatedUnion("type", [
     points: z.array(vec2).min(2).describe("Perfil [raio, altura] girado em volta do eixo Y"),
     segments: segments(16),
   }),
+  z.object({
+    type: z.literal("loft"),
+    sections: z
+      .array(z.array(z.tuple([z.number(), z.number(), z.number()])).min(3).max(256))
+      .min(2)
+      .max(400)
+      .describe("Cortes em ordem, de uma ponta à outra. Cada corte é um anel de pontos [x,y,z]; todos com a mesma quantidade de pontos, começando do mesmo lado"),
+  }),
 ]);
 
 const shapeNames: Record<string, string> = {
@@ -133,6 +141,7 @@ const shapeNames: Record<string, string> = {
   capsule: "capsula",
   extrude: "contorno",
   lathe: "torno",
+  loft: "pele",
   plane: "plano",
 };
 
@@ -198,7 +207,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     {
       instructions:
         "Modelador 3D. Unidades em metros, Y pra cima, a frente olha pra +Z. " +
-        "Monte objetos com add_shape (formas prontas, extrude pra contornos, lathe pra peças giradas) e agrupe com add_group. " +
+        "Monte objetos com add_shape (formas prontas, extrude pra contornos, lathe pra peças giradas, loft pra forma orgânica) e agrupe com add_group. " +
         "Pra animar: crie ossos com add_bone (cada osso na junta, ex.: ombro), prenda as peças com bind_to_bone e crie add_animation com quadros-chave por osso. " +
         "Sempre confira com render_view (fotos) e describe_scene (medidas). " +
         "Uma pessoa pode estar modelando junto pela janela: releia a cena antes de mudar algo e use get_selection pra saber o que ela selecionou. " +
@@ -260,7 +269,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "add_shape",
     "change",
     "Cria um objeto 3D. Tipos: box, sphere, cylinder, cone, torus, capsule, " +
-      "extrude (contorno 2D com espessura, bom pra lâminas e placas), lathe (perfil girado, bom pra cabos, vasos, garrafas) " +
+      "extrude (contorno 2D com espessura, bom pra lâminas e placas), lathe (perfil girado, bom pra cabos, vasos, garrafas), loft (pele contínua por cima de vários cortes, bom pra forma orgânica e realista: cabeça, pescoço, membro, chifre, casco) " +
       "e plane (chão deitado com divisões, bom pra terreno e piso). " +
       "Pra peça inclinada ou ligando dois pontos (corda, viga, galho, lenha), use from e to em vez de calcular ângulo. " +
       "Sem name, ganha um nome livre tipo 'caixa.001'.",

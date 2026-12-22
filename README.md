@@ -86,7 +86,7 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 
 | Ferramenta | Pra quê |
 | :--- | :--- |
-| `add_shape`, `update_shape` | Criar formas e mudar as medidas delas (`from` e `to` ligam dois pontos, pra corda, cano ou viga) |
+| `add_shape`, `update_shape` | Criar formas e mudar as medidas delas; `loft` faz pele orgânica por cima de vários cortes, pra cabeça, pescoço ou membro (`from` e `to` ligam dois pontos, pra corda, cano ou viga) |
 | `add_prefab` | Modelos prontos da biblioteca |
 | `get_mesh`, `edit_mesh` | Modo de edição: ler a malha numerada e mover, girar, escalar, extrudar, inserir, chanfrar, corte em loop, subdividir, apagar, juntar, preencher, virar e espelhar |
 | `extrude_faces`, `deform_mesh`, `subdivide`, `add_detail`, `smooth_mesh`, `simplify_mesh` | Editar a malha da peça inteira |

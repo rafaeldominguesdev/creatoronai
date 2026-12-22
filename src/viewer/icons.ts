@@ -89,4 +89,5 @@ export const shapeIcon: Record<string, string> = {
   capsule: "capsule",
   extrude: "extrude",
   lathe: "lathe",
+  loft: "capsule",
 };
