@@ -4,7 +4,7 @@
   "description": "Modelador 3D que o Claude Code opera sozinho via MCP",
   "main": "dist/main.js",
   "scripts": {
-    "test": "npm run build && node test/run.mjs",
+    "test": "npm run build && electron --version && node test/run.mjs",
     "build": "tsc --noEmit && tsc -p tsconfig.viewer.json && esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --external:electron --loader:.wasm=binary --minify-syntax --outfile=dist/main.js --log-level=warning \"--banner:js=import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\" && esbuild src/viewer/viewer.ts --bundle --format=esm --minify --outfile=dist/viewer.js --log-level=warning",
     "start": "electron dist/main.js",
     "dev": "npm run build && electron dist/main.js",
