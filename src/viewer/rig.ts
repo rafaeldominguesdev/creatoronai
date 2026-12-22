@@ -23,6 +23,12 @@ const ready: [string, string][] = [
   ["hurt", "Tomar dano"],
   ["fall", "Cair"],
   ["wave", "Acenar"],
+  ["crouch", "Agachado"],
+  ["roll", "Rolar"],
+  ["swim", "Nadar"],
+  ["sit", "Sentado"],
+  ["aim", "Mirar"],
+  ["block", "Defender"],
 ];
 // A escolha fica entre uma seleção e outra.
 const move = { speed: 1, intensity: 1 };

@@ -5,7 +5,7 @@ import { readRig, roleNames, type LimbRole, type Rig, type Side } from "./humano
 import { addBlink } from "./faces.js";
 import { animations, scene } from "./scene.js";
 
-export const readyKinds = ["idle", "walk", "run", "jump", "attack", "hurt", "fall", "wave"] as const;
+export const readyKinds = ["idle", "walk", "run", "jump", "attack", "hurt", "fall", "wave", "crouch", "roll", "swim", "sit", "aim", "block"] as const;
 export type ReadyKind = (typeof readyKinds)[number];
 export const readyLabels: Record<ReadyKind, string> = {
   idle: "Parado respirando",
@@ -16,8 +16,14 @@ export const readyLabels: Record<ReadyKind, string> = {
   hurt: "Tomar dano",
   fall: "Cair",
   wave: "Acenar",
+  crouch: "Agachado",
+  roll: "Rolar",
+  swim: "Nadar",
+  sit: "Sentado",
+  aim: "Mirar",
+  block: "Defender",
 };
-const loops = new Set<ReadyKind>(["idle", "walk", "run"]);
+const loops = new Set<ReadyKind>(["idle", "walk", "run", "crouch", "swim", "sit", "aim", "block"]);
 
 type V3 = [number, number, number];
 // Braço: direção de cima e de baixo no espaço do peito, com X positivo pra fora do corpo.
@@ -31,8 +37,12 @@ interface FootPose {
   lift: number;
   pitch: number;
   out?: number;
+  // 1 = solto no ar: o lugar é o do tornozelo, sem apoiar no calcanhar nem na ponta.
+  loose?: number;
 }
 interface Pose {
+  // Folga do chão, em comprimentos de perna: os pontos da pele são só uma amostra.
+  pad?: number;
   // Quadril em relação ao repouso, em comprimentos de perna; giros em graus.
   hips: V3;
   hipsTurn: V3;
@@ -90,6 +100,12 @@ function neutral(breath = 0, k = 1): Pose {
   };
 }
 
+// Pé preso ao corpo quando ele rola ou deita: lugar em relação ao quadril, girado junto com ele.
+function footWith(turn: number, height: number, down: number, front: number, pitch: number): FootPose {
+  const [c, s] = [Math.cos(deg(turn)), Math.sin(deg(turn))];
+  return { z: -down * s + front * c, lift: Math.max(0, height - down * c - front * s - 0.09), pitch: pitch > 180 ? pitch - 360 : pitch, loose: 1 };
+}
+
 interface Gait {
   stride: number;
   stance: number;
@@ -121,6 +137,8 @@ interface Plan {
   likes: LimbRole[];
   // Corpo inteiro pode encostar no chão (cair): levanta o quadril até nada afundar.
   ground?: boolean;
+  // Rolando, os pés sobem junto com o quadril.
+  whole?: boolean;
 }
 
 function plan(kind: ReadyKind, k: number, kneeless: boolean): Plan {
@@ -281,6 +299,132 @@ function plan(kind: ReadyKind, k: number, kneeless: boolean): Plan {
         }),
       };
     }
+    case "crouch":
+      return {
+        time: 3,
+        needs: ["thigh"],
+        likes: [...legs, ...arms],
+        pose: (t) => {
+          const b = Math.sin(TAU * t) * k;
+          const arm = hang(30 + b, 16, 62 + b * 2, 0.2);
+          return {
+            hips: [0, -0.4 * Math.min(1.3, k) - 0.006 * b, -0.1 * k],
+            hipsTurn: [20 * k, 0, 0],
+            chest: [16 * k - b * 1.5, 0, 0],
+            head: [-30 * k + b, Math.sin(TAU * t + 1) * 3 * k, 0],
+            arms: { l: arm, r: arm },
+            feet: { l: { z: 0.17 * k, lift: 0, pitch: 0, out: 0.05 }, r: { z: -0.16 * k, lift: 0, pitch: 26 * k, out: 0.05 } },
+          };
+        },
+      };
+    case "sit":
+      return {
+        time: 3,
+        needs: ["thigh", "shin"],
+        likes: ["foot", ...arms],
+        pose: (t) => {
+          const b = Math.sin(TAU * t) * k;
+          const arm = hang(32, 7, 46 + b, 0.05);
+          return {
+            hips: [0, -0.5, -0.02],
+            hipsTurn: [-4, 0, 0],
+            chest: [5 - b * 1.6, 0, 0],
+            head: [b, Math.sin(TAU * t + 1) * 4 * k, 0],
+            arms: { l: arm, r: arm },
+            feet: { l: { z: 0.42, lift: 0, pitch: 0, out: 0.03 }, r: { z: 0.42, lift: 0, pitch: 0, out: 0.03 } },
+          };
+        },
+      };
+    case "aim":
+      return {
+        time: 2.4,
+        needs: ["upperArm"],
+        likes: ["foreArm", ...legs],
+        pose: (t) => {
+          const b = Math.sin(TAU * t) * 0.012 * k;
+          return {
+            hips: [0, -0.07, 0],
+            hipsTurn: [4, 0, 0],
+            chest: [4, 0, 0],
+            head: [-4, 0, 0],
+            // As duas mãos se encontram na frente do peito, esticadas.
+            arms: { r: { up: [-0.2, -0.1 + b, 0.97], fore: [-0.36, 0.06 + b, 0.93] }, l: { up: [-0.12, -0.2 + b, 0.97], fore: [-0.46, 0.14 + b, 0.88] } },
+            feet: { l: { z: 0.17, lift: 0, pitch: 0, out: 0.05 }, r: { z: -0.17, lift: 0, pitch: 10, out: 0.12 } },
+          };
+        },
+      };
+    case "block":
+      return {
+        time: 1.6,
+        needs: ["upperArm"],
+        likes: ["foreArm", ...legs],
+        pose: (t) => {
+          const b = Math.sin(TAU * t) * k;
+          return {
+            hips: [0, -0.13 - 0.008 * b, -0.05],
+            hipsTurn: [6, 0, 0],
+            chest: [12, 0, 0],
+            head: [-8, 0, 0],
+            arms: { l: { up: [0.02, -0.5 + b * 0.015, 0.86], fore: [-0.3, 0.92, 0.22] }, r: { up: [0.08, -0.62 + b * 0.015, 0.78], fore: [-0.34, 0.9, 0.3] } },
+            feet: { l: { z: 0.2, lift: 0, pitch: 0, out: 0.04 }, r: { z: -0.18, lift: 0, pitch: 14, out: 0.1 } },
+          };
+        },
+      };
+    case "roll": {
+      const n = neutral();
+      const spin = curve([[0, 0], [0.16, 30], [0.3, 90], [0.5, 200], [0.68, 318], [0.8, 360], [1, 360]]);
+      const high = curve([[0, 0.988], [0.18, 0.56], [0.34, 0.36], [0.5, 0.2], [0.64, 0.22], [0.8, 0.5], [1, 0.988]]);
+      const tuck = curve([[0, 0], [0.14, 0], [0.32, 1], [0.6, 1], [0.78, 0], [1, 0]]);
+      const curl = curve([[0, 0], [0.18, 0.7], [0.32, 1], [0.66, 1], [0.86, 0.35], [1, 0]]);
+      return {
+        time: 0.95,
+        needs: ["thigh"],
+        likes: [...legs, ...arms],
+        ground: true,
+        whole: true,
+        pose: (t) => {
+          const [turn, h, w, c] = [spin(t), high(t), tuck(t), curl(t)];
+          const held = footWith(turn, h, 0.36, 0.26, turn);
+          const foot = (stand: number): FootPose => ({ z: mix(stand * c, held.z, w), lift: held.lift * w, pitch: held.pitch * w, loose: w });
+          const arm = hang(mix(3, 78, c), mix(13, 16, c), mix(16, 70, c), 0.2 * c);
+          return {
+            pad: 0.02 * c,
+            hips: [0, h - 1, 0],
+            hipsTurn: [turn, 0, 0],
+            chest: [58 * c, 0, 0],
+            head: [38 * c, 0, 0],
+            arms: { l: c < 1e-3 ? n.arms.l : arm, r: c < 1e-3 ? n.arms.r : arm },
+            feet: { l: foot(0.08), r: foot(-0.05) },
+          };
+        },
+      };
+    }
+    case "swim": {
+      const tilt = 80;
+      // Braçada: na frente da cabeça, puxa por baixo e volta por cima da água com o cotovelo dobrado.
+      const stroke = (p: number): ArmPose => {
+        const a = TAU * p;
+        const back = Math.max(0, -Math.sin(a));
+        const dir = (x: number, out: number): V3 => [out, Math.cos(x), Math.sin(x)];
+        return { up: dir(a, 0.14 + 0.3 * back), fore: dir(a + 0.35 * Math.max(0, Math.sin(a)) + 1.1 * back, 0.02) };
+      };
+      return {
+        time: 1.5,
+        needs: ["thigh", "upperArm"],
+        likes: [...legs, "foreArm"],
+        pose: (t) => {
+          const kick = (p: number) => footWith(tilt, 1.06, 1.3, 0.1 * k * Math.sin(TAU * 2 * p), tilt + 48);
+          return {
+            hips: [0, -0.03 + 0.012 * Math.sin(TAU * 2 * t) * k, 0],
+            hipsTurn: [tilt, 0, 6 * Math.sin(TAU * t) * k],
+            chest: [-8, 20 * Math.sin(TAU * t) * k, 0],
+            head: [-34, -14 * Math.sin(TAU * t) * k, 0],
+            arms: { l: stroke(t), r: stroke(t + 0.5) },
+            feet: { l: kick(t), r: kick(t + 0.25) },
+          };
+        },
+      };
+    }
     case "wave": {
       const n = neutral();
       const on = curve([[0, 0], [0.22, 1], [0.8, 1], [1, 0]]);
@@ -337,7 +481,8 @@ class Solver {
     const h = a.y - this.rig.ground;
     const pivot = f.pitch > 0 ? this.sole[s].ball : this.sole[s].heel;
     const rel = new THREE.Vector3(0, h, -pivot).applyAxisAngle(new THREE.Vector3(1, 0, 0), deg(f.pitch));
-    return new THREE.Vector3(a.x + sign(s) * (f.out ?? 0) * this.leg, this.rig.ground + rel.y + f.lift * this.leg, a.z + pivot + rel.z + f.z * this.leg);
+    const free = f.loose ?? 0;
+    return new THREE.Vector3(a.x + sign(s) * (f.out ?? 0) * this.leg, this.rig.ground + mix(rel.y, h, free) + f.lift * this.leg, a.z + mix(pivot + rel.z, 0, free) + f.z * this.leg);
   }
 
   // Altura máxima do quadril pra perna ainda alcançar o alvo do pé.
@@ -532,9 +677,10 @@ export function addReadyAnimation(opts: { root: string; kind: ReadyKind; name?: 
       const air = Math.min(pose.feet.l.lift, pose.feet.r.lift) * solver.leg;
       const low = kneeless && !p.ground ? solver.lowest(out.at, out.turn, legBones) - air : p.ground ? solver.lowest(out.at, out.turn) : Infinity;
       if (!Number.isFinite(low)) break;
-      const fix = kneeless && !p.ground ? rig.ground - low : Math.max(0, rig.ground - low);
+      const fix = kneeless && !p.ground ? rig.ground - low : Math.max(0, rig.ground - low + (pose.pad ?? 0) * solver.leg);
       if (Math.abs(fix) < 1e-5) break;
       pose.hips[1] += fix / solver.leg;
+      if (p.whole) for (const s of sides) pose.feet[s].lift += fix / solver.leg;
       out = solver.solve(pose);
     }
     return out;
