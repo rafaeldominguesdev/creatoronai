@@ -85,6 +85,13 @@ const paths: Record<string, string> = {
   cut: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="4.5" stroke-dasharray="2.4 2"/>',
   join: '<path d="M9 4H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h4v3a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-4V6a2 2 0 0 0-2-2Z"/>',
   common: '<rect x="3" y="3" width="12" height="12" rx="2" opacity=".45"/><rect x="9" y="9" width="12" height="12" rx="2" opacity=".45"/><path d="M9 9h6v6H9z" fill="currentColor" fill-opacity=".35"/>',
+  minus: '<path d="M5 12h14"/>',
+  knife: '<path d="M3 21 20 4"/><path d="M20 4c1.500 5-2 9-6.500 10.500L11 12"/>',
+  connect: '<circle cx="5" cy="19" r="2.200"/><circle cx="19" cy="5" r="2.200"/><path d="m6.600 17.400 10.800-10.800"/><path d="M5 5h9M19 10v9h-9" opacity=".4"/>',
+  slide: '<path d="M12 3v18"/><path d="M4 3v18M20 3v18" opacity=".4"/><path d="m8.500 9-2.500 3 2.500 3M15.500 9l2.500 3-2.500 3"/>',
+  dissolve: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14" stroke-dasharray="1.500 3"/>',
+  bridge: '<path d="M4 3v18M20 3v18"/><path d="M4 7h16M4 17h16" opacity=".6"/>',
+  edgeLoop: '<ellipse cx="12" cy="12" rx="9" ry="4"/><path d="M3 5v14M21 5v14" opacity=".4"/>',
   mirror: '<path d="M12 3v18" stroke-dasharray="2 2.5"/><path d="M9 6 3 18h6ZM15 6l6 12h-6Z"/>',
 };
 

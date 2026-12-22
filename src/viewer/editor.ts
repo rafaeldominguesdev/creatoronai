@@ -178,6 +178,7 @@ export function startEditor() {
     setTool: (t) => setTool(t),
     xray: () => shading === "wire" || shading === "xray",
     changed: () => editChanged(),
+    redraw: () => renderProps(),
   });
   (window as unknown as { __editMode: unknown }).__editMode = edit;
 
@@ -545,7 +546,7 @@ export function startEditor() {
     down = null;
     if (moved > 4) return;
     if (viewHelper.handleClick(e)) return;
-    if (edit.active) return edit.clickAt(e.clientX, e.clientY, e.shiftKey);
+    if (edit.active) return edit.clickAt(e.clientX, e.clientY, e.shiftKey, e.altKey);
     const rect = renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
@@ -557,6 +558,7 @@ export function startEditor() {
     }
     select(hit ? hit.object.name : null);
   });
+  renderer.domElement.addEventListener("dblclick", (e) => edit.active && edit.loopAt(e.clientX, e.clientY));
   // Câmera desliza até o enquadramento novo em vez de pular; mexer com o mouse cancela.
   const camGoal = { pos: new THREE.Vector3(), target: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), active: false };
   function glideTo(build: (cam: THREE.PerspectiveCamera) => THREE.Vector3) {
@@ -2099,6 +2101,7 @@ export function startEditor() {
       const k = e.key.toLowerCase();
       return void projectCmd(k === "s" ? (e.shiftKey ? "save-as" : "save") : k === "o" ? "open" : "new");
     }
+    if (edit.active && !typing && edit.key(e)) return e.preventDefault();
     if (edit.active && !typing && mod && !e.shiftKey) {
       const k = e.key.toLowerCase();
       if (k === "b" || (k === "r" && e.ctrlKey)) {

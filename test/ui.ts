@@ -27,7 +27,9 @@ async function steps(file: string): Promise<{ ok: boolean; name: string; detail:
 }
 
 // Espera as duas antes de reclamar, pra nenhuma janela ficar aberta sozinha.
-const halves = await Promise.allSettled(["test/ui-steps.js", "test/ui-scene-steps.js"].map(steps));
+// UI_ONLY=parte-do-nome roda um arquivo só.
+const files = ["test/ui-steps.js", "test/ui-scene-steps.js", "test/ui-modeling-steps.js"].filter((f) => f.includes(process.env.UI_ONLY ?? ""));
+const halves = await Promise.allSettled(files.map(steps));
 for (const h of halves) if (h.status === "rejected") throw h.reason;
 const result = halves.flatMap((h) => (h.status === "fulfilled" ? h.value : []));
 let failed = 0;

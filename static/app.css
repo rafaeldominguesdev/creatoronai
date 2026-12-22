@@ -496,3 +496,8 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .tut-top button:hover, .tut-skip:hover { color: var(--text); }
 .tutorial-spot { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; border: 2px solid var(--accent); border-radius: var(--r-2); }
 .paint-size input { accent-color: var(--accent); }
+
+/* Faca do modo de edição */
+.cut-bar button[aria-pressed="true"] { border-color: var(--accent-line); }
+.knife-line { position: absolute; left: 0; top: 0; z-index: 4; height: 0; border-top: 2px solid var(--accent); transform-origin: 0 0; pointer-events: none; }
+.knife-line[hidden] { display: none; }
