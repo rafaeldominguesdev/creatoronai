@@ -97,7 +97,7 @@ export function applyPictures(root: THREE.Object3D) {
       // Detalhe assado foi medido com estas tangentes: sem elas o relevo sairia com emendas.
       if (set.baked && set.normal && o.geometry.getAttribute("uv")) {
         if (!o.geometry.getAttribute("tangent")) addTangents(o.geometry, "all");
-        m.normalScale.set(bump, bump);
+        m.normalScale.set(bump, set.greenDown ? -bump : bump);
       } else if (set.normal) m.normalScale.set(bump, set.greenDown ? bump : -bump);
     }
   });

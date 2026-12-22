@@ -2,7 +2,7 @@
 # Importa .glb numa Godot de verdade. Sem argumentos, usa os gerados pelo `npm test`.
 # Uso: sh test/godot.sh [arquivo.glb ...]
 root="$(cd "$(dirname "$0")/.." && pwd)"
-[ $# -eq 0 ] && set -- "$root/out/espada.glb" "$root/out/boneco.glb" "$root/out/materiais.glb" "$root/out/luzes.glb" "$root/out/pessoa.glb"
+[ $# -eq 0 ] && set -- "$root/out/espada.glb" "$root/out/boneco.glb" "$root/out/materiais.glb" "$root/out/luzes.glb" "$root/out/pessoa.glb" "$root/out/bake-bola.glb" "$root/out/detalhe.glb" "$root/out/imagens.glb" "$root/out/aberta.glb"
 dest="$root/test/godot"
 # A Godot extrai as texturas de cada .glb como .png ou .jpg ao importar; tudo isso é descartável.
 clean() { rm -f "$dest"/*.glb "$dest"/*.glb.import "$dest"/*.png "$dest"/*.png.import "$dest"/*.jpg "$dest"/*.jpg.import; }
@@ -22,6 +22,13 @@ case "$names" in
   *pessoa.glb*)
     skin=$(godot --headless --script res://skin.gd -- pessoa.glb 2>&1) || code=1
     echo "$skin" | grep -E "^(OK|FALHA|  |SCRIPT ERROR)"
+    ;;
+esac
+# Detalhe assado: as imagens chegam ligadas no material e o relevo aponta pro mesmo lado que na pesada.
+case "$names" in
+  *bake-bola.glb*)
+    maps=$(godot --headless --script res://detail.gd -- bake-bola.glb 2>&1) || code=1
+    echo "$maps" | grep -E "^(OK|FALHA|  |SCRIPT ERROR)"
     ;;
 esac
 clean

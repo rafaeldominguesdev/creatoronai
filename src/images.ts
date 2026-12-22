@@ -148,6 +148,12 @@ function giveBack(m: THREE.MeshStandardMaterial, was: PictureWas, use: ImageUse)
   if (use === "emission") delete was.emissive;
 }
 
+// Malha nova: o desfazer guarda a antiga por referência.
+function plainUV(o: THREE.Mesh) {
+  o.geometry = new THREE.BufferGeometry().copy(o.geometry);
+  boxUV(o.geometry);
+}
+
 export function clearImage(root: THREE.Object3D, use: ImageUse | "all"): string[] {
   const done: string[] = [];
   for (const o of meshesOf(root)) {
@@ -155,10 +161,7 @@ export function clearImage(root: THREE.Object3D, use: ImageUse | "all"): string[
     if (!old) continue;
     if (use === "all") {
       // Encaixe que só servia pra essas imagens sai junto.
-      if (!old.place && !o.userData.uv) {
-        o.geometry = new THREE.BufferGeometry().copy(o.geometry);
-        boxUV(o.geometry);
-      }
+      if (!old.place && !o.userData.uv) plainUV(o);
       dropPictures(o);
       const { pictures: _p, ...rest } = materialOf(o).userData;
       materialOf(o).userData = rest;
@@ -183,6 +186,8 @@ export function clearImage(root: THREE.Object3D, use: ImageUse | "all"): string[
 export function dropPictures(o: THREE.Mesh) {
   const set = picturesOf(o);
   if (!set) return;
+  // Sai a imagem e, com ela, o encaixe que era dela: textura do app é medida em metros.
+  if (!set.place && !o.userData.uv) plainUV(o);
   const was = { ...set.was };
   for (const use of imageUses) giveBack(materialOf(o), was, use);
 }

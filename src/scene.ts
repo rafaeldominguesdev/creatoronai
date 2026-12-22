@@ -333,8 +333,6 @@ export function setTexture(name: string, spec: TextureSpec | null): string[] {
   const done: string[] = [];
   find(name).traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
-    // Sai a imagem que veio de fora e, com ela, o encaixe dela: textura do app é medida em metros.
-    if (picturesOf(o) && !o.userData.uv) ops.boxUV(o.geometry);
     dropPictures(o);
     const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
     for (const m of mats) {

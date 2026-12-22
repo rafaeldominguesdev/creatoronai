@@ -120,6 +120,11 @@ assert.ok((await readFile(resolve("out/detalhe-512.glb"))).length < (await readF
 assert.match(await must("set_texture_size", { name: "dragao_dir", size: 4096 }), /só tem 2048/);
 await must("set_texture_size", { name: "dragao_dir", size: 256 });
 await must("undo");
+// Trocar por textura e desfazer devolve o detalhe no lugar certo.
+const fitted = await must("check_textures", { name: "dragao_dir" });
+await must("set_texture", { name: "dragao_dir", kind: "brick" });
+await must("undo");
+assert.equal(await must("check_textures", { name: "dragao_dir" }), fitted);
 assert.match(await must("set_texture_size", { name: "dragao_dir", size: "original" }), /2048/);
 assert.match(await must("set_texture_size", { name: "dragao_dir", density: 1200 }), /imagens de 512 px/);
 await must("open_project", { path: join(dir, "dragao.creator") });

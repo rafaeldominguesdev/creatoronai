@@ -84,5 +84,30 @@
   check("marcar costura corta a peça", $("#toast").textContent.includes("Costura marcada"), $("#toast").textContent);
   window.__editMode.exit?.();
 
+  // Tamanho das imagens e versão leve com o detalhe.
+  await window.creator.invoke("add_shape", { name: "bola", shape: { type: "sphere", radius: 0.5, segments: 48 }, position: [2, 0.5, 0] });
+  await window.creator.invoke("set_smart_material", { name: "bola", preset: "rusty_iron" });
+  await until(() => $('#outliner [data-name="bola"]'));
+  $('#outliner [data-name="bola"]').click();
+  await until(() => $("#low-make"));
+  $('[data-ptabbtn="material"]').click();
+  set("#tex-size", "512");
+  await until(async () => /imagem de 512 px/.test(await text("describe_scene", { target: "bola" })));
+  check("tamanho das imagens pelo painel", /imagem de 512 px/.test(await text("describe_scene", { target: "bola" })));
+  await until(() => $("#tex-size")?.value === "512");
+  $("#tex-check").click();
+  await until(() => $("#tex-report")?.textContent);
+  check("conferir as imagens responde sem nome de ferramenta", /placa de vídeo/.test($("#tex-report").textContent) && !/_/.test($("#tex-report").textContent), $("#tex-report").textContent);
+  set("#low-count", "300");
+  set("#low-size", "256");
+  $("#low-make").click();
+  check("avisa que está fazendo", $("#low-make").disabled);
+  await until(() => $("#outliner [data-name=bola_leve]") && $("#toast").textContent.includes("Pronto"), 20000);
+  check("faz a versão leve com o detalhe", $("#toast").textContent.includes("ao lado da original"), $("#toast").textContent);
+  check("a leve fica escolhida, com imagens de 256", (await text("get_selection")).includes("bola_leve") && (await text("describe_scene", { target: "bola_leve" })).includes("imagens de 256x256"));
+  await until(() => window.__content.getObjectByName("bola_leve")?.material.normalMap);
+  const low = window.__content.getObjectByName("bola_leve");
+  check("a janela mostra o relevo assado", low?.material.normalMap && low.geometry.getAttribute("tangent") && low.material.normalScale.y > 0);
+
   return checks;
 })();
