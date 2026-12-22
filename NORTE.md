@@ -63,6 +63,7 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - 2026-12-21 — forma loft (pele por cima de cortes) pra modelagem orgânica — usuário pediu dragões realistas e as formas básicas não davam conta
 - 2026-12-21 — modo foco: só o elemento na tela, giro de 360° e setas pra subir e descer — pedido do usuário
 - 2026-12-22 — Otimizar: tira as faces que ninguém vê onde as peças se encontram; exportação leve também junta peças de mesmo material — pedido do usuário
+- 2026-12-22 — Selecionar tudo e barra com palavras na área 3D: funções têm que ser fáceis de entender por quem nunca usou — pedido do usuário
 
 ## Depois (backlog fora do v1)
 - Juntar malhas e texturas na exportação, pra pesar menos no jogo
