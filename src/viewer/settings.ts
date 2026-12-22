@@ -383,7 +383,7 @@ export function startSettings(h: SettingsHooks) {
     const v = (k: string, val: string) => `<dt>${k}</dt><dd>${esc(val)}</dd>`;
     return (
       `<div class="set-about"><div class="set-about-head">${mark}<div><h3>CreatorOnAI</h3><p>Modelador 3D que o Claude Code opera sozinho, com uma janela pra você modelar junto.</p></div></div>` +
-      `<dl>${v("Versão", info?.version ?? "…")}${v("Ferramentas MCP", info ? String(info.tools) : "…")}${v("Electron", info?.electron ?? "…")}${v("Chromium", info?.chrome ?? "…")}${v("three.js", `r${THREE.REVISION}`)}${v("Node", info?.node ?? "…")}</dl>` +
+      `<dl>${v("Projeto original", "Rafael Domingues")}${v("Licença", "MIT")}${v("Versão", info?.version ?? "…")}${v("Ferramentas MCP", info ? String(info.tools) : "…")}${v("Electron", info?.electron ?? "…")}${v("Chromium", info?.chrome ?? "…")}${v("three.js", `r${THREE.REVISION}`)}${v("Node", info?.node ?? "…")}</dl>` +
       `<button class="set-btn" id="set-repo">${ic("external", 14)}github.com/rafaeldominguesdev/creatoronai</button></div>`
     );
   }
