@@ -572,5 +572,25 @@
   await window.creator.invoke("undo", {});
   await wait(300);
 
+  // Aba Esqueleto: prender e soltar a pele com um clique.
+  await window.creator.invoke("new_project", {});
+  await window.creator.invoke("add_group", { name: "boneco" });
+  await window.creator.invoke("add_shape", { name: "corpo", parent: "boneco", shape: { type: "cylinder", radiusTop: 0.1, radiusBottom: 0.1, height: 1 }, position: [0, 0.5, 0] });
+  await window.creator.invoke("subdivide", { name: "corpo", levels: 2, smooth: false });
+  await window.creator.invoke("add_bone", { name: "base", parent: "boneco" });
+  await window.creator.invoke("add_bone", { name: "meio", parent: "base", position: [0, 0.5, 0] });
+  await wait(400);
+  $('#outliner [data-name="corpo"]').click();
+  await wait(100);
+  $('[data-ptabbtn="rig"]')?.click();
+  check("aba Esqueleto oferece prender a pele", $("#p-skin")?.textContent.includes("Prender a pele nos ossos") && $("#p-skin").offsetParent);
+  $("#p-skin").click();
+  await wait(500);
+  check("o botão prende a pele no esqueleto", /corpo .*pele que dobra no esqueleto base/.test(await describe()));
+  check("e passa a oferecer soltar", $("#p-unskin")?.offsetParent && !$("#p-skin"));
+  $("#p-unskin").click();
+  await wait(400);
+  check("soltar tira a pele dos ossos", !/pele que dobra/.test(await describe()));
+
   return checks;
 })();

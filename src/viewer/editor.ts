@@ -7,6 +7,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { OutlinePass } from "three/examples/jsm/postprocessing/OutlinePass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { createFocus } from "./focus.js";
+import { isSoft, rigHtml, wireRig } from "./rig.js";
 import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
 import { applyTextures, textureKinds } from "./textures.js";
@@ -301,7 +302,7 @@ export function startEditor() {
     $("sel-actions").hidden = !any;
     $("sel-name").hidden = !any;
     $("sel-name").textContent = all ? "Tudo selecionado" : selected ?? "";
-    $("sel-hint").textContent = !any ? "Clique numa peça pra mexer nela, ou pegue tudo de uma vez" : isSkinned(o) ? "Esta peça segue um osso: mova o osso" : hints[tool];
+    $("sel-hint").textContent = !any ? "Clique numa peça pra mexer nela, ou pegue tudo de uma vez" : isSkinned(o) ? isSoft(o!) ? "Esta peça dobra com o esqueleto: gire um osso" : "Esta peça segue um osso: mova o osso" : hints[tool];
     $("sel-all-label").textContent = all ? "Desmarcar" : "Selecionar tudo";
     const up = o ? (o.userData.source?.parent as string | undefined) || (o.parent !== content ? o.parent?.name : "") : "";
     const parent = $("sel-parent");
@@ -494,7 +495,7 @@ export function startEditor() {
       const twisty = children.length
         ? `<button class="tw" data-toggle="${esc(o.name)}" aria-label="${open ? "Recolher" : "Expandir"}">${icon(open ? "chevronDown" : "chevronRight", 12)}</button>`
         : `<span class="tw"></span>`;
-      const meta = o.userData.bone ? `${icon("link", 12)}` : "";
+      const meta = o.userData.bone || isSoft(o) ? `${icon("link", 12)}` : "";
       rows.push(
         `<div class="row${o.name === selected || all ? " sel" : ""}" role="treeitem" aria-selected="${o.name === selected || all}" data-name="${esc(o.name)}" style="padding-left:${6 + depth * 14}px">` +
           `${twisty}<span class="ic">${icon(k.icon, 14)}</span><span class="nm">${esc(o.name)}</span><span class="meta">${meta}</span></div>`,
@@ -611,6 +612,7 @@ export function startEditor() {
     lathe: [["segments", "Segmentos", 1]],
   };
 
+  const rigCtx = { content, esc, run, toast };
   function renderProps() {
     const body = $("props");
     const o = obj(selected);
@@ -626,7 +628,7 @@ export function startEditor() {
       `<div class="obj-head"><span class="ic">${icon(k.icon, 16)}</span><input id="p-name" value="${esc(o.name)}" aria-label="Nome"><span class="obj-kind">${k.label}</span></div>`,
     );
     parts.push(`<div data-ptab="object"><div class="sec"><div class="sec-title">Transformação</div>${vecRow("Posição", "position", t.position, 0.01)}${vecRow("Rotação", "rotation", t.rotation, 1)}${vecRow("Escala", "scale", t.scale, 0.01)}`);
-    if (isSkinned(o)) parts.push(`<p class="note">Presa no osso ${esc(o.userData.bone)}: na área 3D, mova o osso. Aqui você edita a peça.</p>`);
+    if (isSkinned(o)) parts.push(`<p class="note">${isSoft(o) ? "Dobra junto com o esqueleto" : `Presa no osso ${esc(o.userData.bone)}`}: na área 3D, mova o osso. Aqui você edita a peça.</p>`);
     parts.push(`</div></div>`);
 
     const spec = o.userData.spec as Record<string, unknown> | undefined;
@@ -657,16 +659,8 @@ export function startEditor() {
           textureRows(m) +
           `</div></div>`,
       );
-      const boneNames = listNames((x) => x instanceof THREE.Bone);
-      if (boneNames.length) {
-        const cur = (o.userData.bone as string | undefined) ?? "";
-        parts.push(
-          `<div data-ptab="rig"><div class="sec"><div class="sec-title">Esqueleto</div><div class="prow"><span class="lbl">Osso</span><select class="sel" id="p-bone"><option value="">Solta</option>${boneNames
-            .map((b) => `<option ${b === cur ? "selected" : ""}>${esc(b)}</option>`)
-            .join("")}</select></div></div></div>`,
-        );
-      }
     }
+    parts.push(rigHtml(o, rigCtx));
 
     const currentParent = (o.userData.source?.parent as string | undefined) ?? (o.parent === content ? "" : o.parent?.name ?? "");
     const parents = listNames((x) => !(x instanceof THREE.Mesh) || x === o.parent, o);
@@ -998,10 +992,7 @@ export function startEditor() {
     const res = document.getElementById("p-smart-res") as HTMLSelectElement | null;
     res?.addEventListener("change", () => void setSmartMat(o, { resolution: Number(res.value) || undefined }));
 
-    const bone = document.getElementById("p-bone") as HTMLSelectElement | null;
-    bone?.addEventListener("change", () => {
-      void (bone.value ? run("bind_to_bone", { target: o.name, bone: bone.value }) : run("unbind", { target: o.name }));
-    });
+    wireRig(o, rigCtx);
 
     const parent = $<HTMLSelectElement>("p-parent");
     parent.addEventListener("change", () => void run("update_object", { name: o.name, parent: parent.value }));
@@ -1543,6 +1534,7 @@ export function startEditor() {
     duplicate_all: "copiando tudo",
     delete_object: "apagando",
     bind_to_bone: "prendendo",
+    bind_skin: "prendendo a pele de",
     unbind: "soltando",
     add_animation: "animando",
     undo: "desfazendo",
@@ -1654,6 +1646,7 @@ export function startEditor() {
     delete_object: "apagou",
     clear_scene: "limpou a cena",
     bind_to_bone: "prendeu",
+    bind_skin: "prendeu a pele de",
     unbind: "soltou",
     add_animation: "criou animação",
     delete_animation: "apagou animação",

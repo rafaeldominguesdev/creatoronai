@@ -6,6 +6,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import * as ops from "./meshops.js";
 import { seedGeometryJson } from "./geomcache.js";
 import { visibleFaces } from "./hidden.js";
+import { skinWeights, type SkinRef, type SkinWeights } from "./skin.js";
 import * as topo from "./topology.js";
 import { applySmart } from "./smart.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
@@ -559,6 +560,8 @@ export function duplicateObject(opts: { name: string; newName: string } & Transf
   copy.traverse((o) => {
     const bone = o.userData.bone as string | undefined;
     if (bone && renamed.has(bone)) o.userData.bone = renamed.get(bone);
+    const skin = o.userData.skin as SkinRef | undefined;
+    if (skin && renamed.has(skin.root)) o.userData.skin = { ...skin, root: renamed.get(skin.root) };
   });
   applyTransform(copy, opts);
   src.parent!.add(copy);
@@ -711,6 +714,7 @@ function findBone(name: string): THREE.Bone {
 function renameBoneRefs(from: string, to: string) {
   scene.traverse((o) => {
     if (o.userData.bone === from) o.userData.bone = to;
+    if (o.userData.skin?.root === from) o.userData.skin = { ...o.userData.skin, root: to };
   });
   for (const clip of animations.values()) {
     for (const track of clip.tracks) {
@@ -737,6 +741,7 @@ export function bindToBone(target: string, boneName: string): string[] {
   obj.traverse((o) => {
     if (o instanceof THREE.Mesh) {
       o.userData.bone = boneName;
+      delete o.userData.skin;
       bound.push(o.name);
     }
   });
@@ -744,11 +749,73 @@ export function bindToBone(target: string, boneName: string): string[] {
   return bound;
 }
 
+// Osso de cima do esqueleto que combina com um objeto: dentro dele, dentro do grupo dele, ou o único da cena.
+export function skeletonFor(target: string): THREE.Bone {
+  const roots = (o: THREE.Object3D) => {
+    const list: THREE.Bone[] = [];
+    o.traverse((b) => {
+      if (b instanceof THREE.Bone && !(b.parent instanceof THREE.Bone)) list.push(b);
+    });
+    // Com mais de um, vale o que tem mais ossos.
+    const size = (b: THREE.Bone) => {
+      let n = 0;
+      b.traverse(() => n++);
+      return n;
+    };
+    return list.sort((a, b) => size(b) - size(a));
+  };
+  const start = find(target);
+  if (start instanceof THREE.Bone) return rootBone(start);
+  const known = start.userData.skin?.root ?? start.userData.bone;
+  const own = known && scene.getObjectByName(known);
+  if (own instanceof THREE.Bone) return rootBone(own);
+  for (let o: THREE.Object3D | null = start; o && o !== scene; o = o.parent) {
+    const found = roots(o);
+    if (found.length) return found[0];
+  }
+  const all = roots(scene);
+  if (all.length === 1) return all[0];
+  throw new Error(all.length ? `Há ${all.length} esqueletos na cena: diga qual (${all.map((b) => b.name).join(", ")})` : "A cena não tem ossos. Crie o esqueleto antes, com add_bone.");
+}
+
+// Quantos pontos diferentes a malha tem (vértice repetido na quina conta uma vez).
+function corners(geo: THREE.BufferGeometry): number {
+  const p = geo.getAttribute("position");
+  const seen = new Set<string>();
+  for (let i = 0; i < p.count && seen.size < 100; i++) seen.add([p.getX(i), p.getY(i), p.getZ(i)].map((v) => v.toFixed(5)).join());
+  return seen.size;
+}
+
+// Prende a pele no esqueleto inteiro: os pesos saem em compile(), então acompanham a malha e os ossos.
+export function bindSkin(target: string, boneName: string | undefined, soft: number): { root: string; bound: string[]; kept: string[]; weak: string[] } {
+  const obj = find(target);
+  const root = boneName ? findBone(boneName) : skeletonFor(target);
+  const all: THREE.Mesh[] = [];
+  obj.traverse((o) => {
+    if (o instanceof THREE.Mesh) all.push(o);
+  });
+  if (!all.length) throw new Error(`"${target}" não tem nenhuma peça pra prender`);
+  // Num grupo, o que já está preso num osso só (espada na mão, olho) continua assim.
+  const loose = all.filter((m) => !m.userData.bone);
+  const use = loose.length ? loose : all;
+  for (const m of use) {
+    delete m.userData.bone;
+    m.userData.skin = { root: root.name, soft } satisfies SkinRef;
+  }
+  let bones = 0;
+  root.traverse((b) => {
+    if (b instanceof THREE.Bone) bones++;
+  });
+  const weak = bones > 1 ? use.filter((m) => corners(m.geometry) < 24).map((m) => m.name) : [];
+  return { root: root.name, bound: use.map((m) => m.name), kept: all.filter((m) => !use.includes(m)).map((m) => m.name), weak };
+}
+
 export function unbind(target: string): number {
   let n = 0;
   find(target).traverse((o) => {
-    if (o.userData.bone) {
+    if (o.userData.bone || o.userData.skin) {
       delete o.userData.bone;
+      delete o.userData.skin;
       n++;
     }
   });
@@ -822,11 +889,12 @@ export function compile(forExport = false, light = false): THREE.Scene {
   const skeletons = new Map<THREE.Bone, THREE.Skeleton>();
   const bound: THREE.Mesh[] = [];
   out.traverse((o) => {
-    if (o instanceof THREE.Mesh && o.userData.bone) bound.push(o);
+    if (o instanceof THREE.Mesh && (o.userData.bone || o.userData.skin)) bound.push(o);
   });
+  const soft = softWeights(out, bound);
 
   for (const mesh of bound) {
-    const bone = out.getObjectByName(mesh.userData.bone);
+    const bone = out.getObjectByName(mesh.userData.bone ?? mesh.userData.skin.root);
     if (!(bone instanceof THREE.Bone)) continue;
     const root = rootBone(bone);
     let skeleton = skeletons.get(root);
@@ -844,9 +912,10 @@ export function compile(forExport = false, light = false): THREE.Scene {
     const geo = mesh.geometry.clone().applyMatrix4(toHolder);
     const count = geo.getAttribute("position").count;
     const index = skeleton.bones.indexOf(bone);
-    const skinIndex = new Uint16Array(count * 4);
-    const skinWeight = new Float32Array(count * 4);
-    for (let i = 0; i < count; i++) {
+    const ready = soft.get(mesh);
+    const skinIndex = ready?.index ?? new Uint16Array(count * 4);
+    const skinWeight = ready?.weight ?? new Float32Array(count * 4);
+    for (let i = 0; i < count && !ready; i++) {
       skinIndex[i * 4] = index;
       skinWeight[i * 4] = 1;
     }
@@ -893,6 +962,38 @@ export function compile(forExport = false, light = false): THREE.Scene {
   return out;
 }
 
+// Pesos das peças com pele que dobra. As do mesmo esqueleto são calculadas juntas, pra emenda entre elas não abrir.
+function softWeights(out: THREE.Scene, bound: THREE.Mesh[]): Map<THREE.Mesh, SkinWeights> {
+  const groups = new Map<string, THREE.Mesh[]>();
+  for (const m of bound) {
+    const ref = m.userData.skin as SkinRef | undefined;
+    if (!ref || m.userData.bone || !(out.getObjectByName(ref.root) instanceof THREE.Bone)) continue;
+    const key = `${ref.root}|${ref.soft}`;
+    groups.set(key, [...(groups.get(key) ?? []), m]);
+  }
+  const done = new Map<THREE.Mesh, SkinWeights>();
+  for (const meshes of groups.values()) {
+    const ref = meshes[0].userData.skin as SkinRef;
+    const start = out.getObjectByName(ref.root) as THREE.Bone;
+    const root = rootBone(start);
+    const bones: THREE.Bone[] = [];
+    root.traverse((b) => {
+      if (b instanceof THREE.Bone) bones.push(b);
+    });
+    const own = new Set<THREE.Object3D>();
+    start.traverse((b) => own.add(b));
+    const toHolder = (root.parent ?? out).matrixWorld.clone().invert();
+    const at = bones.map((b) => ({
+      at: new THREE.Vector3().setFromMatrixPosition(b.matrixWorld).applyMatrix4(toHolder),
+      parent: bones.indexOf(b.parent as THREE.Bone),
+      active: own.has(b),
+    }));
+    const parts = meshes.map((m) => ({ geo: m.geometry, matrix: toHolder.clone().multiply(m.matrixWorld) }));
+    skinWeights(parts, at, ref.soft).forEach((w, i) => done.set(meshes[i], w));
+  }
+  return done;
+}
+
 // Medidas numa pose da animação: o que a foto não mostra (pé no chão, peça atravessando outra).
 export function describePose(animation: string, time: number, target?: string): string {
   const clip = animations.get(animation);
@@ -930,7 +1031,13 @@ function mergeSkinned(out: THREE.Scene, skeleton: THREE.Skeleton) {
   const holder = parts[0].parent!;
   if (parts.some((p) => p.parent !== holder)) return;
   // mergeGeometries exige todas indexadas ou nenhuma, com os mesmos atributos.
-  const geos = parts.map((p) => (p.geometry.index ? p.geometry.toNonIndexed() : p.geometry));
+  // Pele que dobra tem muito vértice repetido: ali vale manter o índice.
+  const indexed = parts.some((p) => p.userData.skin);
+  const geos = parts.map((p) => {
+    if (!indexed) return p.geometry.index ? p.geometry.toNonIndexed() : p.geometry;
+    if (!p.geometry.index) p.geometry.setIndex(Array.from({ length: p.geometry.getAttribute("position").count }, (_, i) => i));
+    return p.geometry;
+  });
   const merged = mergeGeometries(geos, true);
   if (!merged) return;
   const mesh = new THREE.SkinnedMesh(merged, parts.map((p) => p.material as THREE.Material));
@@ -1020,7 +1127,7 @@ export function removeHiddenFaces(target?: string): { before: number; removed: n
   const visit = (o: THREE.Object3D) => {
     // O desgaste do material inteligente é desenhado pela forma da peça: cortar faces mudaria as manchas.
     // Peça presa em osso se mexe: o que está escondido agora pode aparecer na animação.
-    if (o instanceof THREE.Bone || o.userData.bone) return;
+    if (o instanceof THREE.Bone || o.userData.bone || o.userData.skin) return;
     if (o instanceof THREE.Mesh && o.matrixWorld.determinant() > 0) {
       const m = o.material as THREE.MeshStandardMaterial;
       const geo = new THREE.BufferGeometry().setAttribute("position", o.geometry.getAttribute("position").clone());
@@ -1093,6 +1200,10 @@ function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): str
   if (obj.userData.bone) {
     const ok = scene.getObjectByName(obj.userData.bone) instanceof THREE.Bone;
     parts.push(ok ? `presa no osso ${obj.userData.bone}` : `presa no osso ${obj.userData.bone} (que não existe mais)`);
+  }
+  if (obj.userData.skin) {
+    const ok = scene.getObjectByName(obj.userData.skin.root) instanceof THREE.Bone;
+    parts.push(`pele que dobra no esqueleto ${obj.userData.skin.root}${ok ? "" : " (que não existe mais)"}`);
   }
   if (obj instanceof THREE.Mesh) {
     const m = obj.material as THREE.MeshStandardMaterial;
