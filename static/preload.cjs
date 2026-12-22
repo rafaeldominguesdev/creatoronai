@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer, webFrame, webUtils } = require("electron");
 contextBridge.exposeInMainWorld("creator", {
   onScene: (fn) => ipcRenderer.on("scene", (_e, data) => fn(data)),
   onRender: (fn) => ipcRenderer.on("render", (_e, req) => fn(req)),
+  onWork: (fn) => ipcRenderer.on("work", (_e, req) => fn(req)),
+  worked: (id, result) => ipcRenderer.send(`worked:${id}`, result),
   onActivity: (fn) => ipcRenderer.on("activity", (_e, a) => fn(a)),
   onStatus: (fn) => ipcRenderer.on("status", (_e, s) => fn(s)),
   onSelect: (fn) => ipcRenderer.on("select", (_e, name) => fn(name)),

@@ -1,5 +1,8 @@
 import { z, type ZodRawShape } from "zod";
-import { describeChange, find, freeName } from "./scene.js";
+import * as THREE from "three";
+import { compile, describeChange, find, freeName } from "./scene.js";
+import { usedPictures } from "./pictures.js";
+import { measurePieces, methodNames, reportPiece, unwrapPieces, warnPieces, type Work } from "./unwrap.js";
 import { addDecal } from "./decal.js";
 import { clearImage, imageLabels, imageUses, readImage, setImage } from "./images.js";
 
@@ -11,7 +14,7 @@ export type Define = <S extends ZodRawShape>(name: string, kind: "read" | "chang
 const vec2 = z.tuple([z.number(), z.number()]);
 const vec3 = z.tuple([z.number(), z.number(), z.number()]);
 
-export function textureTools(define: Define) {
+export function textureTools(define: Define, hooks: { work: Work }) {
   define(
     "set_image",
     "change",
@@ -67,6 +70,64 @@ export function textureTools(define: Define) {
       const pic = await readImage(path);
       const { mesh, on } = addDecal(root, { name: name ?? freeName("adesivo"), at, direction, width: size, aspect: pic.width / pic.height, rotation, picture: pic.id });
       return `Criado "${mesh.name}" colado em "${on}" (${pic.label}, ${size} x ${Number((size / (pic.width / pic.height)).toPrecision(3))} m).\n${describeChange(mesh.name)}`;
+    },
+  );
+
+  define(
+    "unwrap_uv",
+    "change",
+    "Abre a peça no plano (UV): escolhe em que lugar da imagem cai cada face, sem mudar a forma. Use antes de imagem que precisa encaixar (rótulo, detalhe assado, textura pintada fora). " +
+      "auto = corta pelas quinas, estica pouco e aproveita bem a imagem (melhor pra quase tudo); seams = corta só nas arestas de seams; box = pelos 6 lados; plane = de um lado só (quadro, placa); cylinder = rótulo em volta; sphere = bola; none = volta ao normal. " +
+      "A resposta traz as medidas: pedaços, esticamento, aproveitamento, sobreposição. Num grupo, cada peça é aberta separada. Confira com check_textures ou render_view checker true.",
+    {
+      name: z.string().describe("Peça ou grupo"),
+      method: z.enum(["auto", "seams", "box", "plane", "cylinder", "sphere", "none"]).optional().describe("Padrão: auto (ou o que a peça já usa)"),
+      layout: z.enum(["pack", "fit"]).default("pack").describe("pack = pedaços lado a lado, na mesma proporção; fit = cada pedaço ocupa a imagem inteira, um por cima do outro"),
+      axis: z.enum(["x", "y", "z"]).optional().describe("Eixo da peça pra plane (de onde olha), cylinder e sphere (em volta de qual); sem ele, o app escolhe"),
+      angle: z.number().min(5).max(85).optional().describe("Só auto: quanto a superfície pode virar dentro de um pedaço, em graus (padrão 60; menor = mais pedaços e menos esticamento)"),
+      margin: z.number().min(0).max(0.05).optional().describe("Folga entre pedaços, em fração do lado da imagem (padrão 0.006)"),
+      seams: z.array(z.tuple([z.number().int().min(0), z.number().int().min(0)])).max(20000).optional().describe("Costuras: arestas [vértice, vértice] com os números do get_mesh, onde a peça é cortada pra abrir"),
+      seam_mode: z.enum(["set", "add", "remove"]).default("set").describe("Troca as costuras da peça, junta às que já tem, ou tira estas"),
+    },
+    async ({ name, method, layout, axis, angle, margin, seams, seam_mode }) => {
+      const { names, notes } = await unwrapPieces(find(name), { method, layout, axis, angle, margin, seams, seamMode: seam_mode }, hooks.work);
+      if (method === "none") return `"${name}" voltou ao encaixe normal (${names.length} peça(s)).`;
+      const { pieces, skipped } = measurePieces(name, 12);
+      const used = find(names[0]).userData.uv.method as keyof typeof methodNames;
+      return [`"${name}" aberta (${methodNames[used]}), ${names.length} peça(s):`, ...pieces.map(reportPiece), ...(skipped ? [`e mais ${skipped} peça(s)`] : []), ...warnPieces(pieces).map((w) => `Atenção: ${w}.`), ...notes.map((w) => `Atenção: ${w}.`)].join("\n");
+    },
+  );
+
+  define(
+    "check_textures",
+    "read",
+    "Mede como as imagens caem nas peças: pedaços, esticamento, aproveitamento, sobreposição, pixels por metro, tamanho e memória, e avisa quando uma peça vai ficar mais borrada que as outras. " +
+      "Com picture true e uma peça, devolve também o desenho dela aberta no plano, em cima da imagem (vermelho = faces sobrepostas).",
+    {
+      name: z.string().optional().describe("Peça ou grupo (padrão: a cena toda)"),
+      picture: z.boolean().default(false),
+      checker: z.boolean().default(false).describe("No desenho, usa o xadrez no lugar da imagem"),
+    },
+    async ({ name, picture, checker }) => {
+      if (name) find(name);
+      const { pieces, skipped, bare } = measurePieces(name);
+      if (!pieces.length && !picture) return "Nenhuma peça usa imagem ou foi aberta com unwrap_uv.";
+      const lines = pieces.slice(0, 30).map(reportPiece);
+      if (pieces.length > 30) lines.push(`e mais ${pieces.length - 30} peça(s)`);
+      if (skipped) lines.push(`${skipped} peça(s) não medidas: peça por nome`);
+      if (bare) lines.push(`${bare} peça(s) só com cor`);
+      const memory = pieces.reduce((s, p) => s + p.memory, 0);
+      if (memory) lines.push(`Imagens: até ${(memory / 1048576).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB na placa de vídeo, sem compressão.`);
+      const warns = warnPieces(pieces);
+      lines.push(...(warns.length ? warns.map((w) => `Atenção: ${w}.`) : ["Nenhum problema encontrado."]));
+      if (!picture) return lines.join("\n");
+      const piece = name && compile().getObjectByName(name);
+      if (!(piece instanceof THREE.Mesh)) throw new Error("picture precisa do nome de uma peça, não de um grupo nem da cena");
+      const alone = new THREE.Mesh(piece.geometry, piece.material);
+      alone.name = piece.name;
+      alone.userData = piece.userData;
+      const data = await hooks.work<string>("uvmap", { scene: { ...alone.toJSON(), pictures: usedPictures(alone) }, name: piece.name, size: 768, checker });
+      return [{ type: "text", text: lines.join("\n") }, { type: "image", data, mimeType: "image/png" }];
     },
   );
 }

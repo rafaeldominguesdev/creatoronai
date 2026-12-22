@@ -4,6 +4,8 @@ import { boneHelper, frame, loadInto, makeStage, wireLights, type View } from ".
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { applyTextures } from "./textures.js";
 import { receivePictures } from "./pictures.js";
+import { showChecker } from "./checker.js";
+import { startWork } from "./work.js";
 import { packSmart } from "./light-atlas.js";
 import type { PictureSet } from "../picture-types.js";
 
@@ -17,10 +19,12 @@ export interface RenderJob {
   animation?: string;
   time?: number;
   bones?: boolean;
+  checker?: boolean;
 }
 
 // Janela escondida que tira as fotos que a IA pede.
 export function startRenderMode() {
+  startWork();
   // Exportação: monta a cena pronta, desenha as texturas e gera o .glb aqui, onde existe canvas.
   const loader = new THREE.ObjectLoader();
   window.creator.onExport(async ({ id, scene, light }) => {
@@ -108,6 +112,7 @@ export function startRenderMode() {
       await receivePictures(job.scene);
       const clips = loadInto(content, job.scene);
       applyTextures(content);
+      if (job.checker) showChecker(content);
       const ambient = (content.userData.ambient as number | undefined) ?? 1;
       stage.setAmbient(ambient);
       world.background = day.clone().lerp(new THREE.Color("#05070d"), 1 - ambient);

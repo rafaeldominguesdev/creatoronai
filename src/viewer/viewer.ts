@@ -30,6 +30,8 @@ declare global {
       onSelectAll(fn: () => void): void;
       setSelection(name: string | null): void;
       exportDialog(light?: boolean): Promise<ToolResult | null>;
+      onWork(fn: (job: { id: number; kind: string; data: any }) => void): void;
+      worked(id: number, result: unknown): void;
       chooseModel(): Promise<string | null>;
       chooseImage(): Promise<string | null>;
       filePath(file: File): string;

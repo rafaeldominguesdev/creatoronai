@@ -22,6 +22,7 @@ export interface UvRecipe {
   seams?: Seam[];
   // Metros que cabem no lado inteiro da imagem.
   metres?: number;
+  islands?: number;
   // Escolhido pelo app pra encaixar uma imagem: sai junto com ela.
   auto?: boolean;
 }
@@ -400,6 +401,9 @@ function relax(l: Local, flat: Float64Array, start: Float64Array, rounds: number
   const x = start.slice();
   const rhs = new Float64Array(n * 2);
   const r = new Float64Array(n), q = new Float64Array(n), d = new Float64Array(n), s = new Float64Array(n);
+  // Pedaço enorme já chega quase plano: poucas voltas bastam e a conta não trava o app.
+  const steps = Math.max(24, Math.min(200, 4e5 / n));
+  rounds = Math.min(rounds, Math.max(3, Math.round(6e4 / n)));
   let last = Infinity;
   for (let round = 0; round < rounds; round++) {
     rhs.fill(0);
@@ -441,7 +445,7 @@ function relax(l: Local, flat: Float64Array, start: Float64Array, rounds: number
         rz += r[i] * s[i];
       }
       r0 = rz;
-      for (let it = 0; it < 200 && rz > r0 * 1e-6 && rz > 1e-24; it++) {
+      for (let it = 0; it < steps && rz > r0 * 1e-6 && rz > 1e-24; it++) {
         let dq = 0;
         for (let i = 0; i < n; i++) {
           let sum = diag[i] * d[i];
@@ -907,6 +911,12 @@ function fill(islands: Island[]) {
 
 // Abre a peça e devolve a mesma malha (mesma ordem de triângulos) com o lugar novo na imagem.
 export function unwrapGeometry(geo: THREE.BufferGeometry, scale: THREE.Vector3, recipe: UvRecipe): { geometry: THREE.BufferGeometry; metres: number; islands: number } {
+  const { uv, ...rest } = unwrapCorners(geo, scale, recipe);
+  return { geometry: withCorners(geo, uv), ...rest };
+}
+
+// O lugar na imagem de cada canto de triângulo: dois números por canto.
+export function unwrapCorners(geo: THREE.BufferGeometry, scale: THREE.Vector3, recipe: UvRecipe): { uv: Float32Array; metres: number; islands: number } {
   const p = prepare(geo, scale, recipe.seams);
   if (!p.total) throw new Error("A peça não tem nenhuma face com área");
   let islands: Island[];
@@ -933,7 +943,7 @@ export function unwrapGeometry(geo: THREE.BufferGeometry, scale: THREE.Vector3, 
     for (let t = 0; t < p.count; t++) flat += Math.abs((uv[t * 6 + 2] - uv[t * 6]) * (uv[t * 6 + 5] - uv[t * 6 + 1]) - (uv[t * 6 + 4] - uv[t * 6]) * (uv[t * 6 + 3] - uv[t * 6 + 1])) / 2;
     metres = Math.sqrt(p.total / (flat || 1));
   }
-  return { geometry: withCorners(geo, uv), metres, islands: islands.length };
+  return { uv, metres, islands: islands.length };
 }
 
 // A mesma malha com um lugar na imagem por canto. Os pontos originais ficam na mesma ordem e os repetidos nas emendas vão pro fim:

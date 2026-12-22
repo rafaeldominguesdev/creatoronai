@@ -174,6 +174,7 @@ export interface RenderRequest {
   animation?: string;
   time?: number;
   bones?: boolean;
+  checker?: boolean;
 }
 
 export type Source = "ia" | "voce";
@@ -193,6 +194,8 @@ export interface Hooks {
   changed(source: Source): void;
   // Devolve um PNG em base64 por vista pedida.
   render(req: RenderRequest): Promise<string[]>;
+  // Conta pesada feita na janela escondida, sem travar o app.
+  work<T>(kind: string, data: unknown): Promise<T>;
   // Cada ação feita, por quem e com que resultado.
   activity(a: Activity): void;
   // Monta o .glb na janela escondida (que desenha as texturas) e grava no caminho.
@@ -1327,10 +1330,11 @@ export function createToolbox(hooks: Hooks): Toolbox {
       animation: z.string().optional().describe("Mostrar a pose desta animação"),
       time: z.number().min(0).default(0).describe("Momento da animação, em segundos"),
       bones: z.boolean().default(false).describe("Desenhar os ossos por cima"),
+      checker: z.boolean().default(false).describe("Mostra um xadrez no lugar das texturas, pra ver onde a imagem estica ou muda de tamanho"),
     },
-    async ({ views, target, width, height, animation, time, bones }) => {
+    async ({ views, target, width, height, animation, time, bones, checker }) => {
       if (animation && !animations.has(animation)) throw new Error(`Não existe animação chamada "${animation}"`);
-      const pngs = await hooks.render({ views, target, width, height, animation, time, bones });
+      const pngs = await hooks.render({ views, target, width, height, animation, time, bones, checker });
       const pose = animation ? ` (animação ${animation} em ${time}s)` : "";
       return [
         { type: "text", text: `Vistas: ${views.join(", ")}${pose}` },
@@ -1339,7 +1343,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
   );
 
-  textureTools(define);
+  textureTools(define, hooks);
 
   return { server, invoke };
 }

@@ -250,6 +250,23 @@ async function render(req: RenderRequest): Promise<string[]> {
   return result;
 }
 
+// Conta pesada (abrir malha, passar detalhe) na janela escondida.
+async function work<T>(kind: string, data: unknown): Promise<T> {
+  if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
+  await ready(renderer);
+  const id = ++renderSeq;
+  const result = new Promise<T>((res, rej) => {
+    const timer = setTimeout(() => rej(new Error("A conta passou de 5 minutos. Simplifique a malha ou diminua a imagem e tente de novo.")), 300000);
+    ipcMain.once(`worked:${id}`, (_e, out: { ok: T } | { error: string }) => {
+      clearTimeout(timer);
+      if ("error" in out) rej(new Error(out.error));
+      else res(out.ok);
+    });
+  });
+  renderer.webContents.send("work", { id, kind, data });
+  return result;
+}
+
 // O .glb é montado na janela escondida, que desenha as texturas; aqui só grava o arquivo.
 async function exportGlb(path: string, light = false) {
   if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
@@ -273,6 +290,7 @@ async function exportGlb(path: string, light = false) {
 
 const toolbox = createToolbox({
   exportGlb,
+  work,
   changed: (source) => {
     // A janela só aparece quando alguém começa a modelar, não a cada sessão nova do Claude Code.
     if (pref("autoOpen", true)) openViewer();

@@ -1380,6 +1380,7 @@ function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): str
     const tex = m.userData?.texture as TextureSpec | undefined;
     const images = describeImages(obj);
     if (images) parts.push(images);
+    if (obj.userData.uv && !obj.userData.decal) parts.push(`aberta em ${obj.userData.uv.islands ?? "?"} pedaço(s)`);
     if (tex) parts.push(`textura ${tex.kind} (${tex.color} e ${tex.color2}, ${tex.scale} m)`);
     const smart = m.userData?.smart as SmartSpec | undefined;
     const preset = smart && smartPresets[smart.preset];
