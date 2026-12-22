@@ -144,7 +144,11 @@ export function buildCollider(owner: THREE.Object3D): Collider | null {
   };
   const back2 = (g: THREE.BufferGeometry) => g.translate(mid.x, mid.y, mid.z).scale(1 / scale.x, 1 / scale.y, 1 / scale.z);
   const real = size.clone().multiply(scale).toArray();
-  const axis = real.indexOf(Math.max(...real));
+  // Personagem em pé: a cápsula é do corpo; medir os braços abertos fecharia uma passagem inteira.
+  let person = false;
+  owner.traverse((o) => (person ||= o instanceof THREE.Bone));
+  person &&= real[1] >= Math.max(...real) * 0.8;
+  const axis = person ? 1 : real.indexOf(Math.max(...real));
   const capsule = () => {
     // Raio da parte do meio e reta que sobra no eixo mais comprido.
     let r = 0;
@@ -153,6 +157,7 @@ export function buildCollider(owner: THREE.Object3D): Collider | null {
       d[axis] = 0;
       r = Math.max(r, Math.hypot(d[0], d[1], d[2]));
     }
+    if (person) r = Math.min(r, real[1] * 0.17);
     r = Math.max(r, 1e-6);
     return { r, line: Math.max(0, real[axis] - r * 2) };
   };
@@ -168,7 +173,8 @@ export function buildCollider(owner: THREE.Object3D): Collider | null {
     // Quina que sobra pra fora da ponta redonda (barril): a cápsula não serve.
     const fits = far(axis, line / 2) <= r * 1.06;
     const pill = Math.PI * r * r * line + (4 / 3) * Math.PI * r ** 3;
-    if (flat || size.x * size.y * size.z * k <= full * 1.12) shape = "box";
+    if (person) shape = "capsule";
+    else if (flat || size.x * size.y * size.z * k <= full * 1.12) shape = "box";
     else if (solid < hull!.volume * 0.5) shape = "mesh";
     else if (ball <= full * 1.25) shape = "sphere";
     else if (fits && pill <= full * 1.25) shape = "capsule";

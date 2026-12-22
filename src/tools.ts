@@ -213,6 +213,8 @@ export interface RenderRequest {
   lod?: number;
   collision?: boolean;
   checker?: boolean;
+  around?: boolean;
+  grid?: boolean;
 }
 
 export type Source = "ia" | "voce";
@@ -1540,10 +1542,12 @@ export function createToolbox(hooks: Hooks): Toolbox {
       lod: z.number().int().min(1).max(3).optional().describe("Mostrar a versão de longe deste nível nos objetos com set_lod"),
       collision: z.boolean().default(false).describe("Desenhar em arame as formas de colisão de set_collision"),
       checker: z.boolean().default(false).describe("Mostra um xadrez no lugar das texturas, pra ver onde a imagem estica ou muda de tamanho"),
+      around: z.boolean().default(false).describe("Com target: chega perto dele, mas deixa o resto da cena na foto"),
+      grid: z.boolean().default(true).describe("false tira a grade do chão, que cobre o que fica abaixo de y = 0 (água, barranco)"),
     },
-    async ({ views, target, width, height, animation, time, bones, lod, collision, checker }) => {
+    async ({ views, target, width, height, animation, time, bones, lod, collision, checker, around, grid }) => {
       if (animation && !animations.has(animation)) throw new Error(`Não existe animação chamada "${animation}"`);
-      const pngs = await hooks.render({ views, target, width, height, animation, time, bones, lod, collision, checker });
+      const pngs = await hooks.render({ views, target, width, height, animation, time, bones, lod, collision, checker, around, grid });
       const pose = animation ? ` (animação ${animation} em ${time}s)` : "";
       return [
         { type: "text", text: `Vistas: ${views.join(", ")}${pose}` },

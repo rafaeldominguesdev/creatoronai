@@ -52,6 +52,14 @@ The request was "make an ice sword with Game of Thrones style 3D details", follo
 | Light, for games | 31,807 | 17 | [espada-de-gelo-leve.glb](exemplos/espada-de-gelo-leve.glb) (0.8 MB) |
 | Light, to edit in the app | 31,807 | | [espada-de-gelo-leve.creator](exemplos/espada-de-gelo-leve.creator) (5.4 MB) |
 
+<div align="center">
+
+<img src="imagens/ponte.png" alt="Wooden bridge over a stream, with curved railings, a sign and a person waving" width="70%">
+
+<sub>Another request, done alone in 2 minutes with version 1.1: "a wooden village bridge over a stream, light enough for phones". It came out with 7,588 triangles, collision and animation.</sub>
+
+</div>
+
 ## Features
 
 | Feature | What you get |

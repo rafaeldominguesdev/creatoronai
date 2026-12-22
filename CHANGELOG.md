@@ -14,6 +14,7 @@ O que o Blender tem e serve pra fazer jogo, leve e operável pela IA.
 ### Otimização
 - "O que está pesado?": nota pra celular e PC, com conserto num clique.
 - Versões de longe (LOD) e colisão que chegam prontas na Godot.
+- A colisão de um personagem mede o corpo, sem os braços abertos.
 - Imagens comprimidas (WebP), peças iguais dividindo a mesma malha e janela que só redesenha quando algo muda.
 
 ### Texturas

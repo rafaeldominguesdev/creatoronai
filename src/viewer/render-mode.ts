@@ -29,6 +29,8 @@ export interface RenderJob {
   lod?: number;
   collision?: boolean;
   checker?: boolean;
+  around?: boolean;
+  grid?: boolean;
 }
 
 // Janela escondida que tira as fotos que a IA pede.
@@ -142,10 +144,12 @@ export function startRenderMode() {
         const found = content.getObjectByName(job.target);
         if (!found) throw new Error(`Não existe objeto chamado "${job.target}"`);
         subject = found;
+      }
+      if (job.target && !job.around) {
         // Só o alvo aparece; o resto sairia na frente da câmera.
         content.traverse((o) => (o.visible = false));
-        found.traverseAncestors((o) => (o.visible = true));
-        found.traverse((o) => (o.visible = true));
+        subject.traverseAncestors((o) => (o.visible = true));
+        subject.traverse((o) => (o.visible = true));
         // As luzes de fora continuam iluminando o alvo; as peças que as seguram vão pra uma camada que a câmera não vê.
         content.traverse((o) => {
           if (!(o instanceof THREE.Light)) return;
@@ -166,7 +170,7 @@ export function startRenderMode() {
         const inside = new Set<string>();
         subject.traverse((o) => inside.add(o.name));
         const levels = previewLevel(content, world, job.lod);
-        for (const m of levels) if (job.target && !inside.has(m.userData.preview)) m.visible = false;
+        for (const m of levels) if (job.target && !job.around && !inside.has(m.userData.preview)) m.visible = false;
         extra.push(...levels);
       }
       if (job.collision) {
@@ -179,6 +183,7 @@ export function startRenderMode() {
 
       renderer.setSize(job.width, job.height, false);
       camera.aspect = job.width / job.height;
+      grid.visible = job.grid !== false;
       const pngs: string[] = [];
       for (const view of job.views) {
         frame(camera, box, view);

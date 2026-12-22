@@ -50,6 +50,14 @@ O pedido foi "faz uma espada de gelo, com detalhes 3D no estilo Game of Thrones"
 | Leve, pro jogo | 31.807 | 17 | [espada-de-gelo-leve.glb](exemplos/espada-de-gelo-leve.glb) (0,8 MB) |
 | Leve, pra editar no app | 31.807 | | [espada-de-gelo-leve.creator](exemplos/espada-de-gelo-leve.creator) (5,4 MB) |
 
+<div align="center">
+
+<img src="imagens/ponte.png" alt="Ponte de madeira sobre um riacho, com guarda-corpo em curva, placa e uma pessoa acenando" width="70%">
+
+<sub>Outro pedido, feito sozinho em 2 minutos com a versão 1.1: "uma ponte de madeira de vila sobre um riacho, leve pra celular". Saiu com 7.588 triângulos, colisão e animação.</sub>
+
+</div>
+
 ## O que ele faz
 
 | Recurso | O que você encontra |

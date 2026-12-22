@@ -116,5 +116,24 @@ await must("shape_key", { name: "barro", op: "add", key: "incha", value: 0, move
 await must("sculpt_strokes", { strokes: [stroke] });
 assert.match(await must("describe_scene", { target: "barro" }), /incha/);
 
+// Foto de perto com o resto em volta, sem grade; cápsula da pessoa não mede os braços.
+await must("new_project");
+await must("add_prefab", { kind: "person", name: "ana" });
+await must("add_shape", { name: "agua", shape: { type: "box", width: 8, height: 0.2, depth: 8 }, position: [0, -0.3, 0], color: "#3a7bd5" });
+const photo = async (args: object) => (await app.call("render_view", { views: ["iso"], width: 256, height: 256, ...args })).content[1].data as string;
+const shots = await Promise.all([photo({ target: "ana_cabelo" }), photo({ target: "ana_cabelo", around: true }), photo({}), photo({ grid: false })]);
+assert.equal(new Set(shots).size, 4);
+await must("set_collision", { names: ["ana"], shape: "auto" });
+const { buildCollider } = await import("../src/collision.js");
+const { default: _, ...THREE } = (await import("three")) as any;
+const body = new THREE.Group();
+body.add(new THREE.Bone(), new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.7, 0.3)), new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.1, 0.1)));
+body.userData.collision = { shape: "auto" };
+const pill = buildCollider(body)!;
+pill.geometry.computeBoundingBox();
+assert.equal(pill.shape, "capsule");
+assert.ok(pill.geometry.boundingBox!.max.x < 0.35 && pill.geometry.boundingBox!.max.y > 0.84, "cápsula do corpo, sem os braços");
+await app.shoot("pessoa-perto", { views: ["iso"], target: "ana_cabelo", around: true, grid: false, width: 500, height: 500 });
+
 await client.close();
 console.log("ok: funções juntas na mesma peça");
