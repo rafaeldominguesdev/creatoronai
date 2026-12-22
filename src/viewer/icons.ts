@@ -9,6 +9,7 @@ const paths: Record<string, string> = {
   wire: '<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="3.5" ry="8"/><path d="M4 12h16"/>',
   xray: '<circle cx="12" cy="12" r="8" stroke-dasharray="2.2 2.4"/><circle cx="12" cy="12" r="3"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+  scatter: '<circle cx="6" cy="7" r="2.4"/><circle cx="17" cy="5" r="1.8"/><circle cx="12" cy="13" r="2.8"/><circle cx="20" cy="15" r="1.6"/><circle cx="5" cy="18" r="1.8"/><circle cx="15" cy="20" r="1.6"/>',
   tree: '<path d="M8 19a4 4 0 0 1-2.24-7.32A3.5 3.5 0 0 1 9 6.03V6a3 3 0 1 1 6 0v.04a3.5 3.5 0 0 1 3.24 5.65A4 4 0 0 1 16 19Z"/><path d="M12 19v3"/>',
   pine: '<path d="m17 14 3 3.3a1 1 0 0 1-.7 1.7H4.7a1 1 0 0 1-.7-1.7L7 14h-.3a1 1 0 0 1-.7-1.7L9 9h-.2A1 1 0 0 1 8 7.3L12 3l4 4.3a1 1 0 0 1-.8 1.7H15l3 3.3a1 1 0 0 1-.7 1.7H17Z"/><path d="M12 22v-3"/>',
   rock: '<path d="M4 19 7 9l5-4 6 3 2 11Z"/><path d="m7 9 4 4 7-5M11 13l-2 6"/>',

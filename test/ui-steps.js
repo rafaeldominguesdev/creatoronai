@@ -572,5 +572,31 @@
   await window.creator.invoke("undo", {});
   await wait(300);
 
+  // Espalhar: abre pela Biblioteca, escolhe a quantidade, espalha e troca por outra combinação.
+  await window.creator.invoke("new_project", { discard: true });
+  await window.creator.invoke("add_shape", { name: "campo", shape: { type: "plane", width: 30, depth: 30, segments: 60 } });
+  await window.creator.invoke("add_detail", { name: "campo", amount: 1.2, frequency: 0.08 });
+  await wait(300);
+  document.querySelector('.tabs [data-tab="library"]').click();
+  $("#lib-scatter").click();
+  await wait(100);
+  check("Espalhar abre e já escolhe o terreno", !$("#scatter-panel").hidden && $("#scatter-panel [data-where]").value === "campo");
+  const slide = $('#scatter-panel [data-range="n:tree"]');
+  slide.value = "12";
+  slide.dispatchEvent(new Event("input", { bubbles: true }));
+  check("o botão conta os itens", $('#scatter-panel [data-do="go"]').textContent === "Espalhar 22 itens", $('#scatter-panel [data-do="go"]').textContent);
+  $('#scatter-panel [data-do="go"]').click();
+  await wait(900);
+  const where1 = [...(await text("describe_scene", { target: "espalhados", levels: 1 })).matchAll(/pos \[([^\]]+)\]/g)].map((m) => m[1]);
+  check("12 árvores e 10 pedras no grupo, selecionado", where1.length === 23 && $("#sel-name").textContent === "espalhados" && $("#toast").textContent.startsWith("Pronto: 22 itens"), `${where1.length} ${$("#toast").textContent}`);
+  $('#scatter-panel [data-do="again"]').click();
+  await wait(900);
+  const where2 = [...(await text("describe_scene", { target: "espalhados", levels: 1 })).matchAll(/pos \[([^\]]+)\]/g)].map((m) => m[1]);
+  check("outra combinação troca a anterior", where2.length === 23 && where2.join() !== where1.join() && !(await text("describe_scene", { levels: 0 })).includes("espalhados.001"));
+  key("Escape");
+  await wait(100);
+  check("Esc fecha o painel", $("#scatter-panel").hidden);
+  document.querySelector('.tabs [data-tab="scene"]').click();
+
   return checks;
 })();

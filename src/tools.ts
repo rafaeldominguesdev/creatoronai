@@ -231,7 +231,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
 
   function summarize(name: string, args: any, out?: unknown): string {
     const created = typeof out === "string" ? /^(?:Grupo |Osso |Criado )?"([^"]+)"/.exec(out)?.[1] : undefined;
-    const target = (name.startsWith("add_") || name === "duplicate_object" ? created : undefined) ?? args?.name ?? args?.target ?? args?.newName ?? args?.path ?? "";
+    const target = (name.startsWith("add_") || name === "duplicate_object" || name === "scatter" ? created : undefined) ?? args?.name ?? (name === "scatter" ? args?.replace ?? "" : args?.target) ?? args?.newName ?? args?.path ?? "";
     return target ? `${name} ${target}` : name;
   }
 

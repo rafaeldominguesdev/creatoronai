@@ -7,6 +7,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { OutlinePass } from "three/examples/jsm/postprocessing/OutlinePass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { createFocus } from "./focus.js";
+import { createScatterPanel } from "./scatter-panel.js";
 import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
 import { applyTextures, textureKinds } from "./textures.js";
@@ -220,6 +221,7 @@ export function startEditor() {
     renderOutliner();
     renderProps();
     renderSelBar();
+    if (!fromMain) scatterPanel.render();
   }
   const current = () => (all ? "*" : selected);
 
@@ -465,6 +467,7 @@ export function startEditor() {
     select(selection ?? (all ? "*" : selected && obj(selected) ? selected : null), true);
     renderHistory();
     renderCount();
+    scatterPanel.render();
   });
 
   window.creator.onSelect((name) => select(name, true));
@@ -1105,7 +1108,8 @@ export function startEditor() {
     `<button role="menuitem" data-add="group"><span class="ic">${icon("group", 15)}</span>Grupo<span class="hint">junta peças</span></button>` +
     `<button role="menuitem" data-add="bone"><span class="ic">${icon("bone", 15)}</span>Osso<span class="hint">pra animar</span></button>` +
     `<div class="msep"></div>` +
-    `<button role="menuitem" data-add="library"><span class="ic">${icon("library", 15)}</span>Modelos prontos<span class="hint">biblioteca</span></button>`;
+    `<button role="menuitem" data-add="library"><span class="ic">${icon("library", 15)}</span>Modelos prontos<span class="hint">biblioteca</span></button>` +
+    `<button role="menuitem" data-add="scatter"><span class="ic">${icon("scatter", 15)}</span>Espalhar<span class="hint">vários de uma vez</span></button>`;
 
   function openMenu(x: number, y: number) {
     menu.hidden = false;
@@ -1126,6 +1130,7 @@ export function startEditor() {
     closeMenu();
     const what = b.dataset.add!;
     if (what === "library") openLibrary();
+    else if (what === "scatter") scatterPanel.open();
     else if (what === "group") void addGroup();
     else if (what === "bone") void addBone();
     else void addShape(Number(what));
@@ -1162,6 +1167,7 @@ export function startEditor() {
   ];
   $("library").innerHTML =
     `<p class="lib-note">Peças normais, dá pra editar depois. Variam a cada vez.</p>` +
+    `<button class="btn lib-scatter" id="lib-scatter">${icon("scatter", 15)}Espalhar vários de uma vez</button>` +
     library.map(([kind, label, ic]) => `<button class="lib-item" data-prefab="${kind}"><span class="ic">${icon(ic, 22)}</span>${label}</button>`).join("");
   let prefabSeed = Math.floor(Math.random() * 1000);
   $("library").addEventListener("click", async (e) => {
@@ -1177,6 +1183,8 @@ export function startEditor() {
     const n = createdName(res);
     if (n) select(n);
   });
+  const scatterPanel = createScatterPanel({ content, library, run, created: createdName, selected: () => obj(selected), select, look: (n) => focusOn(n), toast });
+  $("lib-scatter").addEventListener("click", () => scatterPanel.open());
   function openLibrary() {
     document.querySelector<HTMLButtonElement>('.tabs [data-tab="library"]')!.click();
   }
@@ -1561,6 +1569,7 @@ export function startEditor() {
     set_texture: "texturizando",
     set_smart_material: "pintando",
     add_prefab: "montando",
+    scatter: "espalhando",
     edit_mesh: "editando",
     get_mesh: "lendo a malha de",
   };
@@ -1674,6 +1683,7 @@ export function startEditor() {
     set_texture: "texturizou",
     set_smart_material: "aplicou material em",
     add_prefab: "montou",
+    scatter: "espalhou",
     edit_mesh: "editou a malha de",
     get_mesh: "leu a malha de",
   };
@@ -1806,6 +1816,7 @@ export function startEditor() {
     if (e.key === "Escape") {
       if (focus.active) return focus.exit();
       closeMenu();
+      if (scatterPanel.isOpen) return scatterPanel.close();
       $("conn-pop").hidden = true;
       return select(null);
     }
