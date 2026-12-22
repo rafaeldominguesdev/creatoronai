@@ -495,3 +495,4 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .tut-top button, .tut-skip { padding: 2px 0; border: 0; background: none; color: var(--text-3); }
 .tut-top button:hover, .tut-skip:hover { color: var(--text); }
 .tutorial-spot { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; border: 2px solid var(--accent); border-radius: var(--r-2); }
+.paint-size input { accent-color: var(--accent); }
