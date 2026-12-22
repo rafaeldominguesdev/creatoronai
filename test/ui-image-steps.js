@@ -9,7 +9,7 @@
     for (const end = Date.now() + ms; Date.now() < end; await wait(80)) if (await ok()) return true;
     return false;
   };
-  const file = decodeURIComponent(new URL("../out/ui-imagem.png", location.href).pathname);
+  const file = "PASTA_OUT/ui-imagem.png";
   const set = (id, value) => {
     const el = $(id);
     el.value = value;

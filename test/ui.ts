@@ -13,7 +13,7 @@ async function steps(file: string): Promise<{ ok: boolean; name: string; detail:
   // Pasta de dados própria: os ajustes que o teste muda não vazam pro app de quem roda.
   const userData = mkdtempSync(join(tmpdir(), "creatoronai-ui-"));
   const script = join(userData, "roteiro.js");
-  writeFileSync(script, readFileSync(resolve(file), "utf8").replace("setTimeout(r, ms)", `setTimeout(r, ms * ${slow})`));
+  writeFileSync(script, readFileSync(resolve(file), "utf8").replace("setTimeout(r, ms)", `setTimeout(r, ms * ${slow})`).replace("PASTA_OUT", resolve("out")));
   const child = spawn(bin ?? "node_modules/.bin/electron", bin ? [] : ["dist/main.js"], {
     stdio: ["ignore", "ignore", "pipe"],
     env: { ...process.env, CREATORONAI_UI_SCRIPT: script, CREATORONAI_VIEWER_HIDDEN: "1", CREATORONAI_USER_DATA: userData },
