@@ -1,9 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, shell } from "electron";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, join } from "node:path";
 import { readFile, rm, writeFile } from "node:fs/promises";
-import { existsSync, fstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, fstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
 import { countMeshes, exportSnapshot, find, historyState, lightStats, scene, snapshot, writeGlb } from "./scene.js";
 import { onlyNew } from "./geomcache.js";
@@ -20,6 +20,24 @@ app.setName("CreatorOnAI");
 if (process.env.CREATORONAI_USER_DATA) app.setPath("userData", process.env.CREATORONAI_USER_DATA);
 // Sem janela visível: usado nos testes.
 const headless = process.env.CREATORONAI_HEADLESS === "1";
+const testing = headless || process.env.CREATORONAI_VIEWER_HIDDEN === "1" || !!process.env.CREATORONAI_UI_SCRIPT;
+
+// Erro inesperado vai pro arquivo erros.log, sem abrir a janela de erro do Electron na tela da pessoa.
+function logError(err: unknown) {
+  const text = err instanceof Error ? (err.stack ?? err.message) : String(err);
+  try {
+    mkdirSync(app.getPath("userData"), { recursive: true });
+    appendFileSync(join(app.getPath("userData"), "erros.log"), `${new Date().toISOString()} ${text}\n`);
+  } catch {
+    // Sem onde gravar: segue pro stderr.
+  }
+  process.stderr.write(`ERRO ${text}\n`);
+  if (testing) app.exit(1);
+}
+process.on("uncaughtException", logError);
+process.on("unhandledRejection", logError);
+// Queda durante teste não chama o aviso do macOS.
+if (testing) crashReporter.start({ uploadToServer: false, ignoreSystemCrashHandler: true });
 
 // O Claude Code fala com o app por um pipe; aberto pelo Finder, a entrada é /dev/null e não há IA do outro lado.
 const stdin = fstatSync(0);
