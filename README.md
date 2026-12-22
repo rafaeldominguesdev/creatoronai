@@ -8,6 +8,8 @@
 
 **Português** · [English](README.en.md)
 
+[![Testes](https://github.com/rafaeldominguesdev/creatoronai/actions/workflows/testes.yml/badge.svg)](https://github.com/rafaeldominguesdev/creatoronai/actions/workflows/testes.yml) [![Versão](https://img.shields.io/github/v/release/rafaeldominguesdev/creatoronai?label=vers%C3%A3o&color=ff5b1f)](https://github.com/rafaeldominguesdev/creatoronai/releases/latest) [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-3a3a40)](LICENSE)
+
 Você pede "faz uma espada low-poly pro meu jogo". O Claude monta as peças, tira fotos pra conferir, corrige o que ficou errado e entrega um `.glb` que abre na Godot e na Unity. Enquanto isso, uma janela no estilo do Blender mostra tudo ao vivo, e você também pode modelar junto, na mão.
 
 **Electron** &nbsp; · &nbsp; **three.js** &nbsp; · &nbsp; **TypeScript** &nbsp; · &nbsp; **MCP** &nbsp; · &nbsp; **glTF / .glb** &nbsp; · &nbsp; **macOS**
@@ -95,7 +97,19 @@ O pedido foi "faz uma espada de gelo, com detalhes 3D no estilo Game of Thrones"
 
 ## Como executar
 
-Precisa de um **Mac com Apple Silicon**, **Node.js 22 ou mais novo** e o **Claude Code**.
+Precisa de um **Mac com Apple Silicon** e do **Claude Code**. Pra gerar do código, também do **Node.js 22 ou mais novo**.
+
+### Baixar pronto
+
+1. Baixe o `.zip` da [última versão](https://github.com/rafaeldominguesdev/creatoronai/releases/latest), abra e arraste o **CreatorOnAI** pra pasta Aplicativos.
+2. Abra o app. Ele não tem assinatura paga da Apple, então o macOS bloqueia na primeira vez: vá em **Ajustes do Sistema > Privacidade e Segurança** e clique em **Abrir Mesmo Assim**.
+3. Ligue no Claude Code:
+   ```sh
+   claude mcp add creatoronai --scope user -- /Applications/CreatorOnAI.app/Contents/MacOS/CreatorOnAI
+   ```
+4. Numa sessão nova do Claude Code, peça um modelo. A janela abre quando ele começa a modelar.
+
+### Gerar do código
 
 1. Clone o repositório e instale as dependências:
    ```sh
@@ -196,6 +210,12 @@ Os `.glb` passam pelo validador oficial do glTF. `CREATORONAI_HEADLESS=1` roda s
 
 Funciona no Mac. Uma sessão real do Claude Code fez sozinha uma espada e um personagem andando, e os dois abriram na Godot. Ainda falta testar os arquivos na Unity. A ideia original e as decisões ficam no [NORTE.md](NORTE.md).
 
-## Licença
+## Contribuir
+
+Veja o [guia de contribuição](CONTRIBUTING.md) e o [histórico de mudanças](CHANGELOG.md). Erros e ideias vão nas [issues](https://github.com/rafaeldominguesdev/creatoronai/issues).
+
+## Autoria e licença
+
+Projeto original de **[Rafael Domingues](https://github.com/rafaeldominguesdev)**. Se você copiar ou modificar, mantenha o aviso de autoria e use outro nome e outra logo; veja o [NOTICE.md](NOTICE.md).
 
 [MIT](LICENSE): pode usar, modificar e distribuir, mantendo o aviso de autoria.

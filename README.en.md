@@ -8,6 +8,8 @@
 
 [Português](README.md) · **English**
 
+[![Testes](https://github.com/rafaeldominguesdev/creatoronai/actions/workflows/testes.yml/badge.svg)](https://github.com/rafaeldominguesdev/creatoronai/actions/workflows/testes.yml) [![Version](https://img.shields.io/github/v/release/rafaeldominguesdev/creatoronai?label=version&color=ff5b1f)](https://github.com/rafaeldominguesdev/creatoronai/releases/latest) [![License MIT](https://img.shields.io/badge/license-MIT-3a3a40)](LICENSE)
+
 You ask "make a low-poly sword for my game". Claude builds the parts, takes pictures to check its work, fixes what went wrong and hands you a `.glb` for Godot and Unity. Meanwhile, a Blender-style window shows everything live, and you can model by hand alongside it.
 
 **Electron** &nbsp; · &nbsp; **three.js** &nbsp; · &nbsp; **TypeScript** &nbsp; · &nbsp; **MCP** &nbsp; · &nbsp; **glTF / .glb** &nbsp; · &nbsp; **macOS**
@@ -97,7 +99,19 @@ The request was "make an ice sword with Game of Thrones style 3D details", follo
 
 ## Getting started
 
-You need a **Mac with Apple Silicon**, **Node.js 22 or newer** and **Claude Code**.
+You need a **Mac with Apple Silicon** and **Claude Code**. Building from source also needs **Node.js 22 or newer**.
+
+### Download the app
+
+1. Download the `.zip` from the [latest release](https://github.com/rafaeldominguesdev/creatoronai/releases/latest), open it and drag **CreatorOnAI** to the Applications folder.
+2. Open the app. It has no paid Apple signature, so macOS blocks it the first time: go to **System Settings > Privacy & Security** and click **Open Anyway**.
+3. Connect it to Claude Code:
+   ```sh
+   claude mcp add creatoronai --scope user -- /Applications/CreatorOnAI.app/Contents/MacOS/CreatorOnAI
+   ```
+4. In a new Claude Code session, ask for a model. The window opens when it starts modeling.
+
+### Build from source
 
 1. Clone the repository and install the dependencies:
    ```sh
@@ -199,6 +213,12 @@ The `.glb` files go through the official glTF validator. `CREATORONAI_HEADLESS=1
 
 It works on Mac. A real Claude Code session made a sword and a walking character on its own, and both opened in Godot. The files still need to be tested in Unity. The original idea and the decisions are in [NORTE.md](NORTE.md) (in Portuguese).
 
-## License
+## Contributing
+
+See the [contributing guide](CONTRIBUTING.md) and the [changelog](CHANGELOG.md) (in Portuguese). Bugs and ideas go in the [issues](https://github.com/rafaeldominguesdev/creatoronai/issues).
+
+## Authorship and license
+
+Original project by **[Rafael Domingues](https://github.com/rafaeldominguesdev)**. If you copy or modify it, keep the copyright notice and use a different name and logo; see [NOTICE.md](NOTICE.md).
 
 [MIT](LICENSE): you can use, modify and distribute it, as long as you keep the copyright notice.
