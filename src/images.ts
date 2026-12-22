@@ -154,6 +154,11 @@ export function clearImage(root: THREE.Object3D, use: ImageUse | "all"): string[
     const old = picturesOf(o);
     if (!old) continue;
     if (use === "all") {
+      // Encaixe que só servia pra essas imagens sai junto.
+      if (!old.place && !o.userData.uv) {
+        o.geometry = new THREE.BufferGeometry().copy(o.geometry);
+        boxUV(o.geometry);
+      }
       dropPictures(o);
       const { pictures: _p, ...rest } = materialOf(o).userData;
       materialOf(o).userData = rest;

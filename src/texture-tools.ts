@@ -4,6 +4,7 @@ import { compile, describeChange, find, freeName } from "./scene.js";
 import { usedPictures } from "./pictures.js";
 import { measurePieces, methodNames, reportPiece, unwrapPieces, warnPieces, type Work } from "./unwrap.js";
 import { addDecal } from "./decal.js";
+import { passDetail } from "./detail.js";
 import { clearImage, imageLabels, imageUses, readImage, setImage } from "./images.js";
 
 // Ferramentas de imagem, encaixe (UV) e detalhe passado de uma peça pra outra.
@@ -128,6 +129,36 @@ export function textureTools(define: Define, hooks: { work: Work }) {
       alone.userData = piece.userData;
       const data = await hooks.work<string>("uvmap", { scene: { ...alone.toJSON(), pictures: usedPictures(alone) }, name: piece.name, size: 768, checker });
       return [{ type: "text", text: lines.join("\n") }, { type: "image", data, mimeType: "image/png" }];
+    },
+  );
+
+  define(
+    "bake_detail",
+    "change",
+    "Passa o detalhe de uma peça ou grupo pesado (escamas, parafusos, rachaduras, relevo, cores, materiais) pra imagens de uma peça leve: ela fica com a cara da pesada e poucos triângulos, pronta pra jogo. " +
+      "Com triangles, o app faz a versão leve sozinho (uma malha só), abre no plano e assa. Com to, usa uma peça leve sua, com a mesma forma, no mesmo lugar ou ao lado. " +
+      "O relevo sai no padrão da Godot e do glTF (verde pra cima). A versão nova fica ao lado da pesada, ou no lugar dela com replace true. Compare as duas com render_view.",
+    {
+      from: z.string().describe("Peça ou grupo pesado"),
+      triangles: z.number().int().min(20).max(200000).optional().describe("Triângulos da versão leve (objeto pequeno 500 a 2000, principal 3000 a 10000)"),
+      to: z.string().optional().describe("Peça leve que já existe, em vez de triangles"),
+      size: z.union([z.literal(256), z.literal(512), z.literal(1024), z.literal(2048), z.literal(4096)]).default(1024).describe("Lado das imagens em pixels"),
+      maps: z.array(z.enum(["normal", "ao", "color", "surface"])).min(1).default(["normal", "ao", "color", "surface"]).describe("normal = relevo, ao = sombra nos cantos, color = cor e brilho, surface = aspereza e metal"),
+      distance: z.number().positive().optional().describe("Até quantos metros da leve procurar a pesada (padrão: medido). Aumente se faltar detalhe, diminua se pegar detalhe da parte vizinha"),
+      replace: z.boolean().default(false).describe("Só com triangles: apaga a pesada e põe a leve no lugar, com o mesmo nome"),
+      name: z.string().optional().describe("Nome da versão leve (padrão: o da pesada com _leve)"),
+    },
+    async ({ from, triangles, to, size, maps, distance, replace, name }) => {
+      const r = await passDetail({ from, triangles, to, size, maps, distance, replace, name }, hooks.work);
+      const n = (v: number) => v.toLocaleString("pt-BR", { maximumSignificantDigits: 3 });
+      const notes = [...r.notes];
+      if (r.missed > 0.03) notes.push(`${Math.round(r.missed * 100)}% da superfície não achou a pesada na distância de ${n(r.distance)} m: aumente distance ou os triângulos`);
+      return [
+        `${to ? "" : "Criado "}"${r.name}" ${to ? "recebeu" : "com"} o detalhe de "${from}": ${r.before.toLocaleString("pt-BR")} triângulos viraram ${r.after.toLocaleString("pt-BR")} (${n(r.before / r.after)} vezes menos), imagens de ${size} px somando ${n(r.bytes / 1048576)} MB.`,
+        `Procurou até ${n(r.distance)} m; a superfície difere ${n(r.bend)}° em média, que agora estão no relevo.${r.dropped ? ` ${r.dropped} pedaço(s) miúdo(s) viraram só imagem.` : ""}${r.aside ? " Está ao lado da original." : ""}`,
+        ...notes.map((w) => `Atenção: ${w}.`),
+        describeChange(r.name),
+      ].join("\n");
     },
   );
 }

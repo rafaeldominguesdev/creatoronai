@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { unwrapCorners } from "../uv.js";
+import { bakeDetail } from "./detail-bake.js";
 import { receivePictures } from "./pictures.js";
 import { applyTextures } from "./textures.js";
 import { checkerCanvas } from "./checker.js";
@@ -17,6 +18,13 @@ export function toGeometry(g: { position: Float32Array; normal: Float32Array; in
 
 const jobs: Record<string, (data: any) => unknown> = {
   unwrap: ({ geometry, scale, recipe }) => unwrapCorners(toGeometry(geometry), new THREE.Vector3(...scale), recipe),
+
+  async bake({ high, low, matrix, shift, ...rest }) {
+    await receivePictures(high);
+    const root = new THREE.ObjectLoader().parse(high);
+    applyTextures(root);
+    return bakeDetail({ ...rest, high: root, low: toGeometry(low), matrix: new THREE.Matrix4().fromArray(matrix), shift: new THREE.Vector3().fromArray(shift) });
+  },
 
   // Foto da peça aberta no plano, com a imagem dela (ou o xadrez) no fundo.
   async uvmap({ scene, name, size, checker }) {

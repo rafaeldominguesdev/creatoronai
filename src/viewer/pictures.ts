@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { addTangents } from "./tangents.js";
 import type { Picture, PictureSet, PictureUse } from "../picture-types.js";
 
 // Imagens dos modelos importados: chegam junto com a cena, uma vez cada, e viram texturas aqui.
@@ -93,7 +94,11 @@ export function applyPictures(root: THREE.Object3D) {
       put(set.emissive, true, (t) => (m.emissiveMap = t));
       put(set.ao, false, (t) => (m.aoMap = t));
       const bump = set.normalScale ?? 1;
-      if (set.normal) m.normalScale.set(bump, set.greenDown ? bump : -bump);
+      // Detalhe assado foi medido com estas tangentes: sem elas o relevo sairia com emendas.
+      if (set.baked && set.normal && o.geometry.getAttribute("uv")) {
+        if (!o.geometry.getAttribute("tangent")) addTangents(o.geometry, "all");
+        m.normalScale.set(bump, bump);
+      } else if (set.normal) m.normalScale.set(bump, set.greenDown ? bump : -bump);
     }
   });
   for (const [key, t] of textures) {
