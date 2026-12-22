@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld("creator", {
   setSelection: (name) => ipcRenderer.send("selection", name),
   exportDialog: (light) => ipcRenderer.invoke("export-dialog", light),
   chooseModel: () => ipcRenderer.invoke("choose-model"),
+  chooseImage: () => ipcRenderer.invoke("choose-image"),
   filePath: (file) => webUtils.getPathForFile(file),
   onImport: (fn) => ipcRenderer.on("import", () => fn()),
   getPrefs: () => ipcRenderer.invoke("prefs-get"),

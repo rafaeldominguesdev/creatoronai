@@ -85,6 +85,8 @@ const paths: Record<string, string> = {
   cut: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="4.5" stroke-dasharray="2.4 2"/>',
   join: '<path d="M9 4H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h4v3a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-4V6a2 2 0 0 0-2-2Z"/>',
   common: '<rect x="3" y="3" width="12" height="12" rx="2" opacity=".45"/><rect x="9" y="9" width="12" height="12" rx="2" opacity=".45"/><path d="M9 9h6v6H9z" fill="currentColor" fill-opacity=".35"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-4-4L6 21"/>',
+  sticker: '<path d="M15 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/>',
   mirror: '<path d="M12 3v18" stroke-dasharray="2 2.5"/><path d="M9 6 3 18h6ZM15 6l6 12h-6Z"/>',
 };
 

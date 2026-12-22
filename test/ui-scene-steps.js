@@ -228,7 +228,7 @@
     return e.defaultPrevented;
   };
   check("arrastar um arquivo mostra onde soltar", drag("dragover", "a.glb") && !$("#drop-veil").hidden);
-  check("arquivo que não é modelo é recusado com explicação", drag("drop", "foto.jpg") && $("#drop-veil").hidden && $("#toast").textContent.includes("não é um modelo"), $("#toast").textContent);
+  check("arquivo que não é modelo é recusado com explicação", drag("drop", "texto.txt") && $("#drop-veil").hidden && $("#toast").textContent.includes("Solte um modelo"), $("#toast").textContent);
   // Aba Esqueleto: prender e soltar a pele com um clique.
   await window.creator.invoke("new_project", {});
   await window.creator.invoke("add_group", { name: "boneco" });

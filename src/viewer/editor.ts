@@ -19,6 +19,7 @@ import { createCut } from "./cut.js";
 import { createTutorial } from "./tutorial.js";
 import { createPainter } from "./painter.js";
 import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.js";
+import { createImages, imageHtml } from "./image-panel.js";
 import { createImport } from "./import-ui.js";
 import { receivePictures } from "./pictures.js";
 import { fieldStep, isLength, openSettings, prefs, shown, startSettings, stored, unitTag, type Unit } from "./settings.js";
@@ -216,6 +217,9 @@ export function startEditor() {
     mixer?.stopAllAction();
   }
   const cut = createCut({ run: (t, a) => run(t, a), toast: (t, e) => toast(t, e), obj: (n) => obj(n), select: (n) => select(n), changed: () => renderSelBar() });
+
+  const images = createImages({ run: (t, a) => run(t, a), toast: (t, e) => toast(t, e), select: (n) => select(n), canvas: renderer.domElement, host: $("canvas-host"), camera: () => camera, content });
+  Object.assign(window, { __images: images });
 
   // Ações: sempre pelas mesmas ferramentas da IA.
   async function run(tool: string, args: Record<string, unknown> = {}): Promise<ToolResult | null> {
@@ -874,6 +878,7 @@ export function startEditor() {
           `</div></div>`,
       );
     }
+    parts.push(imageHtml(o));
     parts.push(rigHtml(o, rigCtx));
 
     if (o instanceof THREE.Mesh) parts.push(cut.html());
@@ -891,6 +896,7 @@ export function startEditor() {
     body.innerHTML = parts.join("");
     renderPtabs();
     wireProps(o);
+    images.wire(o, renderProps);
     if (isLight(o)) wireLightPanel(o, run);
     if (editing) edit.wirePanel(body);
     else wireMesh(o);
@@ -1030,7 +1036,7 @@ export function startEditor() {
       return smartRows + `<div class="prow"><span class="lbl">Textura</span><select class="sel" id="p-tex"><option value="none" selected>Nenhuma</option>${textureKinds.map((k) => `<option value="${k}">${textureNames[k] ?? k}</option>`).join("")}</select></div>`;
     }
     const tex = m.userData?.texture as { kind: string; color: string; color2: string; scale: number; bump: number } | undefined;
-    const picture = m.userData?.pictures ? `<option value="picture" selected>Imagem do arquivo</option>` : "";
+    const picture = m.userData?.pictures ? `<option value="picture" selected>Imagem</option>` : "";
     const options = `${picture}<option value="none">Nenhuma</option>${textureKinds.map((k) => `<option value="${k}" ${tex?.kind === k ? "selected" : ""}>${textureNames[k] ?? k}</option>`).join("")}`;
     let rows = `<div class="prow"><span class="lbl">Textura</span><select class="sel" id="p-tex">${options}</select></div>`;
     if (tex) {
@@ -1429,6 +1435,7 @@ export function startEditor() {
   const scatterPanel = createScatterPanel({ content, library, run, created: createdName, selected: () => obj(selected), select, look: (n) => focusOn(n), toast });
   $("lib-scatter").addEventListener("click", () => scatterPanel.open());
   const importer = createImport({
+    image: images.drop,
     run,
     toast,
     spot: () => [r3(orbit.target.x), 0, r3(orbit.target.z)],
@@ -1857,6 +1864,8 @@ export function startEditor() {
     simplify_mesh: "simplificando",
     remove_hidden_faces: "otimizando",
     set_texture: "texturizando",
+    set_image: "pondo imagem em",
+    add_decal: "colando",
     set_smart_material: "pintando",
     add_prefab: "montando",
     scatter: "espalhando",
@@ -1984,6 +1993,8 @@ export function startEditor() {
     simplify_mesh: "simplificou",
     remove_hidden_faces: "otimizou",
     set_texture: "texturizou",
+    set_image: "pôs imagem em",
+    add_decal: "colou o adesivo",
     set_smart_material: "aplicou material em",
     add_prefab: "montou",
     scatter: "espalhou",

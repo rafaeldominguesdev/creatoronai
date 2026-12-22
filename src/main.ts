@@ -419,6 +419,13 @@ ipcMain.handle("choose-model", async () => {
   return res.canceled ? null : res.filePaths[0] ?? null;
 });
 
+ipcMain.handle("choose-image", async () => {
+  const win = parentWin();
+  const opts = { title: "Usar uma imagem", filters: [{ name: "Imagens", extensions: ["png", "jpg", "jpeg", "webp"] }], properties: ["openFile"] as "openFile"[] };
+  const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  return res.canceled ? null : res.filePaths[0] ?? null;
+});
+
 ipcMain.handle("prefs-get", () => prefs);
 ipcMain.handle("prefs-set", async (_e, next: Record<string, unknown>) => {
   prefs = { ...prefs, ...next };

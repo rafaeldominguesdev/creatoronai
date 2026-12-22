@@ -4,6 +4,7 @@ import { basename, join, resolve } from "node:path";
 import * as THREE from "three";
 import { addPicture, getPicture, picturesOf, type PictureSet } from "./pictures.js";
 import type { PicturePlace, PictureUse, PictureWas } from "./picture-types.js";
+import { boxUV } from "./meshops.js";
 import { unwrapGeometry, type UvRecipe } from "./uv.js";
 
 // Imagem do computador na peça: cor, relevo, aspereza, metal ou brilho.
@@ -226,7 +227,7 @@ export function applyPlaces(out: THREE.Object3D, forExport: boolean) {
         const x = (u - mid) * unit, y = (v - mid) * unit;
         return [(x * c + y * s) * k + mid - p.offset[0], 1 - ((-x * s + y * c) * k * (metres ? aspect : 1) + mid - p.offset[1])];
       };
-      o.geometry = moved(o.geometry, JSON.stringify([p, aspect, unit]), p.fit === "sides" ? sides : null, fix);
+      o.geometry = moved(o.geometry, JSON.stringify([p, aspect, unit]), p.fit === "sides" ? sides : null, fix, metres && !recipe);
     } else if (recipe?.metres && m.userData?.texture && !set) {
       const w = recipe.metres;
       o.geometry = moved(o.geometry, `metros${w}`, null, (u, v) => [u * w, v * w]);
@@ -240,14 +241,16 @@ export function applyPlaces(out: THREE.Object3D, forExport: boolean) {
   });
 }
 
-function moved(src: THREE.BufferGeometry, key: string, recipe: UvRecipe | null, fix: (u: number, v: number) => [number, number]): THREE.BufferGeometry {
+function moved(src: THREE.BufferGeometry, key: string, recipe: UvRecipe | null, fix: (u: number, v: number) => [number, number], metres = false): THREE.BufferGeometry {
   const pos = src.getAttribute("position") as THREE.BufferAttribute;
   const id = `${key}|${pos.version}|${(src.getAttribute("uv") as THREE.BufferAttribute)?.version}`;
   let list = placed.get(src);
   if (!list) placed.set(src, (list = new Map()));
   const hit = list.get(id);
   if (hit) return hit;
-  const geo = recipe ? unwrapGeometry(src, new THREE.Vector3(1, 1, 1), recipe).geometry : src.clone();
+  const geo = recipe ? unwrapGeometry(src, new THREE.Vector3(1, 1, 1), recipe).geometry : new THREE.BufferGeometry().copy(src);
+  // Caixa ou esfera que passou pelo desfazer volta com o encaixe de fábrica do three, que não é em metros.
+  if (metres) boxUV(geo);
   const uv = (geo.getAttribute("uv") as THREE.BufferAttribute).clone();
   for (let i = 0; i < uv.count; i++) uv.setXY(i, ...fix(uv.getX(i), uv.getY(i)));
   geo.setAttribute("uv", uv);

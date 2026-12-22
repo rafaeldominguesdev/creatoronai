@@ -31,6 +31,7 @@ declare global {
       setSelection(name: string | null): void;
       exportDialog(light?: boolean): Promise<ToolResult | null>;
       chooseModel(): Promise<string | null>;
+      chooseImage(): Promise<string | null>;
       filePath(file: File): string;
       onImport(fn: () => void): void;
       onProject(fn: (s: ProjectInfo) => void): void;
