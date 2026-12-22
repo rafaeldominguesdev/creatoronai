@@ -14,6 +14,7 @@ import { applyPaint, strokesOf } from "./paint.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
 import { getPicture, loadPictures, picturesOf, savePictures, usedPictures } from "./pictures.js";
 import { keepUV } from "./uvkeep.js";
+import { buildCurve, describeCurve, type CurveSpec } from "./curve.js";
 
 export type Vec3 = [number, number, number];
 export type Vec2 = [number, number];
@@ -28,7 +29,8 @@ export type ShapeSpec =
   | { type: "extrude"; points: Vec2[]; depth: number; bevel: number }
   | { type: "lathe"; points: Vec2[]; segments: number }
   | { type: "loft"; sections: [number, number, number][][] }
-  | { type: "plane"; width: number; depth: number; segments: number };
+  | { type: "plane"; width: number; depth: number; segments: number }
+  | CurveSpec;
 
 export interface MaterialSpec {
   color: string;
@@ -93,6 +95,8 @@ export function buildGeometry(shape: ShapeSpec): THREE.BufferGeometry {
     }
     case "loft":
       return loft(shape.sections);
+    case "curve":
+      return buildCurve(shape);
   }
 }
 
@@ -597,6 +601,16 @@ export function duplicateObject(opts: { name: string; newName: string; share?: b
       if (!opts.share) o.geometry = o.geometry.clone();
       o.material = (o.material as THREE.Material).clone();
     }
+  });
+  // Fila copiada junto com a curva segue a curva da cópia.
+  const twins = new Map<string, string>();
+  const originals: THREE.Object3D[] = [];
+  src.traverse((o) => originals.push(o));
+  let nth = 0;
+  copy.traverse((o) => twins.set(originals[nth++].uuid, o.uuid));
+  copy.traverse((o) => {
+    const along = o.userData.along as { curve: string } | undefined;
+    if (along) along.curve = twins.get(along.curve) ?? along.curve;
   });
   // Peças da cópia passam a seguir os ossos da cópia, se o esqueleto foi junto.
   copy.traverse((o) => {
@@ -1363,6 +1377,7 @@ function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): str
     const ok = scene.getObjectByName(obj.userData.skin.root) instanceof THREE.Bone;
     parts.push(`pele que dobra no esqueleto ${obj.userData.skin.root}${ok ? "" : " (que não existe mais)"}`);
   }
+  parts.push(...describeCurve(obj, scene));
   if (obj instanceof THREE.Mesh) {
     const m = obj.material as THREE.MeshStandardMaterial;
     parts.push(`cor #${m.color.getHexString()} metal ${fmt(m.metalness)} rugosidade ${fmt(m.roughness)}`);

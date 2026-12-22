@@ -50,6 +50,7 @@ import {
 import { EXTENSION, countPieces, openProject, projectStatus, resetProject, saveProject } from "./project.js";
 import { addPrefab, prefabKinds, prefabLabels } from "./prefabs.js";
 import { NIGHT, addLight, describeAmbient, setAmbient, updateLight } from "./lights.js";
+import { followCurves, repeatAlong } from "./along.js";
 import { scatter, type ScatterRecipe } from "./scatter.js";
 import { editTopology, meshTopology } from "./scene.js";
 import * as topo from "./topology.js";
@@ -149,6 +150,19 @@ const shape = z.discriminatedUnion("type", [
       .max(400)
       .describe("Cortes em ordem, de uma ponta à outra. Cada corte é um anel de pontos [x,y,z]; todos com a mesma quantidade de pontos, começando do mesmo lado"),
   }),
+  z.object({
+    type: z.literal("curve"),
+    points: z.array(vec3).min(2).max(500).describe("Pontos [x,y,z] por onde a curva passa, em ordem. Em bezier: ponto, alça, alça, ponto..."),
+    mode: z.enum(["smooth", "bezier", "straight"]).default("smooth").describe("smooth passa macio por todos os pontos; bezier usa alças; straight liga com retas"),
+    radius: z.number().positive().default(0.05).describe("Raio da grossura; com profile, só o taper vale"),
+    taper: z.array(z.number().min(0)).min(1).nullish().describe("Grossura ao longo da curva, 1 = normal: um número por ponto, ou menos números esticados no comprimento ([1,0] = chifre que afina até a ponta)"),
+    closed: z.boolean().default(false).describe("Liga o fim no começo"),
+    profile: z.array(vec2).min(3).max(200).nullish().describe("Corte desenhado [x,y] em metros, em pé (y pra cima, x pra direita de quem anda na curva): trilho, moldura, calha. Sem ele, o corte é redondo"),
+    sides: z.number().int().min(3).max(64).default(10).describe("Lados do corte redondo"),
+    steps: z.number().int().min(1).max(64).default(10).describe("Divisões por trecho; onde a curva é reta elas somem sozinhas"),
+    ends: z.enum(["flat", "round", "open"]).default("flat").describe("Pontas: tampa reta, arredondada ou aberta (cano)"),
+    twist: z.number().default(0).describe("Graus de torção do começo ao fim"),
+  }),
 ]);
 
 const color6 = z.string().regex(/^#[0-9a-fA-F]{6}$/, "cor em hex, ex.: #d9a27c");
@@ -164,6 +178,7 @@ const shapeNames: Record<string, string> = {
   lathe: "torno",
   loft: "pele",
   plane: "plano",
+  curve: "curva",
 };
 
 export interface RenderRequest {
@@ -247,8 +262,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
     .describe("Seu nome, só se várias IAs estão modelando juntas (ex.: 'Claude 2'). Cada nome ganha a sua seta na janela.");
 
   function summarize(name: string, args: any, out?: unknown): string {
-    const created = typeof out === "string" ? /^(?:Grupo |Osso |Criado )?"([^"]+)"/.exec(out)?.[1] : undefined;
-    const named = name.startsWith("add_") || ["duplicate_object", "scatter", "import_model"].includes(name) || (name === "mirror" && args?.mode !== "symmetric");
+    const created = typeof out === "string" ? /^(?:Grupo |Osso |Criado |Fila )?"([^"]+)"/.exec(out)?.[1] : undefined;
+    const named = name.startsWith("add_") || ["duplicate_object", "scatter", "import_model", "repeat_on_curve"].includes(name) || (name === "mirror" && args?.mode !== "symmetric");
     const target = (named ? created : undefined) ?? args?.name ?? (name === "scatter" ? args?.replace ?? "" : args?.target) ?? args?.newName ?? args?.path ?? "";
     return target ? `${name} ${target}` : name;
   }
@@ -266,6 +281,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     const point = entry.kind === "change" ? checkpoint(summarize(name, args)) : null;
     try {
       const out = await entry.run(args);
+      if (entry.kind === "change") followCurves();
       if (entry.kind !== "read") hooks.changed(source);
       hooks.activity({ source, agent: args.agent, tool: name, summary: summarize(name, args, out), ok: true, at: Date.now() });
       return { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
@@ -294,6 +310,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "change",
     "Cria um objeto 3D. Tipos: box, sphere, cylinder, cone, torus, capsule, " +
       "extrude (contorno 2D com espessura, bom pra lâminas e placas), lathe (perfil girado, bom pra cabos, vasos, garrafas), loft (pele contínua por cima de vários cortes, bom pra forma orgânica e realista: cabeça, pescoço, membro, chifre, casco) " +
+      "curve (tubo que passa por uma lista de pontos, com grossura que varia, pra cabo, cipó, trilho, chifre, moldura) " +
       "e plane (chão deitado com divisões, bom pra terreno e piso). " +
       "Pra peça inclinada ou ligando dois pontos (corda, viga, galho, lenha), use from e to em vez de calcular ângulo. " +
       "Sem name, ganha um nome livre tipo 'caixa.001'.",
@@ -858,6 +875,30 @@ export function createToolbox(hooks: Hooks): Toolbox {
       if (night === undefined && level === undefined) throw new Error("Diga night (true ou false) ou level (0 a 1)");
       setAmbient(level ?? (night ? NIGHT : 1));
       return describeAmbient() || "Ambiente de dia, o normal.";
+    },
+  );
+
+  define(
+    "repeat_on_curve",
+    "change",
+    "Repete um objeto ao longo de uma curva (add_shape type curve): postes e tábuas de cerca, corrente, dormentes de trilho, lâmpadas num fio. " +
+      "Faz um grupo com a fila; o original vira o primeiro e as cópias dividem a mesma malha. Se a curva ou o original mudar, a fila se refaz sozinha. " +
+      "Pra mudar a fila, chame de novo com o nome do grupo e só o que muda. A curva pode ser apagada depois.",
+    {
+      name: z.string().describe("Objeto ou grupo a repetir (o giro dele é trocado pelo da curva), ou uma fila já feita"),
+      curve: z.string().optional().describe("Nome da curva a seguir"),
+      count: z.number().int().min(1).max(2000).optional().describe("Quantas peças (com between, quantos vãos)"),
+      spacing: z.number().positive().optional().describe("Ou a distância entre elas em metros, ajustada pra fechar certinho no fim"),
+      axis: z.enum(["x", "y", "z"]).optional().describe("Lado da peça que aponta pra frente da curva (padrão z; com between, o mais comprido)"),
+      between: z.boolean().optional().describe("Uma peça em cada vão, esticada de um ponto ao outro: a tábua entre dois postes"),
+      upright: z.boolean().optional().describe("true (padrão) fica em pé mesmo em curva inclinada; false acompanha a inclinação (corrente, dormente)"),
+      turn: z.number().optional().describe("Graus que cada peça gira a mais que a anterior (elo de corrente: 90 com upright false)"),
+      offset: vec2.optional().describe("Desvio da curva em metros [pra direita, pra cima]"),
+      newName: z.string().optional().describe("Nome do grupo novo"),
+    },
+    ({ name, curve, count, spacing, axis, between, upright, turn, offset, newName }) => {
+      const r = repeatAlong({ name, curve, count, spacing, axis, between, upright, turn, offset, newName });
+      return `Fila "${r.name}" com ${r.count} peça(s) ${r.again ? "refeita" : `ao longo de "${curve}"`}.`;
     },
   );
 
