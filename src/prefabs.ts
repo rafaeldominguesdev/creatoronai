@@ -225,7 +225,8 @@ const recipes: Record<string, { label: string; build: (ctx: Ctx) => Promise<void
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2 + ctx.rand();
         const r = 0.12 + ctx.rand() * 0.06;
-        shape(ctx, `pinta_${i}`, sphere(0.022, 6), { color: "#f6f1e6" }, { position: [Math.cos(a) * r, 0.36 - r * 0.25, Math.sin(a) * r], scale: [1, 0.4, 1] });
+        // Altura do chapéu naquele raio, pra pinta ficar meio pra fora.
+        shape(ctx, `pinta_${i}`, sphere(0.018 + ctx.rand() * 0.012, 8), { color: "#f6f1e6", flat: false }, { position: [Math.cos(a) * r, 0.4 - (r - 0.12) * 0.7, Math.sin(a) * r], scale: [1, 0.6, 1] });
       }
     },
   },

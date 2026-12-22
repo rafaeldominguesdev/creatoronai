@@ -28,5 +28,11 @@ const file = resolve("out/biblioteca.glb");
 await must("export_glb", { path: file });
 const { json, numWarnings } = await validate(file);
 console.log(`biblioteca: ${kinds.length + 2} modelos em ${Date.now() - t0} ms, ${json.animations?.length} animações, ${json.images?.length} imagens, ${numWarnings} avisos`);
+// Pintas do cogumelo ficam à mostra em cima do chapéu.
+await must("new_project", { discard: true });
+await must("add_prefab", { kind: "mushroom", name: "cogumelo" });
+await shoot("cogumelo", { views: ["iso"], width: 600, height: 600 });
+assert.doesNotMatch(await must("remove_hidden_faces"), /apagadas/, "nenhuma pinta está enterrada");
+
 await client.close();
 console.log("ok: biblioteca");

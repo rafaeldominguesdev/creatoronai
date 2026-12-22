@@ -65,5 +65,11 @@ for (const dir of [1, -1]) {
 }
 await mustFail("add_shape", { shape: { type: "loft", sections: [[[0, 0, 0], [0, 1, 0], [0, 0, 1]], [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]]] } }, "mesma quantidade");
 
+// Torno com o perfil de cima pra baixo não sai do avesso.
+for (const [name, points] of [["sobe", [[0, 0], [0.3, 0], [0.2, 0.5], [0, 0.5]]], ["desce", [[0, 0.5], [0.2, 0.5], [0.3, 0], [0, 0]]]] as const) {
+  await must("add_shape", { name, shape: { type: "lathe", points } });
+  assert.match(await must("get_mesh", { name, direction: [0, 1, 0], angle: 5 }), /centro \([^,]+, 0\.5, /, `${name}: a tampa de cima olha pra cima`);
+}
+
 await client.close();
 console.log("ok: edição de malha");
