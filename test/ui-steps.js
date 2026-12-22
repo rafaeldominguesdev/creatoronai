@@ -598,5 +598,47 @@
   check("Esc fecha o painel", $("#scatter-panel").hidden);
   document.querySelector('.tabs [data-tab="scene"]').click();
 
+  // Luz: entra pelo menu Adicionar, tem ícone clicável só na janela, painel simples e modo Noite.
+  await window.creator.invoke("new_project", { discard: true });
+  await window.creator.invoke("add_shape", { name: "piso", shape: { type: "box", width: 4, height: 0.2, depth: 4 } });
+  await wait(300);
+  key("Escape");
+  const piecesBefore = $("#vp-stats").textContent;
+  key("A", { shiftKey: true });
+  await wait(100);
+  [...document.querySelectorAll("#add-menu button")].find((b) => b.textContent.startsWith("Ponto de luz")).click();
+  await wait(500);
+  check("luz criada e selecionada, com ícone na área 3D", $("#p-name")?.value === "luz" && $('.light-mark.on[data-light="luz"]'));
+  check("luz não conta como peça", $("#vp-stats").textContent === piecesBefore, $("#vp-stats").textContent);
+  const strong = $("#l-power");
+  strong.value = "100";
+  strong.dispatchEvent(new Event("input", { bubbles: true }));
+  strong.dispatchEvent(new Event("change", { bubbles: true }));
+  await wait(300);
+  check("força muda pelo controle", (await text("describe_scene", { target: "luz" })).includes("força 300"));
+  $('[data-light-color="#9db8ff"]').click();
+  await wait(300);
+  check("cor pronta muda a luz", (await text("describe_scene", { target: "luz" })).includes("luz #9db8ff"));
+  $("[data-night]").click();
+  await wait(300);
+  check("Noite escurece o ambiente pra IA também", (await text("describe_scene")).includes("(noite)") && $("[data-night]").checked);
+  key("Escape");
+  await wait(100);
+  const mark = $('.light-mark[data-light="luz"]');
+  const spot = mark.getBoundingClientRect();
+  check("ícone fica dentro da área 3D e recebe o clique", document.elementFromPoint(spot.x + spot.width / 2, spot.y + spot.height / 2)?.closest(".light-mark") === mark, JSON.stringify(spot));
+  mark.click();
+  await wait(150);
+  check("clicar no ícone seleciona a luz", $("#sel-name").textContent === "luz");
+  $("#l-type").value = "spot";
+  $("#l-type").dispatchEvent(new Event("change", { bubbles: true }));
+  await wait(300);
+  check("trocar pra Foco mostra a abertura e a direção", $("#l-angle") && $(".light-ray"));
+  key("D", { shiftKey: true });
+  await wait(400);
+  key("x");
+  await wait(400);
+  check("luz copia e apaga como peça", document.querySelectorAll(".light-mark").length === 1);
+
   return checks;
 })();

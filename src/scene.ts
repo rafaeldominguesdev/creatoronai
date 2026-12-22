@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as ops from "./meshops.js";
 import { seedGeometryJson } from "./geomcache.js";
+import { buildLights, describeAmbient, describeLight, lightLabels, lightOf } from "./lights.js";
 import { visibleFaces } from "./hidden.js";
 import * as topo from "./topology.js";
 import { applySmart } from "./smart.js";
@@ -366,6 +367,7 @@ function restore(snap: Snapshot) {
   const loaded = new THREE.ObjectLoader().parse(snap.scene as any);
   seedGeometryJson(loaded, snap.scene);
   for (const child of [...loaded.children]) scene.add(child);
+  scene.userData = loaded.userData;
   animations.clear();
   for (const json of snap.animations) {
     const clip = THREE.AnimationClip.parse(json as THREE.AnimationClipJSON);
@@ -384,6 +386,7 @@ export function loadProjectState(data: { scene: unknown; animations: unknown[] }
   const loaded = new THREE.ObjectLoader().parse(data.scene as any);
   for (const child of [...scene.children]) child.removeFromParent();
   for (const child of [...loaded.children]) scene.add(child);
+  scene.userData = loaded.userData;
   animations.clear();
   for (const json of data.animations) {
     const clip = THREE.AnimationClip.parse(json as THREE.AnimationClipJSON);
@@ -502,7 +505,7 @@ export function updateObject(opts: {
   }
   const wantsMaterial = [opts.color, opts.metalness, opts.roughness, opts.emissive, opts.opacity].some((v) => v !== undefined);
   if (wantsMaterial) {
-    if (!(obj instanceof THREE.Mesh)) throw new Error(`"${obj.name}" é um grupo e não tem material`);
+    if (!(obj instanceof THREE.Mesh)) throw new Error(lightOf(obj) ? `"${obj.name}" é uma luz: mude cor e força com update_light` : `"${obj.name}" é um grupo e não tem material`);
     const mat = obj.material as THREE.MeshStandardMaterial;
     if (opts.color !== undefined) mat.color.set(opts.color);
     if (opts.metalness !== undefined) mat.metalness = opts.metalness;
@@ -688,6 +691,7 @@ export function duplicateAll(newName: string, step?: Vec3): THREE.Object3D {
 
 export function clearScene() {
   for (const child of [...scene.children]) deleteObject(child.name);
+  scene.userData = {};
   animations.clear();
 }
 
@@ -818,6 +822,8 @@ function rootBone(bone: THREE.Bone): THREE.Bone {
 export function compile(forExport = false, light = false): THREE.Scene {
   scene.updateMatrixWorld(true);
   const out = scene.clone(true);
+  buildLights(out);
+  if (forExport) delete out.userData.ambient;
   out.updateMatrixWorld(true);
   applySmart(out);
   const skeletons = new Map<THREE.Bone, THREE.Skeleton>();
@@ -1103,7 +1109,8 @@ function worldBox(obj: THREE.Object3D): THREE.Box3 {
 
 function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): string[] {
   const pad = "  ".repeat(depth);
-  const kind = obj instanceof THREE.Bone ? "osso" : obj instanceof THREE.Mesh ? (obj.userData.shape === "mesh" ? `malha editada de ${obj.userData.base ?? "forma"}` : obj.userData.shape ?? "mesh") : "grupo";
+  const light = lightOf(obj);
+  const kind = light ? lightLabels[light.type] : obj instanceof THREE.Bone ? "osso" : obj instanceof THREE.Mesh ? (obj.userData.shape === "mesh" ? `malha editada de ${obj.userData.base ?? "forma"}` : obj.userData.shape ?? "mesh") : "grupo";
   const parts = [`${pad}- ${obj.name} (${kind}) pos ${v3(obj.position)}`];
   if (obj.rotation.x || obj.rotation.y || obj.rotation.z) parts.push(`rot ${v3(obj.rotation, rad)}°`);
   if ([obj.scale.x, obj.scale.y, obj.scale.z].some((n) => fmt(n) !== 1)) parts.push(`escala ${v3(obj.scale)}`);
@@ -1112,6 +1119,7 @@ function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): str
     const size = box.getSize(new THREE.Vector3());
     parts.push(`tamanho ${v3(size)} de ${v3(box.min)} a ${v3(box.max)}`);
   }
+  if (light) parts.push(describeLight(light));
   if (obj.userData.bone) {
     const ok = scene.getObjectByName(obj.userData.bone) instanceof THREE.Bone;
     parts.push(ok ? `presa no osso ${obj.userData.bone}` : `presa no osso ${obj.userData.bone} (que não existe mais)`);
@@ -1169,6 +1177,8 @@ export function describeScene(target?: string, levels = Infinity): string {
   if (target) return describeOne(find(target), 0, levels).join("\n");
   const lines = scene.children.flatMap((c) => describeOne(c, 0, levels));
   lines.push("", sceneTotals());
+  const ambient = describeAmbient();
+  if (ambient) lines.push(ambient);
   if (animations.size) {
     lines.push("", "Animações:");
     for (const clip of animations.values()) {

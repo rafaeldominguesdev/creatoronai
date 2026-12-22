@@ -43,6 +43,7 @@ import {
 } from "./scene.js";
 import { EXTENSION, countPieces, openProject, projectStatus, resetProject, saveProject } from "./project.js";
 import { addPrefab, prefabKinds, prefabLabels } from "./prefabs.js";
+import { NIGHT, addLight, describeAmbient, setAmbient, updateLight } from "./lights.js";
 import { scatter, type ScatterRecipe } from "./scatter.js";
 import { editTopology, meshTopology } from "./scene.js";
 import * as topo from "./topology.js";
@@ -215,6 +216,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
         "Modelador 3D. Unidades em metros, Y pra cima, a frente olha pra +Z. " +
         "Monte objetos com add_shape (formas prontas, extrude pra contornos, lathe pra peças giradas, loft pra forma orgânica) e agrupe com add_group. " +
         "Pra animar: crie ossos com add_bone (cada osso na junta, ex.: ombro), prenda as peças com bind_to_bone e crie add_animation com quadros-chave por osso. " +
+        "Luzes: add_light, e set_ambient com night pra ver de noite. Muitas árvores ou pedras de uma vez: scatter. " +
         "Sempre confira com render_view (fotos) e describe_scene (medidas). " +
         "Uma pessoa pode estar modelando junto pela janela: releia a cena antes de mudar algo e use get_selection pra saber o que ela selecionou. " +
         "Errou? undo desfaz a última mudança (sua ou da pessoa). Exporte com export_glb pra Godot e Unity. " +
@@ -679,14 +681,63 @@ export function createToolbox(hooks: Hooks): Toolbox {
       rotation: vec3.optional(),
       scale: vec3.optional(),
       seed: z.number().int().default(1),
+      light: z.boolean().optional().describe("Só na tocha: true acende, com uma luz de verdade na chama (sem isto, ela só tem a cor de fogo)"),
       face_to: faceToField,
       rest_on: restOnField,
     },
     async (args) => {
+      if (args.light && args.kind !== "torch") throw new Error("light vale só pra tocha (torch). Nos outros, use add_light");
       const name = await addPrefab(args);
+      if (args.light) addLight({ type: "point", name: freeName(`${name}_luz`), parent: name, position: [0, 0.82, 0], color: "#ff9a4a", power: 8, range: 9 });
       if (args.face_to) faceTo(name, args.face_to as string | [number, number, number]);
       if (args.rest_on) restOn(name, args.rest_on);
       return `Criado "${name}" (${prefabLabels[args.kind]}).\n${describeChange(name)}`;
+    },
+  );
+
+  const lightFields = {
+    color: hex.optional().describe("Cor da luz. Fogo #ff8a3c, lâmpada #ffb46b, branca #ffffff, lua #9db8ff"),
+    power: z.number().min(0).max(10000).optional().describe("Força. Ponto e foco: vela 1, tocha 8, fogueira 25, poste 80, refletor 200. Sol: luar 0.2, dia 2 a 4"),
+    range: z.number().min(0).max(4000).optional().describe("Até onde a luz chega, em metros (0 = sem fim). Não vale pro sol"),
+    angle: z.number().min(5).max(170).optional().describe("Abertura do foco em graus, de um lado ao outro do cone"),
+    shadow: z.boolean().optional().describe("Fazer sombra na janela e nas fotos (até 4 luzes ao mesmo tempo; mais que isso, as últimas ficam sem). No .glb não vai: ligue na engine"),
+    point_to: z.union([z.string(), vec3]).optional().describe("Foco e sol: apontar pra um objeto (nome) ou ponto do mundo [x,y,z], em vez de calcular rotation"),
+    position: vec3.optional().describe("Posição em metros, relativa ao pai"),
+    rotation: vec3.optional().describe("Rotação em graus. A luz sai pelo -Z: [-90,0,0] aponta pra baixo"),
+  };
+  define(
+    "add_light",
+    "change",
+    "Põe uma luz na cena: point (tocha, fogueira, lâmpada; ilumina pra todo lado), spot (foco, farol, luminária) ou sun (sol ou lua; ilumina tudo igual, só a direção importa). " +
+      "É um objeto como os outros: move, duplica, agrupa e apaga pelas mesmas ferramentas, e vai no .glb como luz de verdade na Godot. " +
+      "De dia ela quase não aparece: use set_ambient com night true pra ver o efeito nas fotos. Ponha a luz um pouco acima da chama ou da lâmpada, não enterrada numa peça. Use poucas: cada uma pesa no jogo.",
+    { type: z.enum(["point", "spot", "sun"]), name: z.string().optional(), parent: z.string().optional().describe("Grupo pai, ex.: a fogueira, pra luz andar junto"), ...lightFields },
+    ({ agent: _agent, ...args }: any) => {
+      const name = addLight(args);
+      return `"${name}" criado.\n${describeChange(name)}`;
+    },
+  );
+
+  define(
+    "update_light",
+    "change",
+    "Muda uma luz: tipo, cor, força, alcance, abertura, sombra, posição e direção. Só os campos enviados mudam.",
+    { name: z.string(), type: z.enum(["point", "spot", "sun"]).optional(), ...lightFields },
+    ({ name, agent: _agent, ...args }: any) => {
+      updateLight(name, args);
+      return `"${name}" atualizado.\n${describeChange(name)}`;
+    },
+  );
+
+  define(
+    "set_ambient",
+    "change",
+    "Escurece ou clareia o ambiente do app, na janela e nas fotos, pra ver o efeito das luzes. night true = noite; ou level de 0 (breu) a 1 (dia, o normal). Fica salvo no projeto, mas não vai no .glb: na engine, o céu é da própria engine.",
+    { night: z.boolean().optional(), level: z.number().min(0).max(1).optional() },
+    ({ night, level }) => {
+      if (night === undefined && level === undefined) throw new Error("Diga night (true ou false) ou level (0 a 1)");
+      setAmbient(level ?? (night ? NIGHT : 1));
+      return describeAmbient() || "Ambiente de dia, o normal.";
     },
   );
 

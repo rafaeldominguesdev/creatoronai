@@ -7,6 +7,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { OutlinePass } from "three/examples/jsm/postprocessing/OutlinePass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { createFocus } from "./focus.js";
+import { createLightIcons, isLight, lightInfo, lightPanel, nightBox, wireLightPanel } from "./lights-view.js";
 import { createScatterPanel } from "./scatter-panel.js";
 import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
@@ -74,6 +75,7 @@ function fillIcons(root: ParentNode = document) {
 
 function kindOf(o: THREE.Object3D): { label: string; icon: string } {
   if (o instanceof THREE.Bone) return { label: "Osso", icon: "bone" };
+  if (isLight(o)) return lightInfo[o.userData.light.type as keyof typeof lightInfo];
   if (o instanceof THREE.Mesh) {
     const shape = o.userData.shape as string | undefined;
     const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno", loft: "Pele", mesh: "Malha" };
@@ -198,6 +200,14 @@ export function startEditor() {
     return name ? content.getObjectByName(name) ?? null : null;
   }
 
+  // Luz não tem malha: pra enquadrar, vale um cubinho em volta dela.
+  function boxOf(o: THREE.Object3D): THREE.Box3 {
+    const box = new THREE.Box3().setFromObject(o);
+    if (box.isEmpty() && isLight(o)) box.setFromCenterAndSize(o.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(1, 1, 1));
+    return box;
+  }
+  const isNight = () => ((content.userData.ambient as number | undefined) ?? 1) < 0.5;
+
   function isSkinned(o: THREE.Object3D | null): o is THREE.SkinnedMesh {
     return o instanceof THREE.SkinnedMesh;
   }
@@ -222,6 +232,7 @@ export function startEditor() {
     renderProps();
     renderSelBar();
     if (!fromMain) scatterPanel.render();
+    lightIcons.sync(selected, (x) => !focus.active || focus.contains(x.name));
   }
   const current = () => (all ? "*" : selected);
 
@@ -419,6 +430,7 @@ export function startEditor() {
       select(current(), true);
     },
   });
+  const lightIcons = createLightIcons({ content, camera, select: (n) => select(n) });
   // Só leitura, pro teste da janela conferir a câmera e o que aparece.
   (window as any).__focusState = () => {
     const shown: string[] = [];
@@ -445,6 +457,7 @@ export function startEditor() {
     resetContent();
     clips = loadInto(content, data);
     applyTextures(content);
+    stage.setAmbient((content.userData.ambient as number | undefined) ?? 1);
     applyShading();
     edit.sceneChanged();
     bones?.removeFromParent();
@@ -456,7 +469,9 @@ export function startEditor() {
     }
     world.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(content);
-    $("empty").hidden = !box.isEmpty();
+    let lit = false;
+    content.traverse((o) => (lit ||= isLight(o)));
+    $("empty").hidden = !box.isEmpty() || lit;
     stage.fitShadow(box);
     focus.sceneChanged();
     if (box.isEmpty()) userCamera = false;
@@ -556,7 +571,7 @@ export function startEditor() {
       if (!(o instanceof THREE.Mesh)) return;
       if (!realMaterial.has(o)) realMaterial.set(o, o.material);
       o.material = shading === "material" ? realMaterial.get(o)! : shadingMats[shading];
-      o.castShadow = shading !== "wire" && shading !== "xray";
+      o.castShadow = shading !== "wire" && shading !== "xray" && !o.userData.glow;
     });
     document.querySelectorAll<HTMLButtonElement>("[data-shading]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.shading === shading)));
   }
@@ -628,6 +643,7 @@ export function startEditor() {
     parts.push(
       `<div class="obj-head"><span class="ic">${icon(k.icon, 16)}</span><input id="p-name" value="${esc(o.name)}" aria-label="Nome"><span class="obj-kind">${k.label}</span></div>`,
     );
+    if (isLight(o)) parts.push(lightPanel(o, isNight()));
     parts.push(`<div data-ptab="object"><div class="sec"><div class="sec-title">Transformação</div>${vecRow("Posição", "position", t.position, 0.01)}${vecRow("Rotação", "rotation", t.rotation, 1)}${vecRow("Escala", "scale", t.scale, 0.01)}`);
     if (isSkinned(o)) parts.push(`<p class="note">Presa no osso ${esc(o.userData.bone)}: na área 3D, mova o osso. Aqui você edita a peça.</p>`);
     parts.push(`</div></div>`);
@@ -684,6 +700,7 @@ export function startEditor() {
     body.innerHTML = parts.join("");
     renderPtabs();
     wireProps(o);
+    if (isLight(o)) wireLightPanel(o, run);
     if (editing) edit.wirePanel(body);
     else wireMesh(o);
   }
@@ -838,9 +855,11 @@ export function startEditor() {
     let groups = 0;
     let boneCount = 0;
     let verts = 0;
+    let lights = 0;
     content.traverse((o) => {
       if (o === content) return;
-      if (o instanceof THREE.Bone) boneCount++;
+      if (isLight(o)) lights++;
+      else if (o instanceof THREE.Bone) boneCount++;
       else if (o instanceof THREE.Mesh) {
         meshes++;
         verts += o.geometry.getAttribute("position").count;
@@ -851,14 +870,21 @@ export function startEditor() {
     const size = box.isEmpty() ? "0 × 0 × 0" : vec(box.getSize(new THREE.Vector3())).map((n) => (cm ? n * 100 : n).toFixed(cm ? 0 : 2)).join(" × ");
     return (
       `<div class="scene-info"><dl>` +
-      `<dt>Peças</dt><dd>${meshes}</dd><dt>Grupos</dt><dd>${groups}</dd><dt>Ossos</dt><dd>${boneCount}</dd><dt>Animações</dt><dd>${clips.length}</dd>` +
+      `<dt>Peças</dt><dd>${meshes}</dd><dt>Grupos</dt><dd>${groups}</dd><dt>Ossos</dt><dd>${boneCount}</dd>${lights ? `<dt>Luzes</dt><dd>${lights}</dd>` : ""}<dt>Animações</dt><dd>${clips.length}</dd>` +
       `<dt>Vértices</dt><dd>${verts.toLocaleString("pt-BR")}</dd><dt>Tamanho (${prefs.unit})</dt><dd>${size}</dd></dl>` +
+      nightBox(isNight()) +
       `<div class="sec-title">Atalhos</div><div class="shortcuts">` +
       `<kbd>⇧A</kbd><span>Adicionar</span><kbd>Tab</kbd><span>Modo de edição</span><kbd>G R S</kbd><span>Mover, girar, escalar</span><kbd>⇧D</kbd><span>Duplicar</span>` +
       `<kbd>X</kbd><span>Apagar</span><kbd>F</kbd><span>Enquadrar</span><kbd>1 3 7 0</kbd><span>Frente, lado, cima, diagonal</span>` +
       `<kbd>⌘Z</kbd><span>Desfazer</span><kbd>Espaço</kbd><span>Tocar animação</span></div></div>`
     );
   }
+
+  const setNight = (night: boolean) => void run("set_ambient", { night });
+  $("props").addEventListener("change", (e) => {
+    const el = e.target as HTMLInputElement;
+    if (el.matches("[data-night]")) setNight(el.checked);
+  });
 
   // Atualiza só os números quando o gizmo mexe, sem refazer o painel inteiro.
   function renderPropsValues() {
@@ -1100,10 +1126,24 @@ export function startEditor() {
     if (n) select(n);
   }
 
+  async function addLight(type: string) {
+    const o = obj(selected);
+    const box = o ? boxOf(o) : null;
+    const at = box ? box.getCenter(new THREE.Vector3()).setY(box.max.y + 0.6) : orbit.target.clone().setY(Math.max(orbit.target.y, 0) + 1.5);
+    const n = createdName(await run("add_light", { type, position: vec(at) }));
+    if (!n) return;
+    select(n);
+    if (!isNight()) toast("Luz criada. Marque Noite, no painel ao lado, pra ver melhor o efeito.");
+  }
+
   const menu = $("add-menu");
   menu.innerHTML =
     `<div class="grp">Formas</div>` +
     shapes.map((s, i) => `<button role="menuitem" data-add="${i}"><span class="ic">${icon(s.icon, 15)}</span>${s.label}</button>`).join("") +
+    `<div class="grp">Luz</div>` +
+    [["point", "Ponto de luz", "tocha, lâmpada"], ["spot", "Foco", "aponta pra um lado"], ["sun", "Sol", "ilumina tudo"]]
+      .map(([t, label, hint]) => `<button role="menuitem" data-add="light:${t}"><span class="ic">${icon(lightInfo[t as keyof typeof lightInfo].icon, 15)}</span>${label}<span class="hint">${hint}</span></button>`)
+      .join("") +
     `<div class="grp">Estrutura</div>` +
     `<button role="menuitem" data-add="group"><span class="ic">${icon("group", 15)}</span>Grupo<span class="hint">junta peças</span></button>` +
     `<button role="menuitem" data-add="bone"><span class="ic">${icon("bone", 15)}</span>Osso<span class="hint">pra animar</span></button>` +
@@ -1131,6 +1171,7 @@ export function startEditor() {
     const what = b.dataset.add!;
     if (what === "library") openLibrary();
     else if (what === "scatter") scatterPanel.open();
+    else if (what.startsWith("light:")) void addLight(what.slice(6));
     else if (what === "group") void addGroup();
     else if (what === "bone") void addBone();
     else void addShape(Number(what));
@@ -1271,6 +1312,7 @@ export function startEditor() {
       { sep: true },
       { label: "Ossos", key: "B", icon: "bone", run: () => toggleBones(), checked: () => showBones },
       { label: "Chão", icon: "grid", run: () => $("tool-grid").click(), checked: () => grid.visible },
+      { label: "Noite", icon: "sun", run: () => setNight(!isNight()), checked: isNight },
     ],
   };
   // No modo de edição, o menu Malha mostra as operações de vértice, aresta e face.
@@ -1431,7 +1473,7 @@ export function startEditor() {
   function focusOn(name: string | null) {
     const target = obj(name) ?? content;
     world.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(target);
+    const box = boxOf(target);
     if (box.isEmpty()) return;
     const dir = camera.position.clone().sub(orbit.target).normalize();
     const sphere = box.getBoundingSphere(new THREE.Sphere());
@@ -1459,7 +1501,7 @@ export function startEditor() {
 
   function setView(view: "front" | "right" | "top" | "iso") {
     world.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(obj(selected) ?? content);
+    const box = boxOf(obj(selected) ?? content);
     if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(0, 0.5, 0), new THREE.Vector3(1, 1, 1));
     glideTo((cam) => {
       const t = frame(cam, box, view, 1.35);
@@ -1570,6 +1612,9 @@ export function startEditor() {
     set_smart_material: "pintando",
     add_prefab: "montando",
     scatter: "espalhando",
+    add_light: "iluminando com",
+    update_light: "ajustando a luz",
+    set_ambient: "mudando a claridade",
     edit_mesh: "editando",
     get_mesh: "lendo a malha de",
   };
@@ -1628,7 +1673,7 @@ export function startEditor() {
         c.el.classList.remove("on");
         continue;
       }
-      const box = new THREE.Box3().setFromObject(obj(c.target) ?? content);
+      const box = boxOf(obj(c.target) ?? content);
       const goal = new THREE.Vector2(w / 2, h / 2);
       if (!box.isEmpty()) {
         const p = box.getCenter(new THREE.Vector3()).project(camera);
@@ -1684,6 +1729,9 @@ export function startEditor() {
     set_smart_material: "aplicou material em",
     add_prefab: "montou",
     scatter: "espalhou",
+    add_light: "criou a luz",
+    update_light: "mudou a luz",
+    set_ambient: "mudou a claridade do ambiente",
     edit_mesh: "editou a malha de",
     get_mesh: "leu a malha de",
   };
@@ -1911,6 +1959,7 @@ export function startEditor() {
     focus.frame(dt);
     updateCursors(dt);
     orbit.update();
+    lightIcons.frame();
     edit.frame();
     renderer.clear();
     composer.render();

@@ -37,6 +37,7 @@ function makeGrid(): THREE.Mesh {
       axisX: { value: new THREE.Color("#b5524c") },
       axisZ: { value: new THREE.Color("#4c76b5") },
       fade: { value: 30 },
+      dim: { value: 1 },
     },
     vertexShader: `
       varying vec3 vWorld;
@@ -46,7 +47,7 @@ function makeGrid(): THREE.Mesh {
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: `
-      uniform vec3 minor; uniform vec3 major; uniform vec3 axisX; uniform vec3 axisZ; uniform float fade;
+      uniform vec3 minor; uniform vec3 major; uniform vec3 axisX; uniform vec3 axisZ; uniform float fade; uniform float dim;
       varying vec3 vWorld;
       float line(vec2 p, float size) {
         vec2 g = abs(fract(p / size - 0.5) - 0.5) / fwidth(p / size);
@@ -67,7 +68,7 @@ function makeGrid(): THREE.Mesh {
         float dist = length(vWorld.xz - cameraPosition.xz);
         a *= 1.0 - smoothstep(fade * 0.35, fade, dist);
         if (a < 0.01) discard;
-        gl_FragColor = vec4(col, a);
+        gl_FragColor = vec4(col, a * dim);
       }`,
   });
   const grid = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), material);
@@ -83,6 +84,7 @@ export interface Stage {
   shadow: THREE.Mesh;
   sun: THREE.DirectionalLight;
   fitShadow(box: THREE.Box3): void;
+  setAmbient(level: number): void;
 }
 
 // Palco: luz, reflexo, chão e sombra. O conteúdo vem da cena do app e entra em "content".
@@ -104,10 +106,15 @@ export function makeStage(renderer: THREE.WebGLRenderer): Stage {
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   world.add(sun, sun.target);
-  world.add(new THREE.HemisphereLight("#dfe7ff", "#3a3430", 0.55));
+  const sky = new THREE.HemisphereLight("#dfe7ff", "#3a3430", 0.55);
+  world.add(sky);
 
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.38, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }));
   shadow.receiveShadow = true;
+  // O chão invisível mostra só a sombra do sol: a de uma fogueira apareceria nele como risco preto, sem o clarão em volta.
+  (shadow.material as THREE.ShadowMaterial).onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <shadowmask_pars_fragment>", THREE.ShaderChunk.shadowmask_pars_fragment.replace(/#if NUM_(SPOT|POINT)_LIGHT_SHADOWS > 0/g, "#if 0"));
+  };
   shadow.name = "__shadow";
   shadow.position.y = -0.0005;
   world.add(shadow);
@@ -149,9 +156,27 @@ export function makeStage(renderer: THREE.WebGLRenderer): Stage {
     sun.position.copy(center).add(new THREE.Vector3(-0.45, 0.85, 0.3).normalize().multiplyScalar(size * 3));
     sun.target.position.copy(center);
     cam.updateProjectionMatrix();
+    content.traverse((o) => {
+      if (!(o instanceof THREE.DirectionalLight) || !o.castShadow) return;
+      const reach = size + o.getWorldPosition(new THREE.Vector3()).distanceTo(center);
+      const c = o.shadow.camera;
+      c.left = c.bottom = c.near = -reach;
+      c.right = c.top = c.far = reach;
+      c.updateProjectionMatrix();
+    });
   }
 
-  return { world, content, grid, shadow, sun, fitShadow };
+  // Noite: baixa todas as luzes do estúdio juntas, puxando pro azul do luar. Em 1, fica tudo como sempre foi.
+  function setAmbient(level: number) {
+    sun.intensity = 2.2 * level;
+    sun.color.set("#fff6ea").lerp(new THREE.Color("#7f9cff"), (1 - level) * 0.8);
+    sky.intensity = 0.55 * level;
+    world.environmentIntensity = 0.55 * level;
+    (grid.material as THREE.ShaderMaterial).uniforms.dim.value = 0.4 + 0.6 * level;
+    world.backgroundIntensity = 0.35 + 0.65 * level;
+  }
+
+  return { world, content, grid, shadow, sun, fitShadow, setAmbient };
 }
 
 // Troca o conteúdo e devolve as animações que vieram junto.
@@ -165,7 +190,49 @@ export function loadInto(content: THREE.Group, data: unknown): THREE.AnimationCl
       o.receiveShadow = true;
     }
   });
+  content.userData.ambient = loaded.userData.ambient;
+  wireLights(content);
   return loaded.animations;
+}
+
+// Liga as luzes da cena: a direção sai do giro do objeto, e só as primeiras fazem sombra (a placa de vídeo tem limite).
+const MAX_SHADOWS = 4;
+export function wireLights(root: THREE.Object3D) {
+  let shadows = 0;
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Light) || !o.userData.light) return;
+    if (o instanceof THREE.SpotLight || o instanceof THREE.DirectionalLight) {
+      // O alvo acompanha a luz sem entrar na lista da cena.
+      const target = new THREE.Object3D();
+      target.position.set(0, 0, -1);
+      target.parent = o;
+      o.target = target;
+      const update = o.updateMatrixWorld;
+      o.updateMatrixWorld = function (force) {
+        update.call(this, force);
+        target.updateMatrixWorld(true);
+      };
+    }
+    const shadow = (o as THREE.PointLight).shadow;
+    o.castShadow = Boolean(o.userData.light.shadow) && shadows++ < MAX_SHADOWS;
+    if (!o.castShadow) return;
+    shadow.mapSize.setScalar(o instanceof THREE.PointLight ? 1024 : 2048);
+    shadow.bias = -0.001;
+    shadow.normalBias = 0.03;
+    if (o instanceof THREE.DirectionalLight) return;
+    shadow.camera.near = 0.05;
+    shadow.camera.far = o.userData.light.range || 100;
+  });
+  if (!shadows) return;
+  // Chama acesa não tampa a luz que está dentro dela.
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.MeshStandardMaterial[];
+    if (mats.some((m) => m.emissive?.getHex())) {
+      o.castShadow = false;
+      o.userData.glow = true;
+    }
+  });
 }
 
 // Ossos desenhados por cima de tudo, pra ver as juntas.
