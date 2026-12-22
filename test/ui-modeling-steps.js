@@ -93,7 +93,67 @@
   key("o");
   key("Tab");
   await wait(100);
-  if (window.__stopAt === "edit") return checks;
+
+  // Curva: arrastar um ponto, pôr e tirar pontos, grossura num ponto, e a fila que acompanha.
+  await window.creator.invoke("clear_scene", {});
+  await wait(300);
+  $("#btn-add").click();
+  [...document.querySelectorAll("#add-menu button")].find((b) => /Curva/.test(b.textContent)).click();
+  await wait(1500);
+  const dots = () => [...document.querySelectorAll(".curve-dot")];
+  check("a curva nova mostra os pontos dela", dots().length === 4, String(dots().length));
+  const spot = (d) => { const r = d.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const pull = async (d, dx, dy) => {
+    const [x, y] = spot(d);
+    const fire = (el, type, px, py, buttons) => el.dispatchEvent(new PointerEvent(type, { clientX: px, clientY: py, button: 0, buttons, pointerId: 1, bubbles: true, cancelable: true }));
+    fire(d, "pointerdown", x, y, 1);
+    for (let i = 1; i <= 6 && (dx || dy); i++) {
+      fire(window, "pointermove", x + (dx * i) / 6, y + (dy * i) / 6, 1);
+      await wait(16);
+    }
+    fire(window, "pointerup", x + dx, y + dy, 0);
+    await wait(400);
+  };
+  const info = async () => await text("describe_scene", { target: "curva" });
+  const curve0 = await info();
+  await pull(dots()[1], 0, -80);
+  const curve1 = await info();
+  check("arrastar um ponto muda a curva", curve1 !== curve0 && /4 pontos/.test(curve1), curve1);
+  check("o ponto fica escolhido e aparece no painel", document.querySelectorAll(".curve-dot.on").length === 1);
+  $('[data-ptabbtn="mesh"]').click();
+  $("#cv-thick").value = "250";
+  $("#cv-thick").dispatchEvent(new Event("change"));
+  await wait(400);
+  $("#cv-add").click();
+  await wait(500);
+  check("Pôr ponto", /5 pontos/.test(await info()) && dots().length === 5, await info());
+  key("x");
+  await wait(400);
+  check("X tira o ponto, não a peça", /4 pontos/.test(await info()), await info());
+  $("#cv-mode").value = "bezier";
+  $("#cv-mode").dispatchEvent(new Event("change"));
+  await wait(400);
+  check("Com alças mostra as alças", /10 pontos \(bezier/.test(await info()) && document.querySelectorAll(".curve-dot.arm").length === 6, await info());
+  await pull(dots()[1], 40, -40);
+  check("arrastar uma alça muda a curva", /10 pontos/.test(await info()) && !document.querySelector("#toast.err:not([hidden])"));
+  key("Escape");
+  await window.creator.invoke("add_shape", { name: "elo", shape: { type: "box", width: 0.08, height: 0.2, depth: 0.03 }, color: "#c9a05a" });
+  await wait(300);
+  row("curva").click();
+  await wait(200);
+  check("o painel oferece o objeto pra repetir", $("#cv-what") && /elo/.test($("#cv-what").textContent));
+  $("#cv-gap").value = $("#cv-gap").closest("label").textContent.includes("cm") ? "20" : "0.2";
+  $("#cv-repeat").click();
+  await wait(600);
+  const rowInfo = async () => (await text("describe_scene", { target: "elo_em_fila" })).split("\n");
+  const made = (await rowInfo()).length - 1;
+  check("Repetir faz a fila e seleciona ela", made > 6 && $("#p-name").value === "elo_em_fila" && $("#row-spacing"), String(made));
+  row("curva").click();
+  await wait(200);
+  const place0 = (await rowInfo()).join();
+  await pull(dots().at(-1), 60, -60);
+  check("a fila acompanha a curva arrastada", (await rowInfo()).join() !== place0);
+  if (window.__stopAt === "curve") return checks;
 
   return checks;
 })();

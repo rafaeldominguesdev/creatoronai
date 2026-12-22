@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import * as ops from "./meshops.js";
-import type { Vec2, Vec3 } from "./scene.js";
+
+type Vec2 = [number, number];
+type Vec3 = [number, number, number];
 
 // Curva por pontos com grossura: cabo, cipó, trilho, chifre, moldura.
 export interface CurveSpec {

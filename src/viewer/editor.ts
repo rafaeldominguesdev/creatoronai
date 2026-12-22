@@ -22,6 +22,7 @@ import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.j
 import { createImport } from "./import-ui.js";
 import { receivePictures } from "./pictures.js";
 import { fieldStep, isLength, openSettings, prefs, shown, startSettings, stored, unitTag, type Unit } from "./settings.js";
+import { createCurveEdit } from "./curve-edit.js";
 import { smartKinds, smartPresets, type SmartSpec } from "../smart-presets.js";
 import type { Activity, ProjectInfo, ToolResult } from "./viewer.js";
 
@@ -86,7 +87,7 @@ function kindOf(o: THREE.Object3D): { label: string; icon: string } {
   if (isLight(o)) return lightInfo[o.userData.light.type as keyof typeof lightInfo];
   if (o instanceof THREE.Mesh) {
     const shape = o.userData.shape as string | undefined;
-    const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno", loft: "Pele", mesh: "Malha" };
+    const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno", loft: "Pele", curve: "Curva", mesh: "Malha" };
     return { label: shape ? names[shape] ?? shape : "Malha", icon: shapeIcon[shape ?? ""] ?? "box" };
   }
   return { label: "Grupo", icon: "group" };
@@ -209,6 +210,18 @@ export function startEditor() {
       select(current(), true);
     },
   });
+  const curve = createCurveEdit({
+    host: $("canvas-host"),
+    world,
+    content,
+    camera,
+    gizmo,
+    run: (t, a) => run(t, a),
+    toast: (t, e) => toast(t, e),
+    select: (n) => select(n),
+    refresh: () => select(current(), true),
+    translating: () => tool === "translate",
+  });
   function stopForPaint() {
     cut.cancel();
     if (edit.active) edit.exit();
@@ -230,7 +243,7 @@ export function startEditor() {
   }
 
   function createdName(res: ToolResult | null): string | null {
-    const m = res?.content[0]?.text?.match(/^(?:Grupo |Osso |Criado )?"([^"]+)"/);
+    const m = res?.content[0]?.text?.match(/^(?:Grupo |Osso |Criado |Fila )?"([^"]+)"/);
     return m ? m[1] : null;
   }
 
@@ -277,11 +290,14 @@ export function startEditor() {
       x.traverse((c) => (mesh ||= c instanceof THREE.Mesh));
       return mesh;
     });
+    curve.sync(o, !several() && !edit.active && !painter.active && !focus.active);
     // Peça presa em osso é movida pelo osso; a malha de pele não tem transformação própria.
     if (edit.active) editChanged();
     else if (painter.active) gizmo.detach();
     else if (several() && tool !== "select" && !focus.active) attachAll();
-    else if (o && tool !== "select" && !isSkinned(o) && !focus.active) gizmo.attach(o);
+    else if (curve.takeGizmo()) {
+      // As setas ficaram no ponto escolhido da curva.
+    } else if (o && tool !== "select" && !isSkinned(o) && !focus.active) gizmo.attach(o);
     else gizmo.detach();
     if (!edit.active) $("vp-sel").textContent = several() ? manyLabel() : selected ?? "";
     if (!fromMain) window.creator.setSelection(current());
@@ -487,6 +503,7 @@ export function startEditor() {
       else void edit.dragEnd();
       return;
     }
+    if (curve.ownsGizmo()) return void (e.value ? curve.gizmoStart() : curve.gizmoEnd());
     if (e.value) {
       stopAnimation();
       if (gizmo.object === pivot) startDragAll();
@@ -496,7 +513,7 @@ export function startEditor() {
     const o = gizmo.object;
     if (o) void run("update_object", { name: o.name, position: vec(o.position), rotation: degs(o.rotation), scale: vec(o.scale) });
   });
-  gizmo.addEventListener("objectChange", () => (edit.ownsGizmo() ? edit.dragMove() : allDrag ? dragAll() : renderPropsValues()));
+  gizmo.addEventListener("objectChange", () => (edit.ownsGizmo() ? edit.dragMove() : curve.ownsGizmo() ? curve.gizmoMove() : allDrag ? dragAll() : renderPropsValues()));
 
   // Clique sem arrastar seleciona; clique no vazio desmarca.
   const ray = new THREE.Raycaster();
@@ -808,6 +825,7 @@ export function startEditor() {
     capsule: [["radius", "Raio", 0.01], ["length", "Comprimento", 0.01], ["segments", "Segmentos", 1]],
     extrude: [["depth", "Espessura", 0.005], ["bevel", "Chanfro", 0.001]],
     lathe: [["segments", "Segmentos", 1]],
+    curve: [["radius", "Grossura", 0.005], ["sides", "Lados", 1], ["steps", "Divisões", 1], ["twist", "Torção", 5]],
   };
 
   // Várias peças: a cor muda em todas.
@@ -853,9 +871,10 @@ export function startEditor() {
       const rows = fields
         .map(([key, label, step]) => `<div class="prow"><span class="lbl">${label}${unitTag(`spec.${key}`)}</span><div class="single">${numField(`spec.${key}`, "", Number(spec[key]), step)}</div></div>`)
         .join("");
-      const pts = Array.isArray(spec.points) ? `<p class="note">Contorno com ${(spec.points as unknown[]).length} pontos. Peça ao Claude pra redesenhar.</p>` : "";
+      const pts = Array.isArray(spec.points) && spec.type !== "curve" ? `<p class="note">Contorno com ${(spec.points as unknown[]).length} pontos. Peça ao Claude pra redesenhar.</p>` : "";
       parts.push(`<div data-ptab="mesh"><div class="sec"><div class="sec-title">Forma</div>${rows}${pts}${flatBox(o)}</div></div>`);
     }
+    if (!editing) parts.push(curve.html(o, esc));
     if (o instanceof THREE.Mesh && !editing) parts.push(meshSection(o, Boolean(spec)));
 
     if (o instanceof THREE.Mesh) {
@@ -896,6 +915,7 @@ export function startEditor() {
     if (isLight(o)) wireLightPanel(o, run);
     if (editing) edit.wirePanel(body);
     else wireMesh(o);
+    curve.wire(o);
   }
 
   // Abas de propriedades: a escolha fica entre seleções, como no Blender.
@@ -1288,6 +1308,7 @@ export function startEditor() {
     { label: "Rosca", icon: "torus", shape: { type: "torus" }, lift: 0.15, rotation: [90, 0, 0] },
     { label: "Cápsula", icon: "capsule", shape: { type: "capsule" }, lift: 0.5 },
     { label: "Torno (vaso)", icon: "lathe", shape: { type: "lathe", points: [[0, 0], [0.3, 0.05], [0.35, 0.4], [0.18, 0.75], [0.22, 0.9]] }, lift: 0 },
+    { label: "Curva (cabo, trilho)", icon: "curve", shape: { type: "curve", points: [[-0.8, 0, 0], [-0.3, 0.5, 0], [0.3, 0.1, 0], [0.8, 0.6, 0]], radius: 0.05, sides: 12, ends: "round" }, lift: 0.1 },
   ];
 
   function selectedGroupOrBone(): THREE.Object3D | null {
@@ -1862,6 +1883,7 @@ export function startEditor() {
     set_smart_material: "pintando",
     add_prefab: "montando",
     scatter: "espalhando",
+    repeat_on_curve: "pondo em fila",
     add_light: "iluminando com",
     update_light: "ajustando a luz",
     set_ambient: "mudando a claridade",
@@ -1989,6 +2011,7 @@ export function startEditor() {
     set_smart_material: "aplicou material em",
     add_prefab: "montou",
     scatter: "espalhou",
+    repeat_on_curve: "pôs em fila",
     add_light: "criou a luz",
     update_light: "mudou a luz",
     set_ambient: "mudou a claridade do ambiente",
@@ -2126,6 +2149,7 @@ export function startEditor() {
       e.preventDefault();
       return toggleFocus();
     }
+    if (!e.shiftKey && curve.key(e.key.toLowerCase())) return e.preventDefault();
     if (e.key === "Escape") {
       if (painter.active) return painter.stop();
       if (tutorial.active) return tutorial.close();
@@ -2230,6 +2254,7 @@ export function startEditor() {
     tutorial.update();
     orbit.update();
     lightIcons.frame();
+    curve.frame();
     edit.frame();
     renderer.clear();
     composer.render();
