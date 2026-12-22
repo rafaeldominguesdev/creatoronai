@@ -508,3 +508,8 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .curve-dot:hover, .curve-dot.on { background: var(--accent); }
 .curve-dot.on { box-shadow: 0 0 0 2px var(--accent-line); }
 .curve-dot.arm { width: 9px; height: 9px; border-width: 1px; border-radius: 2px; }
+.text-area { width: 100%; box-sizing: border-box; resize: vertical; margin-bottom: 8px; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--bg-2); color: var(--text); font: 12.5px/1.4 inherit; font-family: inherit; user-select: text; }
+.text-area:focus { outline: none; border-color: var(--accent); }
+.curve-ops { display: flex; gap: 6px; margin-top: 8px; }
+.curve-ops .btn { flex: 1; justify-content: center; border-color: var(--line-strong); background: var(--bg-2); }
+.check + .op { margin-top: 8px; }

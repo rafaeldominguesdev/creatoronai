@@ -53,6 +53,9 @@ function mirroredSpec(spec: ShapeSpec, axis: Axis): ShapeSpec | null {
       const flip = (p: Vec3) => p.map((n, i) => (AXES[i] === axis ? -n : n)) as Vec3;
       return { ...spec, points: spec.points.map(flip), ...(spec.profile ? { profile: flip2(spec.profile) } : {}), ...(spec.twist ? { twist: -spec.twist } : {}) };
     }
+    case "text":
+      // Letra espelhada não é a mesma letra: vira malha.
+      return null;
     case "plane":
       // Chão espelhado na vertical olha pra baixo, e a forma "plano" só olha pra cima.
       return axis === "y" ? null : spec;

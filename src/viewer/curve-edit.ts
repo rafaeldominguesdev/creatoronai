@@ -398,7 +398,7 @@ export function createCurveEdit(ctx: Ctx) {
       (p
         ? `<div class="op"><div class="fields">${["x", "y", "z"].map((a, i) => field(`cv-${a}`, `position.${i}`, a.toUpperCase(), p[i], 0.01)).join("")}${stop === null ? "" : field("cv-thick", "taper", "Grossura %", r4(taperAt(live)[stop] * 100), 5)}</div></div>`
         : `<p class="note">Arraste as bolinhas pra mudar a curva. Clique numa pra ajustar ela.</p>`) +
-      `<div class="edit-ops">${btn("cv-add", "plus", "Pôr ponto", "No meio do trecho, ou no fim da curva (E)")}${btn("cv-del", "minus", "Tirar ponto", "Tira o ponto escolhido (X)")}</div>` +
+      `<div class="curve-ops">${btn("cv-add", "plus", "Pôr ponto", "No meio do trecho, ou no fim da curva (E)")}${btn("cv-del", "minus", "Tirar ponto", "Tira o ponto escolhido (X)")}</div>` +
       `</div><div class="sec"><div class="sec-title">Repetir na curva</div>` +
       (names.length
         ? `<div class="prow"><span class="lbl">Objeto</span><select class="sel" id="cv-what">${names.map((n) => `<option>${esc(n)}</option>`).join("")}</select></div>` +

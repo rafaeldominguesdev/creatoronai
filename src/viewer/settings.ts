@@ -91,7 +91,7 @@ export const prefs: Prefs = load();
 
 // Unidade só de exibição: a cena, os arquivos e a IA continuam em metros.
 export const isLength = (key: string) =>
-  /^position\.\d$|^spec\.(width|height|depth|radius|radiusTop|radiusBottom|tube|length|bevel)$|^tex\.scale$|^mesh\.(distance|amount)$|^edit\.(distance|width|soft)$|^along\.(spacing|up|side)$|^moveStep$/.test(key);
+  /^position\.\d$|^spec\.(width|height|depth|radius|radiusTop|radiusBottom|tube|length|bevel|size|spacing)$|^tex\.scale$|^mesh\.(distance|amount)$|^edit\.(distance|width|soft)$|^along\.(spacing|up|side)$|^moveStep$/.test(key);
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
 // Duas casas a mais que o mostrado em cm, pra ida e volta entre unidades não perder nada.
 const round8 = (n: number) => Math.round(n * 1e8) / 1e8;

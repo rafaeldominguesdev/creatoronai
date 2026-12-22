@@ -153,7 +153,25 @@
   const place0 = (await rowInfo()).join();
   await pull(dots().at(-1), 60, -60);
   check("a fila acompanha a curva arrastada", (await rowInfo()).join() !== place0);
-  if (window.__stopAt === "curve") return checks;
+
+  // Texto: criar pelo menu, escrever no painel, trocar a letra.
+  await window.creator.invoke("clear_scene", {});
+  await wait(300);
+  $("#btn-add").click();
+  [...document.querySelectorAll("#add-menu button")].find((b) => /^Texto/.test(b.textContent)).click();
+  await wait(500);
+  $('[data-ptabbtn="mesh"]').click();
+  $("#tx-text").value = "Pão de açúcar";
+  $("#tx-text").dispatchEvent(new Event("change"));
+  await wait(400);
+  check("escrever no painel muda o texto 3D", /escrito "Pão de açúcar"/.test(await text("describe_scene")), await text("describe_scene"));
+  $("#tx-weight").value = "regular";
+  $("#tx-weight").dispatchEvent(new Event("change"));
+  await wait(400);
+  $("#tx-text").value = "oi \u{1F600}";
+  $("#tx-text").dispatchEvent(new Event("change"));
+  await wait(400);
+  check("sinal sem desenho avisa e o texto volta", $("#tx-text").value === "Pão de açúcar" && /Sem desenho/.test($("#toast").textContent), $("#tx-text").value);
 
   return checks;
 })();

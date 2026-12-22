@@ -92,6 +92,7 @@ const paths: Record<string, string> = {
   dissolve: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14" stroke-dasharray="1.500 3"/>',
   bridge: '<path d="M4 3v18M20 3v18"/><path d="M4 7h16M4 17h16" opacity=".6"/>',
   edgeLoop: '<ellipse cx="12" cy="12" rx="9" ry="4"/><path d="M3 5v14M21 5v14" opacity=".4"/>',
+  text: '<path d="M5 7V4h14v3M12 4v16M9 20h6"/>',
   curve: '<path d="M4 18C6 6 10 6 12 12s6 6 8-6"/><circle cx="4" cy="19" r="1.800"/><circle cx="20" cy="5" r="1.800"/>',
   mirror: '<path d="M12 3v18" stroke-dasharray="2 2.5"/><path d="M9 6 3 18h6ZM15 6l6 12h-6Z"/>',
 };
@@ -111,4 +112,5 @@ export const shapeIcon: Record<string, string> = {
   lathe: "lathe",
   loft: "capsule",
   curve: "curve",
+  text: "text",
 };

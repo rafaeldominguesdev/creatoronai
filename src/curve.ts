@@ -274,6 +274,7 @@ export function describeCurve(obj: THREE.Object3D, scene: THREE.Object3D): strin
   const spec = obj.userData.spec as CurveSpec | undefined;
   const along = obj.userData.along as { curve: string } | undefined;
   if (along) return [`fila na curva ${scene.getObjectByProperty("uuid", along.curve)?.name ?? "(apagada)"}`];
+  if ((spec?.type as string) === "text") return [`escrito ${JSON.stringify((spec as unknown as { text: string }).text)}`];
   if (spec?.type !== "curve") return [];
   const round = (n: number) => Math.round(n * 1000) / 1000;
   const shown = spec.points.slice(0, 12).map((p) => `[${p.map(round).join(",")}]`);

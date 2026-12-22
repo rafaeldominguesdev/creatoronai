@@ -163,6 +163,17 @@ const shape = z.discriminatedUnion("type", [
     ends: z.enum(["flat", "round", "open"]).default("flat").describe("Pontas: tampa reta, arredondada ou aberta (cano)"),
     twist: z.number().default(0).describe("Graus de torção do começo ao fim"),
   }),
+  z.object({
+    type: z.literal("text"),
+    text: z.string().min(1).describe("O que está escrito, com acentos; \\n quebra a linha"),
+    size: z.number().positive().default(0.3).describe("Altura da letra maiúscula em metros"),
+    depth: z.number().positive().default(0.06).describe("Espessura"),
+    bevel: z.number().min(0).default(0).describe("Chanfro da borda em metros (até uns 4% de size)"),
+    weight: z.enum(["regular", "bold"]).default("bold"),
+    align: z.enum(["left", "center", "right"]).default("center"),
+    spacing: z.number().default(0).describe("Espaço a mais entre as letras, em metros"),
+    detail: z.number().int().min(1).max(12).default(3).describe("Pedaços por curva da letra: mais = mais liso e mais pesado"),
+  }),
 ]);
 
 const color6 = z.string().regex(/^#[0-9a-fA-F]{6}$/, "cor em hex, ex.: #d9a27c");
@@ -179,6 +190,7 @@ const shapeNames: Record<string, string> = {
   loft: "pele",
   plane: "plano",
   curve: "curva",
+  text: "texto",
 };
 
 export interface RenderRequest {
@@ -311,6 +323,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "Cria um objeto 3D. Tipos: box, sphere, cylinder, cone, torus, capsule, " +
       "extrude (contorno 2D com espessura, bom pra lâminas e placas), lathe (perfil girado, bom pra cabos, vasos, garrafas), loft (pele contínua por cima de vários cortes, bom pra forma orgânica e realista: cabeça, pescoço, membro, chifre, casco) " +
       "curve (tubo que passa por uma lista de pontos, com grossura que varia, pra cabo, cipó, trilho, chifre, moldura) " +
+      "text (letras com espessura e acento, viradas pra +Z, base em y=0: placa, título, número de porta) " +
       "e plane (chão deitado com divisões, bom pra terreno e piso). " +
       "Pra peça inclinada ou ligando dois pontos (corda, viga, galho, lenha), use from e to em vez de calcular ângulo. " +
       "Sem name, ganha um nome livre tipo 'caixa.001'.",

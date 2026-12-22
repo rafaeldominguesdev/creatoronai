@@ -22,6 +22,7 @@ import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.j
 import { createImport } from "./import-ui.js";
 import { receivePictures } from "./pictures.js";
 import { fieldStep, isLength, openSettings, prefs, shown, startSettings, stored, unitTag, type Unit } from "./settings.js";
+import { textHtml, wireText } from "./text-panel.js";
 import { createCurveEdit } from "./curve-edit.js";
 import { smartKinds, smartPresets, type SmartSpec } from "../smart-presets.js";
 import type { Activity, ProjectInfo, ToolResult } from "./viewer.js";
@@ -87,7 +88,7 @@ function kindOf(o: THREE.Object3D): { label: string; icon: string } {
   if (isLight(o)) return lightInfo[o.userData.light.type as keyof typeof lightInfo];
   if (o instanceof THREE.Mesh) {
     const shape = o.userData.shape as string | undefined;
-    const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno", loft: "Pele", curve: "Curva", mesh: "Malha" };
+    const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno", loft: "Pele", curve: "Curva", text: "Texto", mesh: "Malha" };
     return { label: shape ? names[shape] ?? shape : "Malha", icon: shapeIcon[shape ?? ""] ?? "box" };
   }
   return { label: "Grupo", icon: "group" };
@@ -825,6 +826,7 @@ export function startEditor() {
     capsule: [["radius", "Raio", 0.01], ["length", "Comprimento", 0.01], ["segments", "Segmentos", 1]],
     extrude: [["depth", "Espessura", 0.005], ["bevel", "Chanfro", 0.001]],
     lathe: [["segments", "Segmentos", 1]],
+    text: [["size", "Altura da letra", 0.01], ["depth", "Espessura", 0.005], ["bevel", "Chanfro", 0.001], ["spacing", "Entre letras", 0.005], ["detail", "Curvas", 1]],
     curve: [["radius", "Grossura", 0.005], ["sides", "Lados", 1], ["steps", "Divisões", 1], ["twist", "Torção", 5]],
   };
 
@@ -874,7 +876,7 @@ export function startEditor() {
       const pts = Array.isArray(spec.points) && spec.type !== "curve" ? `<p class="note">Contorno com ${(spec.points as unknown[]).length} pontos. Peça ao Claude pra redesenhar.</p>` : "";
       parts.push(`<div data-ptab="mesh"><div class="sec"><div class="sec-title">Forma</div>${rows}${pts}${flatBox(o)}</div></div>`);
     }
-    if (!editing) parts.push(curve.html(o, esc));
+    if (!editing) parts.push(curve.html(o, esc), textHtml(o, esc));
     if (o instanceof THREE.Mesh && !editing) parts.push(meshSection(o, Boolean(spec)));
 
     if (o instanceof THREE.Mesh) {
@@ -916,6 +918,7 @@ export function startEditor() {
     if (editing) edit.wirePanel(body);
     else wireMesh(o);
     curve.wire(o);
+    wireText(o, run);
   }
 
   // Abas de propriedades: a escolha fica entre seleções, como no Blender.
@@ -1309,6 +1312,7 @@ export function startEditor() {
     { label: "Cápsula", icon: "capsule", shape: { type: "capsule" }, lift: 0.5 },
     { label: "Torno (vaso)", icon: "lathe", shape: { type: "lathe", points: [[0, 0], [0.3, 0.05], [0.35, 0.4], [0.18, 0.75], [0.22, 0.9]] }, lift: 0 },
     { label: "Curva (cabo, trilho)", icon: "curve", shape: { type: "curve", points: [[-0.8, 0, 0], [-0.3, 0.5, 0], [0.3, 0.1, 0], [0.8, 0.6, 0]], radius: 0.05, sides: 12, ends: "round" }, lift: 0.1 },
+    { label: "Texto", icon: "text", shape: { type: "text", text: "Texto" }, lift: 0 },
   ];
 
   function selectedGroupOrBone(): THREE.Object3D | null {

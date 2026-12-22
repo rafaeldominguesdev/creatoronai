@@ -14,6 +14,7 @@ import { applyPaint, strokesOf } from "./paint.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
 import { getPicture, loadPictures, picturesOf, savePictures, usedPictures } from "./pictures.js";
 import { keepUV } from "./uvkeep.js";
+import { buildText, type TextSpec } from "./text3d.js";
 import { buildCurve, describeCurve, type CurveSpec } from "./curve.js";
 
 export type Vec3 = [number, number, number];
@@ -30,7 +31,8 @@ export type ShapeSpec =
   | { type: "lathe"; points: Vec2[]; segments: number }
   | { type: "loft"; sections: [number, number, number][][] }
   | { type: "plane"; width: number; depth: number; segments: number }
-  | CurveSpec;
+  | CurveSpec
+  | TextSpec;
 
 export interface MaterialSpec {
   color: string;
@@ -97,6 +99,8 @@ export function buildGeometry(shape: ShapeSpec): THREE.BufferGeometry {
       return loft(shape.sections);
     case "curve":
       return buildCurve(shape);
+    case "text":
+      return buildText(shape);
   }
 }
 
