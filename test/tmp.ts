@@ -1,0 +1,23 @@
+import { connect, validate } from "./helpers.js"; import { statSync, readFileSync } from "node:fs"; import { resolve } from "node:path";
+const S="/private/tmp/claude-501/s/908628325597/scratchpad/otim/g";
+const {client,must,shoot}=await connect();
+const t=async(n:string,a:any)=>{const q=performance.now();const r=await must(n,a);console.log(`[${n} ${Math.round(performance.now()-q)}ms]`,r.slice(0,1500),"\n");return r;};
+await must("add_prefab",{kind:"house",name:"casa.velha"});
+await must("add_prefab",{kind:"tree",name:"arvore",position:[4,0,0]});
+await must("add_prefab",{kind:"barrel",name:"barril",position:[-3,0,1]});
+await must("set_texture",{name:"casa.velha_paredes",kind:"brick"});
+await must("set_smart_material",{name:"barril",preset:"old_wood"});
+await must("add_shape",{name:"pedra",shape:{type:"sphere",segments:64},position:[0,0.5,4],scale:[2,1,1]});
+await t("check_weight",{});
+await t("set_lod",{name:"casa.velha",levels:3});
+await t("set_lod",{name:"arvore"}); await t("set_lod",{name:"barril",hide_at:200}); await t("set_lod",{name:"pedra"});
+await t("set_collision",{names:["casa.velha"],each:true}); await t("set_collision",{names:["arvore","barril","pedra"]});
+await t("set_collision",{names:["pedra"],shape:"sphere"});
+console.log(await shoot("otim",{views:["iso"],width:900,height:600}));
+for(const l of [1,2,3]) await shoot("otim-lod"+l,{views:["iso"],width:900,height:600,lod:l});
+await shoot("otim-col",{views:["iso"],width:900,height:600,collision:true});
+await t("export_glb",{path:S+"/cena.glb"}); await t("export_glb",{path:S+"/cena-leve.glb",light:true}); await t("export_glb",{path:S+"/cena-webp.glb",textures:"webp"});
+for(const f of ["cena","cena-leve","cena-webp"]){const v=await validate(S+`/${f}.glb`);console.log(f,statSync(S+`/${f}.glb`).size,v.numWarnings,v.json.extensionsUsed,v.json.meshes.length);}
+console.log(readFileSync(S+"/cena.tscn","utf8").slice(0,900));
+await must("open_project",{path:resolve("exemplos/espada-de-gelo-leve.creator")}); await t("check_weight",{}); await t("check_weight",{device:"pc"});
+await client.close();

@@ -95,10 +95,10 @@ export function weigh(name: string | undefined, target: Target): Weight {
       t.keys.add(m instanceof THREE.SkinnedMesh ? m.name : u.smart ? "smart" : look);
       if (maps) {
         textured = true;
-        images.set(m.name, { pixels: maps.size * maps.size * 3, perPixel: 1.1, piece: m.name });
+        images.set(m.name, { pixels: maps.size * maps.size * 3, perPixel: 0.3, piece: m.name });
       } else if (recipe) {
         textured = true;
-        images.set([recipe.kind, recipe.color, recipe.color2, recipe.seed].join(), { pixels: 512 * 512 * 3, perPixel: 1.5 });
+        images.set([recipe.kind, recipe.color, recipe.color2, recipe.seed].join(), { pixels: 512 * 512 * 3, perPixel: 0.75 });
       }
       const set = picturesOf(m);
       if (set)

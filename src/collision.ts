@@ -165,11 +165,13 @@ export function buildCollider(owner: THREE.Object3D): Collider | null {
     const full = (hull?.volume ?? 0) * k;
     const { r, line } = capsule();
     const ball = (4 / 3) * Math.PI * far() ** 3;
+    // Quina que sobra pra fora da ponta redonda (barril): a cápsula não serve.
+    const fits = far(axis, line / 2) <= r * 1.06;
     const pill = Math.PI * r * r * line + (4 / 3) * Math.PI * r ** 3;
     if (flat || size.x * size.y * size.z * k <= full * 1.12) shape = "box";
     else if (solid < hull!.volume * 0.5) shape = "mesh";
     else if (ball <= full * 1.25) shape = "sphere";
-    else if (pill <= full * 1.25) shape = "capsule";
+    else if (fits && pill <= full * 1.25) shape = "capsule";
     else shape = "convex";
   }
   if (flat && shape === "convex") shape = "box";

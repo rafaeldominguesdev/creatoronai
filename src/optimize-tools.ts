@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { z, type ZodRawShape } from "zod";
 import { buildCollider, collisionLabels, collisionShapes, MESH_TRIANGLES, type CollisionSpec } from "./collision.js";
-import { distances, levelMesh, MAX_LEVELS, radiusOf, triCount, type LodSpec } from "./lod.js";
+import { distances, levelsOf, MAX_LEVELS, radiusOf, triCount, type LodSpec } from "./lod.js";
 import { compile, find } from "./scene.js";
 import { simplifyReady } from "./simplify.js";
 import { weigh, weightText } from "./weight.js";
@@ -74,11 +74,8 @@ export function registerOptimize(define: Define) {
         tris += triCount(m);
         draws += [m.material].flat().length;
       });
-      const cache = new Map<string, THREE.BufferGeometry>();
-      const lines = at.map((d, i) => {
-        const m = levelMesh(ready, i + 1, cache);
-        return m ? `nível ${i + 1} a partir de ${d} m: ${pt(triCount(m))} triângulos, ${[m.material].flat().length} desenho(s)` : `nível ${i + 1}: não sobra nada`;
-      });
+      const lines = levelsOf(ready, spec).map(({ level, begin, mesh }) => `nível ${level} a partir de ${begin} m: ${pt(triCount(mesh))} triângulos, ${[mesh.material].flat().length} desenho(s)`);
+      if (!lines.length) throw new Error(`"${name}" já é leve: a versão de longe não aliviaria nada. Não precisa de set_lod.`);
       return `"${name}" com versões de longe. De perto: ${pt(tris)} triângulos, ${draws} desenho(s); ${lines.join("; ")}${hide_at ? `; some a ${hide_at} m` : ""}.`;
     },
   );

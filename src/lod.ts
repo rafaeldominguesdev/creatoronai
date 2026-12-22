@@ -53,6 +53,26 @@ const isPlain = (m: Std) => !m.map && !m.normalMap && !m.roughnessMap && !m.emis
 const lookKey = (m: Std) =>
   JSON.stringify([m.color?.getHex(), m.metalness, m.roughness, m.emissive?.getHex(), m.emissiveIntensity, m.opacity, m.transparent, m.alphaTest, m.side, m.normalScale?.toArray(), source(m.map), source(m.normalMap), source(m.roughnessMap), source(m.emissiveMap), source(m.aoMap), m.userData?.texture, m.userData?.smart ? m.uuid : 0]);
 
+// Do segundo nível em diante o desenho da textura repetida não se enxerga: fica a cor média dela, sem imagem.
+const means = new Map<string, THREE.Color>();
+function meanColor(m: Std): THREE.Color {
+  const recipe = m.userData.texture as { color: string; color2: string };
+  const canvas = m.map?.image as HTMLCanvasElement | undefined;
+  if (!canvas?.getContext) return new THREE.Color(recipe.color).lerp(new THREE.Color(recipe.color2), 0.35);
+  const id = m.map!.source.uuid;
+  let mean = means.get(id);
+  if (!mean) {
+    const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+    const sum = new THREE.Color(0, 0, 0);
+    const c = new THREE.Color();
+    let n = 0;
+    for (let i = 0; i < data.length; i += 28, n++) sum.add(c.setRGB(data[i] / 255, data[i + 1] / 255, data[i + 2] / 255, THREE.SRGBColorSpace));
+    means.set(id, (mean = sum.multiplyScalar(1 / n)));
+  }
+  return mean;
+}
+const canFlatten = (m: Std) => Boolean(m.userData?.texture) && !m.userData.painted && !m.emissive?.getHex() && !m.transparent && m.opacity >= 1 && m.side === THREE.FrontSide;
+
 // O objeto inteiro numa malha só, no espaço dele. null = de tão longe nada sobra.
 export function levelMesh(owner: THREE.Object3D, level: number, cache = new Map<string, THREE.BufferGeometry>()): THREE.Mesh | null {
   const radius = radiusOf(owner);
@@ -84,14 +104,16 @@ export function levelMesh(owner: THREE.Object3D, level: number, cache = new Map<
       const geo = slice(small, r.start, r.count);
       geo.applyMatrix4(back.clone().multiply(mesh.matrixWorld));
       if (back.clone().multiply(mesh.matrixWorld).determinant() < 0) flip(geo);
-      const plain = isPlain(material);
+      const mean = level > 1 && canFlatten(material);
+      const plain = mean || isPlain(material);
       const id = plain ? `liso|${material.metalness > 0.5}` : lookKey(material);
       const g = groups.get(id) ?? { material, geos: [], rough: 0, weight: 0 };
       groups.set(id, g);
       const n = geo.getAttribute("position").count;
       if (plain) {
         const color = new Float32Array(n * 3);
-        for (let i = 0; i < n; i++) material.color.toArray(color, i * 3);
+        const tint = mean ? meanColor(material) : material.color;
+        for (let i = 0; i < n; i++) tint.toArray(color, i * 3);
         geo.setAttribute("color", new THREE.BufferAttribute(color, 3));
         geo.userData.plain = true;
       }
@@ -176,21 +198,33 @@ export function lodOwners(root: THREE.Object3D): THREE.Object3D[] {
 
 export const triCount = (m: THREE.Mesh) => (m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute("position").count) / 3;
 
+// Os níveis que valem a pena: o que quase não alivia em relação ao anterior fica de fora.
+export function levelsOf(owner: THREE.Object3D, spec: LodSpec): { level: number; begin: number; mesh: THREE.Mesh }[] {
+  const count = (list: THREE.Mesh[]) => ({ tris: list.reduce((n, m) => n + triCount(m), 0), draws: list.reduce((n, m) => n + [m.material].flat().length, 0) });
+  let last = count(pieces(owner));
+  const cache = new Map<string, THREE.BufferGeometry>();
+  const out: { level: number; begin: number; mesh: THREE.Mesh }[] = [];
+  distances(spec, radiusOf(owner)).forEach((begin, i) => {
+    const mesh = levelMesh(owner, i + 1, cache);
+    if (!mesh) return;
+    const now = count([mesh]);
+    if (now.tris > last.tris * 0.75 && now.draws > last.draws * 0.75) return;
+    last = now;
+    out.push({ level: i + 1, begin, mesh });
+  });
+  return out;
+}
+
 // Põe os níveis dentro de cada objeto, na cena que vai pro arquivo. Os dados em userData viram o .tscn (godot-scene.ts).
 export function addLevels(root: THREE.Object3D) {
   for (const owner of lodOwners(root)) {
     const spec = lodOf(owner)!;
     const list = pieces(owner);
-    const at = distances(spec, radiusOf(owner));
-    const levels: THREE.Mesh[] = [];
-    for (let i = 1; i <= spec.levels; i++) {
-      const m = levelMesh(owner, i);
-      if (m) levels.push(m);
-    }
+    const levels = levelsOf(owner, spec);
     if (!levels.length) continue;
-    for (const p of list) p.userData = { ...p.userData, lodPiece: { next: levels[0].name, end: at[0] } };
-    levels.forEach((m, i) => {
-      m.userData = { lodLevel: { begin: at[i], next: levels[i + 1]?.name, ...(i === levels.length - 1 && spec.hide ? { hide: spec.hide } : {}) } };
+    for (const p of list) p.userData = { ...p.userData, lodPiece: { next: levels[0].mesh.name, end: levels[0].begin } };
+    levels.forEach(({ mesh: m, begin }, i) => {
+      m.userData = { lodLevel: { begin, next: levels[i + 1]?.mesh.name, ...(i === levels.length - 1 && spec.hide ? { hide: spec.hide } : {}) } };
       owner.add(m);
     });
   }
