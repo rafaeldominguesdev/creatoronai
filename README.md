@@ -195,3 +195,7 @@ Os `.glb` passam pelo validador oficial do glTF. `CREATORONAI_HEADLESS=1` roda s
 ## Estado
 
 Funciona no Mac. Uma sessão real do Claude Code fez sozinha uma espada e um personagem andando, e os dois abriram na Godot. Ainda falta testar os arquivos na Unity. A ideia original e as decisões ficam no [NORTE.md](NORTE.md).
+
+## Licença
+
+[MIT](LICENSE): pode usar, modificar e distribuir, mantendo o aviso de autoria.

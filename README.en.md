@@ -198,3 +198,7 @@ The `.glb` files go through the official glTF validator. `CREATORONAI_HEADLESS=1
 ## Status
 
 It works on Mac. A real Claude Code session made a sword and a walking character on its own, and both opened in Godot. The files still need to be tested in Unity. The original idea and the decisions are in [NORTE.md](NORTE.md) (in Portuguese).
+
+## License
+
+[MIT](LICENSE): you can use, modify and distribute it, as long as you keep the copyright notice.
