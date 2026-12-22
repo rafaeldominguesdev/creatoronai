@@ -22,9 +22,14 @@
   await wait(700);
   const tut = () => $("#tutorial b")?.textContent ?? "";
   check("tutorial aparece na primeira vez", !$("#tutorial").hidden && tut() === "Coloque um baú na cena" && !$("#tutorial-spot").hidden);
+  // Com a máquina ocupada o passo demora: espera ele chegar, até 6 s.
+  const step = async (start, least) => {
+    await wait(least);
+    for (let i = 0; i < 60 && !tut().startsWith(start); i++) await wait(100);
+  };
   document.querySelector('.tabs [data-tab="library"]').click();
   $('[data-prefab="chest"]').click();
-  await wait(1800);
+  await step("Olhe em volta", 1800);
   check("colocar o baú passa pro passo 2", tut() === "Olhe em volta dele", tut());
   {
     const c = $("#canvas-host canvas"), r = c.getBoundingClientRect();
@@ -33,7 +38,7 @@
     for (let x = 20; x <= 120; x += 20) c.dispatchEvent(new PointerEvent("pointermove", at(x, 1)));
     c.dispatchEvent(new PointerEvent("pointerup", at(120, 0)));
   }
-  await wait(300);
+  await step("Mude ele", 300);
   check("girar a câmera passa pro passo 3", tut() === "Mude ele de lugar", tut());
   $('#tutorial [data-tut="next"]').click();
   $("#sel-paint").click();
@@ -45,10 +50,10 @@
     c.dispatchEvent(new PointerEvent("pointermove", at(15, 1)));
     c.dispatchEvent(new PointerEvent("pointerup", at(15, 0)));
   }
-  await wait(1500);
+  await step("Errou", 1500);
   check("pintar passa pro passo 5", tut().startsWith("Errou"), tut());
   $("#btn-undo").click();
-  await wait(1000);
+  await step("Pronto", 1000);
   check("desfazer leva pro último passo", tut() === "Pronto, é isso", tut());
   $('#tutorial .btn[data-tut="close"]').click();
   key("Escape");

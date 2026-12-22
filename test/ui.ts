@@ -29,7 +29,8 @@ async function steps(file: string): Promise<{ ok: boolean; name: string; detail:
 // Espera as duas antes de reclamar, pra nenhuma janela ficar aberta sozinha.
 // UI_ONLY=parte-do-nome roda um arquivo só.
 const files = ["test/ui-steps.js", "test/ui-scene-steps.js", "test/ui-modeling-steps.js"].filter((f) => f.includes(process.env.UI_ONLY ?? ""));
-const halves = await Promise.allSettled(files.map(steps));
+// Duas janelas por vez: com mais que isso os passos que esperam um tempo fixo se atrasam.
+const halves = [...(await Promise.allSettled(files.slice(0, 2).map(steps))), ...(await Promise.allSettled(files.slice(2).map(steps)))];
 for (const h of halves) if (h.status === "rejected") throw h.reason;
 const result = halves.flatMap((h) => (h.status === "fulfilled" ? h.value : []));
 let failed = 0;
