@@ -430,7 +430,10 @@ async function exportDialog({ format = "glb", light = false, names, each = false
   const win = parentWin();
   const dir = pref("exportDir", "") || app.getPath("documents");
   let path: string;
-  if (each) {
+  if (testing) {
+    // Teste não abre a janela de salvar na tela: grava na pasta de dados dele.
+    path = join(app.getPath("userData"), "exportados", `${each ? "*" : "modelo"}.${format}`);
+  } else if (each) {
     const opts = { title: "Escolha a pasta: cada objeto vira um arquivo", buttonLabel: "Exportar aqui", defaultPath: dir, properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[] };
     const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
     if (res.canceled || !res.filePaths[0]) return null;

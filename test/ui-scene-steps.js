@@ -276,5 +276,32 @@
   check("a biblioteca cria a pessoa do jeito escolhido", /- pessoa \(grupo\).*tamanho \[[\d.]+, 1\.2[,\d]/.test(human) && /pessoa_camisa .*cor #2266aa/.test(human), human.slice(0, 160));
   check("com parado, andar e correr na linha do tempo", [...$("#tl-clip").options].map((o) => o.value).join() === "idle,walk,run");
 
+  // Menu Exportar: um formato por linha, com a frase de pra que serve, e o que sai.
+  await window.creator.invoke("new_project", { discard: true });
+  await window.creator.invoke("add_shape", { name: "cubo", shape: { type: "box" }, position: [0, 0.5, 0] });
+  await window.creator.invoke("add_shape", { name: "folha", shape: { type: "plane" }, position: [3, 0, 0] });
+  await wait(400);
+  $("#btn-export").click();
+  await wait(100);
+  const rows = [...document.querySelectorAll("#export-pop [data-format]")];
+  check("Exportar abre os formatos com pra que serve cada um", !$("#export-pop").hidden && rows.length === 7 && rows.some((r) => /STL.*impressora 3D/.test(r.textContent)), rows.map((r) => r.textContent).join("; "));
+  check("sem seleção, 'Só o selecionado' fica desligado", $('#export-pop [data-opt="only"]').disabled);
+  key("Escape", {});
+  $("#export-pop").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  check("Esc fecha o menu Exportar", $("#export-pop").hidden);
+  $('#outliner [data-name="cubo"]').click();
+  await wait(100);
+  $("#btn-export").click();
+  $('#export-pop [data-opt="only"]').click();
+  $('#export-pop [data-format="stl"]').click();
+  await wait(1500);
+  check("exporta só o cubo em STL", /modelo\.stl.* 1 malha, 12 triângulos/.test($("#toast").textContent) || $("#toast").textContent.includes("maior que a mesa"), $("#toast").textContent);
+  $("#btn-export").click();
+  $('#export-pop [data-opt="only"]').click();
+  $('#export-pop [data-opt="each"]').click();
+  $('#export-pop [data-format="fbx"]').click();
+  await wait(2000);
+  check("um arquivo por objeto", $("#toast").textContent.includes("Exportados 2 arquivos"), $("#toast").textContent);
+
   return checks;
 })();
