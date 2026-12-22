@@ -52,6 +52,7 @@ import { editTopology, meshTopology } from "./scene.js";
 import * as topo from "./topology.js";
 import { smartKinds, smartPresets } from "./smart-presets.js";
 import { makeSymmetric, mirrorCopy } from "./mirror.js";
+import { addStroke, strokesOf } from "./paint.js";
 import { combine } from "./boolean.js";
 import { importModel } from "./importer.js";
 import * as THREE from "three";
@@ -528,6 +529,54 @@ export function createToolbox(hooks: Hooks): Toolbox {
       return `${p.label} em ${parts.length} peça(s) de "${name}" (desgaste ${spec.wear}, sujeira ${spec.dirt}, ${p.topLabel.toLowerCase()} ${spec.top}). Confira com render_view.`;
     },
   );
+
+  define(
+    "paint_strokes",
+    "change",
+    "Pinta por cima da peça como um pincel, sem mudar a malha nem o número de triângulos: listra, símbolo, rosto, mancha, detalhe de cor. " +
+      "A tinta fica por cima da cor, da textura (set_texture) ou do material inteligente, e vai no .glb como imagem só da peça. " +
+      "Cada traço é uma linha de pontos no mundo, em metros, ligados entre si e grudados na superfície mais próxima da peça name (até size de distância); um ponto só faz uma bolinha. " +
+      "size é o raio do pincel em metros. Só pinta o lado virado pro ponto: o outro lado de uma peça fina não muda. soft 0 deixa a borda seca, 1 bem macia. " +
+      "erase true tira tinta e mostra o que estava embaixo. Os traços são pintados na ordem: o último fica por cima. Confira com render_view; clear_paint recomeça.",
+    {
+      strokes: z
+        .array(
+          z.object({
+            name: z.string().describe("Peça que recebe a tinta"),
+            points: z.array(vec3).min(1).max(5000).describe("Pontos do traço no mundo, em metros"),
+            size: z.number().positive().max(50).describe("Raio do pincel em metros"),
+            color: hex.default("#ff5b1f"),
+            soft: z.number().min(0).max(1).default(0),
+            erase: z.boolean().optional(),
+          }),
+        )
+        .min(1)
+        .max(200),
+    },
+    ({ strokes }) => {
+      const missed: string[] = [];
+      const names = new Set<string>();
+      for (const [i, s] of strokes.entries()) {
+        const o = find(s.name);
+        if (!(o instanceof THREE.Mesh)) throw new Error(`"${s.name}" não é uma peça: escolha uma peça de dentro do grupo.`);
+        if (addStroke(o, s.points as [number, number, number][], s)) names.add(o.name);
+        else missed.push(`${i + 1} (${s.name})`);
+      }
+      if (!names.size) throw new Error("Nenhum traço encostou na peça. Os pontos são no mundo, em metros, perto da superfície: confira os limites com describe_scene.");
+      return `Pintura em ${[...names].map((n) => `"${n}"`).join(", ")}.${missed.length ? ` Não encostaram na peça os traços ${missed.join(", ")}.` : ""}`;
+    },
+  );
+
+  define("clear_paint", "change", "Tira toda a pintura feita com paint_strokes de uma peça, ou de todas as peças de um grupo.", { name: z.string() }, ({ name }) => {
+    let n = 0;
+    find(name).traverse((o) => {
+      if (!strokesOf(o).length) return;
+      delete o.userData.paint;
+      n++;
+    });
+    if (!n) throw new Error(`"${name}" não tem pintura.`);
+    return `Pintura tirada de ${n} peça(s).`;
+  });
 
   // Modo de edição: vértices (v), arestas (a-b) e faces (f) numerados, no espaço da peça.
   const fmt3 = (x: number, y: number, z: number) => `(${[x, y, z].map((n) => Math.round(n * 1000) / 1000).join(", ")})`;

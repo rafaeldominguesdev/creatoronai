@@ -727,12 +727,36 @@
   check("modo de edição abre com faces grandes", $("#e-count") && document.querySelector("#props .stat-line b").textContent.includes("10 faces"), document.querySelector("#props .stat-line b")?.textContent);
   key("Escape");
   await wait(200);
+  // Pintar com o mouse
+  await window.creator.invoke("select_object", { name: "parede" });
+  key("f");
+  await wait(1200);
+  $("#sel-paint").click();
+  await wait(200);
+  check("botão Pintar abre o pincel e esconde a outra barra", !$("#paint-bar").hidden && $("#sel-bar").hidden);
+  {
+    const r = canvas.getBoundingClientRect();
+    const at = (dx, buttons) => ({ clientX: r.left + r.width / 2 + dx, clientY: r.top + r.height * 0.42, button: 0, buttons, pointerId: 1, pointerType: "mouse", bubbles: true, cancelable: true });
+    canvas.dispatchEvent(new PointerEvent("pointerdown", at(-60, 1)));
+    for (let d = -50; d <= -20; d += 10) canvas.dispatchEvent(new PointerEvent("pointermove", at(d, 1)));
+    canvas.dispatchEvent(new PointerEvent("pointerup", at(-20, 0)));
+  }
+  await wait(900);
+  check("arrastar em cima da peça pinta", /pintada à mão/.test(await describe()), $("#toast").textContent);
+  $("#paint-undo").click();
+  await wait(600);
+  check("Desfazer tira o traço", !/pintada à mão/.test(await describe()));
+  key("Escape");
+  await wait(200);
+  check("Esc fecha o pincel e volta a barra", $("#paint-bar").hidden && !$("#sel-bar").hidden, `pincel ${$("#paint-bar").hidden} barra ${$("#sel-bar").hidden} foco ${$("#focus-bar").hidden} corte ${$("#cut-bar").hidden} edição ${$("#edit-modes").hidden}`);
   // Trazer modelo: no menu, na Biblioteca e soltando o arquivo na janela.
   const glb = `${(await window.creator.appInfo()).userData}/ida-e-volta.glb`;
   await window.creator.invoke("export_glb", { path: glb });
+  const pieces = () => Number($("#vp-stats").textContent.match(/^(\d+) peças?/)?.[1]);
+  const had = pieces();
   await window.creator.invoke("import_model", { path: glb, name: "trazido" });
   await wait(500);
-  check("o modelo trazido entra na lista e na conta de peças", Boolean(document.querySelector('#outliner [data-name="trazido"]')) && $("#vp-stats").textContent.startsWith("8 peças"), $("#vp-stats").textContent);
+  check("o modelo trazido entra na lista e na conta de peças", Boolean(document.querySelector('#outliner [data-name="trazido"]')) && pieces() === had * 2, $("#vp-stats").textContent);
   $('[data-menu="file"]').click();
   await wait(100);
   check("o menu Arquivo tem Trazer modelo", [...document.querySelectorAll('[role="menuitem"]')].some((b) => b.offsetParent && b.textContent.includes("Trazer modelo")));

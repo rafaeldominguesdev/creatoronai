@@ -62,7 +62,7 @@ function detailMips(spec: SmartLayer["detail"], seed: number): Mip[] {
 }
 
 // Pra cada pixel, a coordenada de detalhe e o triângulo dono. Passa um pouco da borda das ilhas.
-function rasterize(geo: THREE.BufferGeometry, detail: Float32Array, N: number) {
+export function rasterize(geo: THREE.BufferGeometry, detail: Float32Array, N: number) {
   const uv = geo.getAttribute("uv");
   const index = geo.index!;
   const count = index.count / 3;

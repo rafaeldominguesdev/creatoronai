@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { animations, buildGeometry, editMesh, facet, find, freeName, scene, type ShapeSpec, type Vec2, type Vec3 } from "./scene.js";
 import * as ops from "./meshops.js";
 import * as topo from "./topology.js";
+import { mirrorStrokes, moveStrokes, strokesOf } from "./paint.js";
 
 // Espelhar sem escala negativa: a posição e o giro são refletidos, e quem vira do outro lado é a malha.
 
@@ -108,6 +109,7 @@ function mirrorGeometry(src: THREE.BufferGeometry, m: THREE.Matrix4): THREE.Buff
 function mirrorMesh(mesh: THREE.Mesh, m: THREE.Matrix4, signs: THREE.Vector3 | null) {
   const geo = mirrorGeometry(mesh.geometry, m);
   mesh.geometry = geo;
+  if (strokesOf(mesh).length) mesh.userData.paint = moveStrokes(strokesOf(mesh), m);
   mesh.material = (mesh.material as THREE.Material).clone();
   let spec = mesh.userData.spec as ShapeSpec | undefined;
   if (!spec) return;
@@ -339,5 +341,6 @@ export async function makeSymmetric(opts: { name: string; axis: Axis; keep: "+" 
   }
   obj.userData.crease ??= ops.creaseOf(obj.geometry);
   await editMesh(opts.name, (geo) => topo.toGeometry(topo.mirror(topo.topology(geo, obj.userData.polys), own, keep, at).mesh));
+  if (strokesOf(obj).length) obj.userData.paint = mirrorStrokes(strokesOf(obj), AXES.indexOf(own), keep === "+" ? 1 : -1, at);
   return { info: own === opts.axis ? "" : ` A peça está girada: foi usado o eixo ${own.toUpperCase()} dela.` };
 }

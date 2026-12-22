@@ -30,6 +30,13 @@ export function startRenderMode() {
       wireLights(root);
       applyTextures(root);
       if (light) packSmart(root);
+      // A receita da pintura só serve no app; no arquivo já foi a imagem.
+      root.traverse((o) => {
+        delete o.userData.paint;
+        if (!(o instanceof THREE.Mesh)) return;
+        delete o.geometry.userData.detail;
+        for (const m of [o.material].flat() as THREE.Material[]) delete m.userData.painted;
+      });
       // Mapa de relevo precisa de tangentes; calculadas aqui, a Godot e a Unity mostram o mesmo relevo.
       const ready = new Set<THREE.BufferGeometry>();
       root.traverse((o) => {

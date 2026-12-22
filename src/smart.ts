@@ -147,7 +147,7 @@ function build(mesh: THREE.Mesh, spec: SmartSpec, neighbors: Float32Array[], siz
 
 // A mesma malha, com a UV do atlas. Os vértices originais ficam na mesma ordem e as cópias das emendas
 // vão pro fim: a numeração do modo de edição (primeira aparição de cada posição) continua a do get_mesh.
-function withAtlas(src: THREE.BufferGeometry, atlas: Atlas): THREE.BufferGeometry {
+export function withAtlas(src: THREE.BufferGeometry, atlas: Atlas): THREE.BufferGeometry {
   const pos = src.getAttribute("position");
   if (!src.getAttribute("normal")) src.computeVertexNormals();
   const nor = src.getAttribute("normal");

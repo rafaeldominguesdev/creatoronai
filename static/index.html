@@ -95,6 +95,8 @@
         <span class="dot"></span><span id="cut-text"></span>
         <button id="cut-cancel" title="Cancelar (Esc)">Cancelar</button>
       </div>
+      <div id="paint-ring" class="paint-ring" hidden></div>
+      <div id="paint-bar" class="sel-bar" role="toolbar" aria-label="Pintar" hidden></div>
       <div id="sel-bar" class="sel-bar" role="toolbar" aria-label="O que fazer com a seleção" hidden>
         <div class="sel-top"><b id="sel-name"></b><button id="sel-parent" hidden></button><span id="sel-hint"></span></div>
         <div class="sel-row">
@@ -104,6 +106,7 @@
             <button data-tool="scale" title="Mudar o tamanho (S)"><span data-icon="scale"></span>Tamanho</button>
             <span class="fsep"></span>
             <button id="sel-group" title="Juntar num grupo só (⌘G)" hidden><span data-icon="group"></span>Juntar</button>
+            <button id="sel-paint" title="Pintar com o mouse"><span data-icon="brush"></span>Pintar</button>
             <button id="sel-dup" title="Fazer uma cópia (⇧D)"><span data-icon="copy"></span>Copiar</button>
             <button id="sel-360" title="Ver só isto, de todos os lados (/)"><span data-icon="turntable"></span>Ver em 360°</button>
             <button id="sel-del" title="Apagar (X)"><span data-icon="trash"></span>Apagar</button>

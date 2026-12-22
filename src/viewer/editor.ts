@@ -14,6 +14,7 @@ import { icon, shapeIcon } from "./icons.js";
 import { applyTextures, textureKinds } from "./textures.js";
 import { createEditMode } from "./editmode.js";
 import { createCut } from "./cut.js";
+import { createPainter } from "./painter.js";
 import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.js";
 import { createImport } from "./import-ui.js";
 import { receivePictures } from "./pictures.js";
@@ -177,6 +178,30 @@ export function startEditor() {
   });
   (window as unknown as { __editMode: unknown }).__editMode = edit;
 
+  const painter = createPainter({
+    host: $("canvas-host"),
+    canvas: renderer.domElement,
+    world,
+    content,
+    camera,
+    run: (t, a) => run(t, a),
+    toast: (t, e) => toast(t, e),
+    changed: () => {
+      if (painter.active) {
+        // Na pose parada, com as cores à mostra.
+        stopForPaint();
+        setShading("material");
+      } else if (clips.length) setClip(clipSel.value);
+      select(current(), true);
+    },
+  });
+  function stopForPaint() {
+    cut.cancel();
+    if (edit.active) edit.exit();
+    if (focus.active) focus.exit();
+    stopAnimation();
+    mixer?.stopAllAction();
+  }
   const cut = createCut({ run: (t, a) => run(t, a), toast: (t, e) => toast(t, e), obj: (n) => obj(n), select: (n) => select(n), changed: () => renderSelBar() });
 
   // Ações: sempre pelas mesmas ferramentas da IA.
@@ -230,7 +255,7 @@ export function startEditor() {
     const o = obj(selected);
     // Em foco a peça fica limpa, sem contorno nem setas; escolher algo de fora leva o foco pra lá.
     if (focus.active && selected && focus.name !== null && selected !== focus.name && !focus.contains(selected)) focus.enter(selected);
-    outline.selectedObjects = several() && !focus.active ? targets() : o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
+    outline.selectedObjects = painter.active ? [] : several() && !focus.active ? targets() : o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
     // Sem malha nenhuma (só luz), o contorno sairia em volta das setas de mover.
     outline.selectedObjects = outline.selectedObjects.filter((x) => {
       let mesh = false;
@@ -239,6 +264,7 @@ export function startEditor() {
     });
     // Peça presa em osso é movida pelo osso; a malha de pele não tem transformação própria.
     if (edit.active) editChanged();
+    else if (painter.active) gizmo.detach();
     else if (several() && tool !== "select" && !focus.active) attachAll();
     else if (o && tool !== "select" && !isSkinned(o) && !focus.active) gizmo.attach(o);
     else gizmo.detach();
@@ -375,6 +401,7 @@ export function startEditor() {
       toast(`Agora é um grupo só: ${n}`);
     }
   }
+  $("sel-paint").addEventListener("click", () => painter.start());
   $("sel-dup").addEventListener("click", () => void duplicate());
   $("sel-del").addEventListener("click", () => void remove());
   $("sel-360").addEventListener("click", () => toggleFocus());
@@ -397,7 +424,7 @@ export function startEditor() {
     const o = obj(selected);
     const any = several() || Boolean(o);
     $("tool-all").setAttribute("aria-pressed", String(all));
-    $("sel-bar").hidden = cut.active || edit.active || focus.active || !content.children.length;
+    $("sel-bar").hidden = painter.active || cut.active || edit.active || focus.active || !content.children.length;
     $("sel-actions").hidden = !any;
     $("sel-name").hidden = !any;
     $("sel-name").textContent = several() ? manyLabel() : selected ?? "";
@@ -416,6 +443,7 @@ export function startEditor() {
 
   // Modo de edição: Tab entra e sai; a seleção de vértices, arestas e faces mora no editmode.ts.
   function toggleEdit() {
+    painter.stop();
     cut.cancel();
     if (edit.active) edit.exit();
     else if (edit.enter(obj(selected))) {
@@ -814,12 +842,14 @@ export function startEditor() {
 
     if (o instanceof THREE.Mesh) {
       const m = realMats(o)[0];
-      const hex = `#${m.color.getHexString()}`;
+      // Pintada à mão, a cor do material vai na imagem: os campos mostram a cor de baixo.
+      const look = (m.userData?.painted as { color: string; metalness: number; roughness: number } | undefined) ?? { color: `#${m.color.getHexString()}`, metalness: m.metalness, roughness: m.roughness };
+      const hex = look.color;
       // Com material inteligente, cor, metal e rugosidade vêm da receita: estes campos não fariam nada.
       const plain =
         `<div class="prow"><span class="lbl">Cor</span><div class="color-row"><input type="color" id="p-color" value="${hex}" aria-label="Cor"><input class="hex" id="p-hex" value="${hex}" aria-label="Cor em hex"></div></div>` +
-        `<div class="prow"><span class="lbl">Metal</span><div class="slider"><input type="range" id="p-metal" min="0" max="1" step="0.01" value="${m.metalness}"><output>${m.metalness.toFixed(2)}</output></div></div>` +
-        `<div class="prow"><span class="lbl">Rugosidade</span><div class="slider"><input type="range" id="p-rough" min="0" max="1" step="0.01" value="${m.roughness}"><output>${m.roughness.toFixed(2)}</output></div></div>`;
+        `<div class="prow"><span class="lbl">Metal</span><div class="slider"><input type="range" id="p-metal" min="0" max="1" step="0.01" value="${look.metalness}"><output>${look.metalness.toFixed(2)}</output></div></div>` +
+        `<div class="prow"><span class="lbl">Rugosidade</span><div class="slider"><input type="range" id="p-rough" min="0" max="1" step="0.01" value="${look.roughness}"><output>${look.roughness.toFixed(2)}</output></div></div>`;
       parts.push(
         `<div data-ptab="material">` +
           (m.userData?.smart ? "" : `<div class="sec"><div class="sec-title">Material</div>${plain}</div>`) +
@@ -1468,6 +1498,7 @@ export function startEditor() {
       { label: "Deixar igual dos dois lados", icon: "mirror", run: () => void mirrorSame(selected!, "x", "+", run, toast), enabled: () => Boolean(meshSel()) },
       { sep: true },
       { label: "Enquadrar", key: "F", icon: "focus", run: () => focusOn(selected) },
+      { label: "Pintar com o mouse", icon: "brush", run: () => painter.start(), checked: () => painter.active, enabled: () => content.children.length > 0 },
       { label: "Modo foco (360°)", key: "/", icon: "turntable", run: toggleFocus, checked: () => focus.active },
     ],
     mesh: [
@@ -1722,6 +1753,8 @@ export function startEditor() {
     action.time = Math.min(time, clip.duration);
     mixer.update(0);
     playing = play;
+    // O pincel trabalha na pose parada, a mesma em que a peça foi montada.
+    if (painter.active) mixer.stopAllAction();
     const times = new Set<number>();
     for (const t of clip.tracks) for (const k of t.times) times.add(r3(k));
     $("tl-keys").innerHTML = [...times].map((t) => `<span class="k" style="left:${(t / clip.duration) * 100}%"></span>`).join("");
@@ -1885,6 +1918,8 @@ export function startEditor() {
   const toolNames: Record<string, string> = {
     add_shape: "criou",
     add_group: "criou grupo",
+    paint_strokes: "pintou",
+    clear_paint: "tirou a pintura de",
     add_bone: "criou osso",
     update_object: "mudou",
     update_shape: "mudou medidas de",
@@ -2063,6 +2098,7 @@ export function startEditor() {
       return toggleFocus();
     }
     if (e.key === "Escape") {
+      if (painter.active) return painter.stop();
       if (cut.active) return cut.cancel();
       if (focus.active) return focus.exit();
       closeMenu();

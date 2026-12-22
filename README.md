@@ -94,6 +94,7 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 | `get_mesh`, `edit_mesh` | Modo de edição: ler a malha numerada e mover, girar, escalar, extrudar, inserir, chanfrar, corte em loop, subdividir, apagar, juntar, preencher, virar e espelhar |
 | `extrude_faces`, `deform_mesh`, `subdivide`, `add_detail`, `smooth_mesh`, `simplify_mesh` | Editar a malha da peça inteira |
 | `transform_objects`, `duplicate_objects`, `group_objects`, `paint_objects`, `delete_objects` | Mexer em várias peças, ou na cena inteira, de uma vez |
+| `paint_strokes`, `clear_paint` | Pintar por cima da peça como um pincel: listra, rosto, mancha, símbolo |
 | `combine` | Furar, juntar numa malha só e ficar com a parte em comum: porta e janela na parede, cano oco, encaixe |
 | `mirror` | Espelhar: cópia do outro lado (braço esquerdo vira direito, com ossos e nomes trocados) ou peça igual dos dois lados |
 | `remove_hidden_faces` | Otimizar: tira os polígonos que não aparecem, onde as peças se encontram |

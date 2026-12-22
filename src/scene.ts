@@ -9,6 +9,7 @@ import { buildLights, describeAmbient, describeLight, lightLabels, lightOf } fro
 import { visibleFaces } from "./hidden.js";
 import * as topo from "./topology.js";
 import { applySmart } from "./smart.js";
+import { applyPaint, strokesOf } from "./paint.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
 import { getPicture, loadPictures, picturesOf, savePictures, usedPictures } from "./pictures.js";
 import { keepUV } from "./uvkeep.js";
@@ -917,6 +918,7 @@ export function compile(forExport = false, light = false): THREE.Scene {
   if (forExport) delete out.userData.ambient;
   out.updateMatrixWorld(true);
   applySmart(out);
+  applyPaint(out);
   const skeletons = new Map<THREE.Bone, THREE.Skeleton>();
   const bound: THREE.Mesh[] = [];
   out.traverse((o) => {
@@ -983,7 +985,7 @@ export function compile(forExport = false, light = false): THREE.Scene {
     out.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
-      if (!mats.some((m) => m.userData?.texture || m.userData?.smart || m.userData?.pictures)) {
+      if (!mats.some((m) => m.userData?.texture || m.userData?.smart || m.userData?.painted || m.userData?.pictures)) {
         // Cópia: a malha é a mesma da cena de origem, que precisa continuar com as coordenadas.
         const src = o.geometry;
         if (!bare.has(src)) bare.set(src, src.clone().deleteAttribute("uv"));
@@ -1003,7 +1005,7 @@ export function compile(forExport = false, light = false): THREE.Scene {
 function shareMaterials(out: THREE.Object3D) {
   const users = new Map<THREE.BufferGeometry, THREE.Mesh[]>();
   out.traverse((o) => {
-    if (o instanceof THREE.Mesh && !Array.isArray(o.material) && !o.material.userData?.smart) users.set(o.geometry, [...(users.get(o.geometry) ?? []), o]);
+    if (o instanceof THREE.Mesh && !Array.isArray(o.material) && !o.material.userData?.smart && !strokesOf(o).length) users.set(o.geometry, [...(users.get(o.geometry) ?? []), o]);
   });
   const same = new Map<string, THREE.Material>();
   for (const list of users.values()) {
@@ -1046,7 +1048,7 @@ function mergeSkinned(out: THREE.Scene, skeleton: THREE.Skeleton) {
   const parts: THREE.SkinnedMesh[] = [];
   out.traverse((o) => {
     // Peça com material inteligente tem imagens só dela: fica numa malha separada.
-    if (o instanceof THREE.SkinnedMesh && o.skeleton === skeleton && !o.userData.smartMaps) parts.push(o);
+    if (o instanceof THREE.SkinnedMesh && o.skeleton === skeleton && !o.userData.smartMaps && !o.userData.paintMaps) parts.push(o);
   });
   if (parts.length < 2) return;
   // Peça com vários materiais ou atributos diferentes não junta: fica uma malha por peça.
@@ -1085,7 +1087,7 @@ function lighten(top: THREE.Object3D) {
       if (m.userData?.texture || m.userData?.pictures) geo.setAttribute("uv", src.getAttribute("uv").clone());
       geo.setIndex(src.index ? src.index.clone() : Array.from({ length: src.getAttribute("position").count }, (_, i) => i));
       geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, o.matrixWorld));
-      pieces.push({ mesh: o, geo, solid: !m.transparent && m.opacity >= 1 && !m.alphaTest, plain: !m.userData?.smart });
+      pieces.push({ mesh: o, geo, solid: !m.transparent && m.opacity >= 1 && !m.alphaTest, plain: !m.userData?.smart && !m.userData?.painted });
     }
     for (const c of o.children) visit(c);
   };
@@ -1257,6 +1259,8 @@ function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): str
         `material inteligente ${smart.preset} (${preset.label}${cores ? `, ${cores}` : ""}; desgaste ${fmt(smart.wear)}, sujeira ${fmt(smart.dirt)}, ${preset.topLabel.toLowerCase()} ${fmt(smart.top)}${smart.resolution ? `, imagem de ${smart.resolution} px` : ""})`,
       );
     }
+    const strokes = strokesOf(obj).length;
+    if (strokes) parts.push(`pintada à mão (${strokes} ${strokes === 1 ? "traço" : "traços"})`);
     parts.push(`${Math.round(ops.triangleCount(obj.geometry)).toLocaleString("pt-BR")} triângulos`);
   }
   const lines = [parts.join(", ")];

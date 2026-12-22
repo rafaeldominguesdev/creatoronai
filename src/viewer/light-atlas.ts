@@ -91,7 +91,7 @@ function packObject(top: THREE.Object3D, members: THREE.Object3D[], name: string
     if (!(o instanceof THREE.Mesh) || Array.isArray(o.material)) return;
     const m = o.material as THREE.MeshStandardMaterial;
     const [color, orm, normal] = [pixels(m.map), pixels(m.roughnessMap), pixels(m.normalMap)];
-    if (!m.userData?.smart || !color || !orm || !normal) return;
+    if (!(m.userData?.smart || m.userData?.painted) || !color || !orm || !normal) return;
     const src = { n: (m.map!.image as { width: number }).width, color, orm, normal };
     pieces.push({ mesh: o, src, ...visible(o), mirrored: o.matrixWorld.determinant() < 0 });
   });

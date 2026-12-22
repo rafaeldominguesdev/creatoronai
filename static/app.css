@@ -465,3 +465,12 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .cut-bar { bottom: 34px; gap: 10px; padding: 6px 6px 6px 14px; border-color: var(--accent-line); color: var(--text); font-weight: 600; }
 .cut-bar .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
 .cut-bar button { border: 1px solid var(--line-strong); font-weight: 400; }
+
+.paint-ring { position: absolute; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; border: 1px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 0 0 2px var(--c); }
+.paint-ring[hidden] { display: none; }
+.paint-colors { display: flex; align-items: center; gap: 4px; }
+.paint-colors button { width: 22px; min-width: 22px; height: 22px; padding: 0; border-radius: var(--r-2); background: var(--c); border: 1px solid var(--line-strong); }
+.paint-colors button:hover { background: var(--c); }
+.paint-colors button[aria-pressed="true"] { background: var(--c); box-shadow: 0 0 0 2px var(--bg-1), 0 0 0 3px var(--text); }
+.paint-size { display: flex; align-items: center; gap: 8px; color: var(--text-2); }
+.paint-size input { width: 90px; }
