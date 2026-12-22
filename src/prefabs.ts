@@ -14,6 +14,7 @@ import {
   type ShapeSpec,
   type Vec3,
 } from "./scene.js";
+import { buildPerson, personDefaults, type PersonLook } from "./person.js";
 
 // Modelos prontos: receitas feitas com as mesmas funções das ferramentas.
 // Cada um vira um grupo com o nome pedido (ou um nome livre) e as peças dentro.
@@ -22,6 +23,7 @@ interface Ctx {
   base: string;
   rand: () => number;
   part: (suffix: string) => string;
+  look?: Partial<PersonLook>;
 }
 
 type Mat = { color: string; metalness?: number; roughness?: number; flat?: boolean; emissive?: string };
@@ -289,6 +291,14 @@ const recipes: Record<string, { label: string; build: (ctx: Ctx) => Promise<void
       });
     },
   },
+  person: {
+    label: "Pessoa",
+    build: (ctx) => {
+      const look = { ...personDefaults };
+      for (const [k, v] of Object.entries(ctx.look ?? {})) if (v !== undefined) Object.assign(look, { [k]: v });
+      buildPerson({ base: ctx.base, part: ctx.part, bone: (s) => boneName(ctx, s) }, look);
+    },
+  },
 };
 
 function boneName(ctx: Ctx, suffix: string): string {
@@ -319,9 +329,10 @@ const baseNames: Record<string, string> = {
   mushroom: "cogumelo",
   terrain: "terreno",
   character: "personagem",
+  person: "pessoa",
 };
 
-export async function addPrefab(opts: { kind: string; name?: string; parent?: string; position?: Vec3; rotation?: Vec3; scale?: Vec3; seed: number }): Promise<string> {
+export async function addPrefab(opts: { kind: string; name?: string; parent?: string; position?: Vec3; rotation?: Vec3; scale?: Vec3; seed: number; look?: Partial<PersonLook> }): Promise<string> {
   const recipe = recipes[opts.kind];
   if (!recipe) throw new Error(`Modelo desconhecido: ${opts.kind}. Opções: ${prefabKinds.join(", ")}`);
   const base = opts.name ?? freeName(baseNames[opts.kind] ?? opts.kind);
@@ -333,6 +344,6 @@ export async function addPrefab(opts: { kind: string; name?: string; parent?: st
     s ^= s << 5;
     return ((s >>> 0) % 100000) / 100000;
   };
-  await recipe.build({ base, rand, part: (suffix) => freeName(`${base}_${suffix}`) });
+  await recipe.build({ base, rand, part: (suffix) => freeName(`${base}_${suffix}`), look: opts.look });
   return base;
 }

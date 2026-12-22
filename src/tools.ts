@@ -139,6 +139,8 @@ const shape = z.discriminatedUnion("type", [
   }),
 ]);
 
+const color6 = z.string().regex(/^#[0-9a-fA-F]{6}$/, "cor em hex, ex.: #d9a27c");
+
 const shapeNames: Record<string, string> = {
   box: "caixa",
   sphere: "esfera",
@@ -671,7 +673,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "change",
     "Cria um modelo pronto da biblioteca, montado com peças normais (dá pra editar cada peça depois): " +
       prefabKinds.map((k) => `${k} (${prefabLabels[k]})`).join(", ") +
-      ". O baú vem com a animação 'open' e o personagem com 'walk' e 'idle'. seed muda a variação (árvores, pedras e terreno ficam diferentes).",
+      ". O baú vem com a animação 'open' e o personagem com 'walk' e 'idle'. person é uma pessoa de corpo inteiro com pele que dobra, rosto, mãos, roupa e esqueleto completo, já com 'idle', 'walk' e 'run': escolha altura, corpo e cores em look (character é o boneco simples de caixas). seed muda a variação (árvores, pedras e terreno ficam diferentes).",
     {
       kind: z.enum(prefabKinds as [string, ...string[]]),
       name: z.string().optional(),
@@ -680,6 +682,18 @@ export function createToolbox(hooks: Hooks): Toolbox {
       rotation: vec3.optional(),
       scale: vec3.optional(),
       seed: z.number().int().default(1),
+      look: z
+        .object({
+          height: z.number().min(0.9).max(2.4).optional().describe("Altura em metros (padrão 1.75)"),
+          build: z.enum(["slim", "normal", "strong"]).optional().describe("Corpo: slim (magro), normal ou strong (forte)"),
+          skin: color6.optional().describe("Cor da pele"),
+          hair: color6.optional().describe("Cor do cabelo"),
+          shirt: color6.optional().describe("Cor da camisa"),
+          pants: color6.optional().describe("Cor da calça"),
+          shoes: color6.optional().describe("Cor do sapato"),
+        })
+        .optional()
+        .describe("Só pra kind person: como a pessoa é"),
       face_to: faceToField,
       rest_on: restOnField,
     },

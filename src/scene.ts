@@ -462,6 +462,16 @@ export function addShape(opts: {
   return mesh;
 }
 
+// Peça com malha pronta (modelo da biblioteca feito ponto a ponto).
+export function addMesh(opts: { name: string; geometry: THREE.BufferGeometry; color: string; roughness: number; parent?: string }): THREE.Mesh {
+  assertFreeName(opts.name);
+  const mesh = new THREE.Mesh(ops.finalize(opts.geometry, false), buildMaterial({ color: opts.color, metalness: 0, roughness: opts.roughness, flat: false }));
+  mesh.name = opts.name;
+  Object.assign(mesh.userData, { shape: "mesh", base: "modelo pronto", flat: false });
+  parentFor(opts.parent).add(mesh);
+  return mesh;
+}
+
 export function addGroup(opts: { name: string; parent?: string } & Transform): THREE.Group {
   assertFreeName(opts.name);
   const group = new THREE.Group();
