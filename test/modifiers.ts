@@ -113,6 +113,21 @@ assert.doesNotMatch(await must("describe_scene"), /modificadores/);
 await must("add_shape", { name: "tijolo", shape: box, position: [5, 0.5, 0] });
 await mustFail("set_modifiers", { name: "tijolo", modifiers: [{ type: "solidify", thickness: 0.3 }] }, "a espessura não cabe");
 
+// Cantos difíceis do arredondar: quina pra dentro (L e furo) e ponta fina, sem buraco nem peça engordando.
+await must("clear_scene");
+const star = Array.from({ length: 10 }, (_, i) => [Math.cos((i * Math.PI) / 5) * (i % 2 ? 0.4 : 1), Math.sin((i * Math.PI) / 5) * (i % 2 ? 0.4 : 1)]);
+await must("add_shape", { name: "ele", shape: { type: "extrude", points: [[0, 0], [1, 0], [1, 0.4], [0.4, 0.4], [0.4, 1], [0, 1]], depth: 0.4 } });
+await must("add_shape", { name: "estrela", shape: { type: "extrude", points: star, depth: 0.4 }, position: [3, 0, 0] });
+await must("add_shape", { name: "placa", shape: { type: "box", width: 1, height: 1, depth: 0.4 }, position: [6, 0, 0] });
+await must("add_shape", { name: "furo", shape: { type: "box", width: 0.4, height: 0.5, depth: 2 }, position: [6, 0, 0] });
+await must("combine", { name: "placa", with: ["furo"], op: "subtract" });
+for (const name of ["ele", "estrela", "placa"]) {
+  await must("set_modifiers", { name, modifiers: [{ type: "bevel", width: 0.06, segments: 4 }] });
+  const m = (await load()).shown(name);
+  good(m, `${name} arredondada`);
+  near(boxOf(m).getSize(new THREE.Vector3()).z, 0.4, 1e-4, `${name} continua do mesmo tamanho`);
+}
+
 // Copiar, espelhar o objeto, apoiar, furar, textura, material inteligente, pintura, ossos e Otimizar.
 await must("clear_scene");
 const chain = [{ type: "bevel", width: 0.03, segments: 2 }, { type: "taper", factor: 0.5, flip: true }, { type: "twist", angle: 70 }, { type: "bend", angle: 60, toward: "x" }, { type: "radial", count: 3, angle: 120, radius: 0.8 }];
@@ -180,6 +195,7 @@ assert.match(await must("describe_scene"), /tentaculo.*modificadores: 1\. taper.
 await must("clear_scene");
 await must("add_shape", { name: "pesada", shape: { type: "sphere", radius: 1 } });
 await must("subdivide", { name: "pesada", levels: 3 });
+await must("subdivide", { name: "pesada", levels: 2 });
 const t: string[] = [];
 const timed = async (label: string, modifiers: object[]) => {
   const t0 = performance.now();

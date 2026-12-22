@@ -615,6 +615,10 @@ export function startEditor() {
     const r = renderer.domElement.getBoundingClientRect();
     return { pivot: [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height], shown, floor: grid.visible, targetY: orbit.target.y, angle: Math.atan2(d.x, d.z), distance: d.length() };
   };
+  (window as any).__modState = (name: string) => {
+    const g = (obj(name) as THREE.Mesh).geometry;
+    return { triangles: (g.index ? g.index.count : g.getAttribute("position").count) / 3 };
+  };
   // Entra no que está selecionado; se já é ele que está em foco, sai.
   function toggleFocus() {
     if (focus.active && (!selected || selected === focus.name)) return focus.exit();

@@ -283,7 +283,9 @@ export function bevelRound(p: Poly, width: number, segments: number, minAngle: n
   // Remendo do canto: anéis de quadrados que vão fechando, em cima da esfera que encosta nas faces.
   function corner(border: number[][], ends: (readonly [THREE.Vector3, THREE.Vector3])[]) {
     const k = border.length;
-    const round = sphere(ends);
+    const ball = sphere(ends);
+    if (!ball && k === 3) return fan(border, ends);
+    const round = ball ?? ((q: THREE.Vector3) => q);
     const mid = ends.reduce((c, [q]) => c.add(q), new THREE.Vector3()).divideScalar(k);
     let outer = border;
     for (let s = segments, level = 1; ; s -= 2, level++) {
@@ -317,6 +319,37 @@ export function bevelRound(p: Poly, width: number, segments: number, minAngle: n
       outer = inner;
     }
   }
+
+  // Canto onde uma quina é diferente das outras duas (a de dentro de um furo, a ponta fina de uma estrela):
+  // fileiras que abrem do ponto oposto até o arco dela, cada uma com a curva dela em tamanho menor.
+  function fan(border: number[][], ends: (readonly [THREE.Vector3, THREE.Vector3])[]) {
+    const r = ends.map(([p, n], i) => radiusOf(p, n, ...ends[(i + 1) % 3]));
+    const odd = [0, 1, 2].reduce((best, i) => {
+      const off = (x: number) => Math.min(Math.abs(r[x] - r[(x + 1) % 3]), Math.abs(r[x] - r[(x + 2) % 3]));
+      return off(i) > off(best) ? i : best;
+    }, 0);
+    const [a, b] = [ends[odd], ends[(odd + 1) % 3]];
+    const shape = curve(a[0], a[1], b[0], b[1]);
+    const wide = a[0].distanceTo(b[0]) || 1;
+    const left = border[(odd + 2) % 3];
+    const right = border[(odd + 1) % 3].slice().reverse();
+    let before = [left[0]];
+    for (let i = 1; i <= segments; i++) {
+      const [p, q] = [at(left[i]), at(right[i])];
+      const scale = p.distanceTo(q) / wide;
+      const row = i === segments ? border[odd] : [left[i]];
+      if (i < segments) {
+        for (let j = 1; j < i; j++) {
+          const t = j / i;
+          row.push(add(p.clone().lerp(q, t).add(shape(t).sub(a[0].clone().lerp(b[0], t)).multiplyScalar(scale))));
+        }
+        row.push(right[i]);
+      }
+      for (let j = 0; j < i - 1; j++) emit(before[j], row[j], row[j + 1], before[j + 1]);
+      emit(before[i - 1], row[i - 1], row[i]);
+      before = row;
+    }
+  }
   return { poly: { pos, f }, edges, width: w };
 }
 
@@ -326,23 +359,26 @@ const sum = (f: (i: number) => number, from: number, to: number) => {
   return t;
 };
 
-// Arco que sai encostado na face A e chega encostado na face B.
-function curve(a: THREE.Vector3, na: THREE.Vector3, b: THREE.Vector3, nb: THREE.Vector3): (t: number) => THREE.Vector3 {
+// Raio do arco que encosta nas duas faces: positivo na quina pra fora, negativo na pra dentro.
+function radiusOf(a: THREE.Vector3, na: THREE.Vector3, b: THREE.Vector3, nb: THREE.Vector3): number {
   const dn = na.clone().sub(nb);
-  const line = (t: number) => a.clone().lerp(b, t);
-  if (dn.lengthSq() < 1e-6) return line;
-  const r = a.clone().sub(b).dot(dn) / dn.lengthSq();
-  const c = a.clone().addScaledVector(na, -r).add(b).addScaledVector(nb, -r).multiplyScalar(0.5);
-  const [u, v] = [a.clone().sub(c), b.clone().sub(c)];
-  const angle = u.angleTo(v);
-  if (!(angle > 1e-3) || angle > 3.1 || u.length() > a.distanceTo(b) * 20) return line;
+  return dn.lengthSq() < 1e-6 ? 0 : a.clone().sub(b).dot(dn) / dn.lengthSq();
+}
+
+// Arco que sai encostado na face A e chega encostado na face B, mesmo quando os dois pontos não estão de frente um pro outro.
+function curve(a: THREE.Vector3, na: THREE.Vector3, b: THREE.Vector3, nb: THREE.Vector3): (t: number) => THREE.Vector3 {
+  const r = radiusOf(a, na, b, nb);
+  const angle = na.angleTo(nb);
+  if (!(angle > 1e-3) || angle > 3.1 || Math.abs(r) > a.distanceTo(b) * 20) return (t) => a.clone().lerp(b, t);
+  const [ca, cb] = [a.clone().addScaledVector(na, -r), b.clone().addScaledVector(nb, -r)];
   const s = Math.sin(angle);
-  return (t) => c.clone().addScaledVector(u, Math.sin((1 - t) * angle) / s).addScaledVector(v, Math.sin(t * angle) / s);
+  return (t) => ca.clone().lerp(cb, t).addScaledVector(na, (r * Math.sin((1 - t) * angle)) / s).addScaledVector(nb, (r * Math.sin(t * angle)) / s);
 }
 
 // Leva um ponto do canto pra esfera que encosta em todas as faces dele.
-function sphere(ends: (readonly [THREE.Vector3, THREE.Vector3])[]): (q: THREE.Vector3) => THREE.Vector3 {
+function sphere(ends: (readonly [THREE.Vector3, THREE.Vector3])[]): ((q: THREE.Vector3) => THREE.Vector3) | null {
   const k = ends.length;
+  const slack = k === 3 ? 0.15 : 0.6;
   const [mp, mn] = [new THREE.Vector3(), new THREE.Vector3()];
   for (const [p, n] of ends) (mp.add(p), mn.add(n));
   mp.divideScalar(k);
@@ -359,8 +395,8 @@ function sphere(ends: (readonly [THREE.Vector3, THREE.Vector3])[]): (q: THREE.Ve
   const radius = reach.reduce((a, b) => a + b, 0) / k;
   const wide = Math.max(...ends.map(([p]) => p.distanceTo(mp)));
   // Canto em sela não tem esfera que sirva: fica reto.
-  const fits = Math.abs(r) > wide * 0.05 && radius < wide * 20 && ends.every(([p, n]) => p.clone().addScaledVector(n, -r).distanceTo(c) < wide * 0.6);
-  if (!fits) return (q) => q;
+  const fits = Math.abs(r) > wide * 0.05 && radius < wide * 20 && ends.every(([p, n]) => p.clone().addScaledVector(n, -r).distanceTo(c) < wide * slack);
+  if (!fits) return null;
   return (q) => {
     const d = q.clone().sub(c);
     return d.lengthSq() > 1e-16 ? d.setLength(radius).add(c) : q;
