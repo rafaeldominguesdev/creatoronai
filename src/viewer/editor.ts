@@ -7,6 +7,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { OutlinePass } from "three/examples/jsm/postprocessing/OutlinePass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { createFocus } from "./focus.js";
+import { personForm, wirePerson } from "./person-form.js";
 import { isSoft, rigHtml, wireRig } from "./rig.js";
 import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
@@ -1150,25 +1151,30 @@ export function startEditor() {
     ["chest", "Baú", "chest"],
     ["sword", "Espada", "sword"],
     ["shield", "Escudo", "shield"],
-    ["character", "Personagem", "character"],
+    ["character", "Boneco simples", "character"],
   ];
   $("library").innerHTML =
     `<p class="lib-note">Peças normais, dá pra editar depois. Variam a cada vez.</p>` +
-    library.map(([kind, label, ic]) => `<button class="lib-item" data-prefab="${kind}"><span class="ic">${icon(ic, 22)}</span>${label}</button>`).join("");
+    library.map(([kind, label, ic]) => `<button class="lib-item" data-prefab="${kind}"><span class="ic">${icon(ic, 22)}</span>${label}</button>`).join("") +
+    personForm();
   let prefabSeed = Math.floor(Math.random() * 1000);
   $("library").addEventListener("click", async (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-prefab]");
-    if (!b) return;
+    if (b) await addFromLibrary(b.dataset.prefab!);
+  });
+  wirePerson((look) => void addFromLibrary("person", { look }));
+  async function addFromLibrary(kind: string, extra: Record<string, unknown> = {}) {
     const parent = selectedGroupOrBone();
     const res = await run("add_prefab", {
-      kind: b.dataset.prefab,
+      kind,
+      ...extra,
       position: [r3(orbit.target.x), 0, r3(orbit.target.z)],
       seed: prefabSeed++,
       parent: parent && !(parent instanceof THREE.Bone) ? parent.name : undefined,
     });
     const n = createdName(res);
     if (n) select(n);
-  });
+  }
   function openLibrary() {
     document.querySelector<HTMLButtonElement>('.tabs [data-tab="library"]')!.click();
   }

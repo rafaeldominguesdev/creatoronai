@@ -149,7 +149,7 @@
   // Biblioteca.
   document.querySelector('.tabs [data-tab="library"]').click();
   await wait(100);
-  check("aba Biblioteca", !$("#library").hidden && document.querySelectorAll(".lib-item").length === 15);
+  check("aba Biblioteca", !$("#library").hidden && document.querySelectorAll(".lib-item").length === 15 && $("#pf-go"));
   key("Escape");
   document.querySelector('[data-prefab="tree"]').click();
   await wait(900);
@@ -604,6 +604,20 @@
   await wait(600);
   check("clicar em Correr cria e toca", $("#tl-clip").value === "run" && $("#tl-play").getAttribute("aria-label") === "Pausar", $("#tl-clip").value);
   check("e avisa os ossos que faltaram", $("#toast").textContent.includes("Faltaram ossos: joelho"), $("#toast").textContent);
+
+  // Criar uma pessoa pela biblioteca, com altura e corpo escolhidos.
+  await window.creator.invoke("new_project", {});
+  await wait(300);
+  $('.tabs [data-tab="library"]').click();
+  $("#pf-height").value = "1.2";
+  $("#pf-height").dispatchEvent(new Event("input"));
+  $("#pf-build").value = "strong";
+  $("#pf-shirt").value = "#2266aa";
+  $("#pf-go").click();
+  await wait(1500);
+  const human = await describe();
+  check("a biblioteca cria a pessoa do jeito escolhido", /- pessoa \(grupo\).*tamanho \[[\d.]+, 1\.2[,\d]/.test(human) && /pessoa_camisa .*cor #2266aa/.test(human), human.slice(0, 160));
+  check("com parado, andar e correr na linha do tempo", [...$("#tl-clip").options].map((o) => o.value).join() === "idle,walk,run");
 
   return checks;
 })();
