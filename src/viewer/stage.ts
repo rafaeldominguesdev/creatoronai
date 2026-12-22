@@ -7,6 +7,38 @@ export type View = "front" | "back" | "left" | "right" | "top" | "bottom" | "iso
 // Guarda as malhas da última cena: as que não mudaram chegam só com o número e são reaproveitadas.
 class SceneLoader extends THREE.ObjectLoader {
   private last: Record<string, THREE.BufferGeometry> = {};
+  private looks = new Map<string, { text: string; material: THREE.MeshStandardMaterial; color: number }>();
+  // Material igual ao da última cena continua o mesmo: refazer milhares deles custava mais que o resto da cena.
+  parseMaterials(json: any, ...rest: any[]): any {
+    const list = (json ?? []) as any[];
+    const fresh: any[] = [];
+    const map: Record<string, any> = {};
+    const looks: typeof this.looks = new Map();
+    for (const m of list) {
+      const own = m.userData;
+      if (m.type !== "MeshStandardMaterial" || own?.smart || own?.painted || own?.pictures) {
+        fresh.push(m);
+        continue;
+      }
+      const text = JSON.stringify(m);
+      const hit = this.looks.get(m.uuid);
+      if (hit?.text !== text) {
+        fresh.push(m);
+        looks.set(m.uuid, { text, material: null as never, color: m.color });
+        continue;
+      }
+      // O painel mexe no material enquanto a pessoa arrasta: volta ao valor da cena.
+      if (!own?.texture) hit.material.color.setHex(hit.color);
+      hit.material.metalness = m.metalness;
+      hit.material.roughness = m.roughness;
+      map[m.uuid] = hit.material;
+      looks.set(m.uuid, hit);
+    }
+    Object.assign(map, (super.parseMaterials as any)(fresh, ...rest));
+    for (const [id, l] of looks) l.material = map[id];
+    this.looks = looks;
+    return map;
+  }
   parseGeometries(json: any, ...rest: any[]): any {
     const list = (json ?? []) as { uuid: string; known?: boolean }[];
     const map = (super.parseGeometries as any)(list.filter((g) => !g.known), ...rest) as Record<string, any>;

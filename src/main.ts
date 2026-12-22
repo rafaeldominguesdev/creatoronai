@@ -231,13 +231,30 @@ function openViewer() {
 
 let renderSeq = 0;
 
+// Malhas que a janela das fotos já tem. Se ela perder alguma, a cena vai inteira de novo.
+let sentToRenderer = new Map<string, unknown>();
 async function render(req: RenderRequest): Promise<string[]> {
+  try {
+    return await renderOnce(req);
+  } catch (err) {
+    if (!sentToRenderer.size) throw err;
+    sentToRenderer = new Map();
+    if (!/não chegou na janela/.test(String(err))) throw err;
+    return renderOnce(req);
+  }
+}
+
+async function renderOnce(req: RenderRequest): Promise<string[]> {
   if (req.target) find(req.target);
-  if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
+  if (!renderer || renderer.isDestroyed()) {
+    renderer = makeWindow("render", false);
+    sentToRenderer = new Map();
+  }
   await ready(renderer);
   const id = ++renderSeq;
   // Montar a cena trava o processo: vem antes do relógio, senão o prazo estoura sem a foto nem ter começado.
-  const data = snapshot();
+  const { data, sent } = onlyNew(snapshot(), sentToRenderer);
+  sentToRenderer = sent;
   const result = new Promise<string[]>((res, rej) => {
     const timer = setTimeout(() => rej(new Error("A foto passou de 60 segundos. Tente com target (uma peça ou grupo) e menos vistas, ou simplifique as malhas pesadas (describe_scene mostra os triângulos).")), 60000);
     ipcMain.once(`rendered:${id}`, (_e, pngs: string[] | { error: string }) => {

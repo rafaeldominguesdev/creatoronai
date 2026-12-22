@@ -7,6 +7,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { OutlinePass } from "three/examples/jsm/postprocessing/OutlinePass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { createFocus } from "./focus.js";
+import { createIdle } from "./idle.js";
 import { createLightIcons, isLight, lightInfo, lightPanel, nightBox, wireLightPanel } from "./lights-view.js";
 import { createScatterPanel } from "./scatter-panel.js";
 import { personForm, wirePerson } from "./person-form.js";
@@ -136,6 +137,8 @@ export function startEditor() {
   composer.addPass(outline);
   composer.addPass(new OutputPass());
 
+  const idle = createIdle(renderer, camera, host);
+  (window as unknown as { __idle: unknown }).__idle = idle;
   const viewHelper = new ViewHelper(camera, renderer.domElement);
   viewHelper.center = orbit.target;
   renderer.autoClear = false;
@@ -633,6 +636,7 @@ export function startEditor() {
     applyTextures(content);
     stage.setAmbient((content.userData.ambient as number | undefined) ?? 1);
     applyShading();
+    idle.changed();
     edit.sceneChanged();
     bones?.removeFromParent();
     bones?.dispose();
@@ -2228,6 +2232,7 @@ export function startEditor() {
     orbit.update();
     lightIcons.frame();
     edit.frame();
+    if (!idle.needed(playing || gizmo.dragging || viewHelper.animating)) return;
     renderer.clear();
     composer.render();
     viewHelper.render(renderer);

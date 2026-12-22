@@ -229,6 +229,9 @@ function draw(spec: TextureSpec) {
   return out;
 }
 
+// Material reaproveitado da cena anterior já tem as imagens.
+const dressed = new WeakMap<THREE.Material, TextureSpec>();
+
 // Aplica as texturas em todos os materiais que têm receita. A cor do material vira branca: quem colore é a textura.
 export function applyTextures(root: THREE.Object3D) {
   applySmartMaps(root);
@@ -240,7 +243,7 @@ export function applyTextures(root: THREE.Object3D) {
     for (const m of mats) {
       const spec = m.userData?.texture as TextureSpec | undefined;
       // Peça pintada à mão: a textura já entrou na imagem dela.
-      if (!spec || (m.userData.painted && m.map)) continue;
+      if (!spec || (m.userData.painted && m.map) || dressed.get(m) === spec) continue;
       const { map, normal, orm } = draw(spec);
       // Cada material ganha a sua cópia pra ter a própria escala, sem redesenhar a imagem.
       const repeat = 1 / Math.max(spec.scale, 0.01);
@@ -256,6 +259,7 @@ export function applyTextures(root: THREE.Object3D) {
       m.metalnessMap = pbr;
       m.color.set("#ffffff");
       m.needsUpdate = true;
+      dressed.set(m, spec);
     }
   });
 }
