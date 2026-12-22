@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { applySmartMaps } from "./smart-maps.js";
+import { applyPictures } from "./pictures.js";
 
 // Texturas procedurais: geradas aqui a partir da receita guardada no material (userData.texture).
 // Tudo é repetível sem emenda, então a textura cobre qualquer tamanho de peça.
@@ -230,6 +231,7 @@ function draw(spec: TextureSpec) {
 // Aplica as texturas em todos os materiais que têm receita. A cor do material vira branca: quem colore é a textura.
 export function applyTextures(root: THREE.Object3D) {
   applySmartMaps(root);
+  applyPictures(root);
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.MeshStandardMaterial[];

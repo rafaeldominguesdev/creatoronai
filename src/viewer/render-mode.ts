@@ -3,7 +3,9 @@ import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { boneHelper, frame, loadInto, makeStage, type View } from "./stage.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { applyTextures } from "./textures.js";
+import { receivePictures } from "./pictures.js";
 import { packSmart } from "./light-atlas.js";
+import type { PictureSet } from "../picture-types.js";
 
 export interface RenderJob {
   id: number;
@@ -23,6 +25,7 @@ export function startRenderMode() {
   const loader = new THREE.ObjectLoader();
   window.creator.onExport(async ({ id, scene, light }) => {
     try {
+      await receivePictures(scene);
       const root = loader.parse(scene as any);
       applyTextures(root);
       if (light) packSmart(root);
@@ -55,6 +58,24 @@ export function startRenderMode() {
           t.sub(n.clone().multiplyScalar(t.dot(n))).normalize();
           tan.setXYZW(i, t.x, t.y, t.z, 1);
         }
+        // Relevo de fora com o verde pra cima: a tangente vira junto.
+        const done = new Set<number>();
+        const ranges = geo.groups.length ? geo.groups : [{ start: 0, count: geo.index!.count, materialIndex: 0 }];
+        for (const g of ranges) {
+          const set = mats[g.materialIndex ?? 0]?.userData?.pictures as PictureSet | undefined;
+          if (!set?.normal || set.greenDown) continue;
+          for (let k = g.start; k < g.start + g.count; k++) done.add(geo.index!.getX(k));
+        }
+        for (const v of done) tan.setW(v, -tan.getW(v));
+      });
+      root.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        for (const m of [o.material].flat() as THREE.MeshStandardMaterial[]) {
+          if (!m.userData.pictures) continue;
+          delete m.userData.pictures;
+          // O sentido do relevo já está na tangente; com sinal negativo o exportador viraria a imagem outra vez.
+          m.normalScale.y = Math.abs(m.normalScale.x);
+        }
       });
       const out = await new GLTFExporter().parseAsync(root, { binary: true, animations: root.animations });
       window.creator.exported(id, out as ArrayBuffer);
@@ -69,9 +90,10 @@ export function startRenderMode() {
   world.background = new THREE.Color("#141416");
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
 
-  window.creator.onRender((job: RenderJob) => {
+  window.creator.onRender(async (job: RenderJob) => {
     let helper: THREE.SkeletonHelper | null = null;
     try {
+      await receivePictures(job.scene);
       const clips = loadInto(content, job.scene);
       applyTextures(content);
       if (job.animation) {

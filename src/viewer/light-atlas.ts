@@ -63,10 +63,24 @@ export function packSmart(root: THREE.Object3D) {
     else packObject(top, [top], top.name, animated);
   }
   // Textura comum repetida: a imagem é a mesma em todas as peças, e em JPEG pesa bem menos.
+  const light = new Map<THREE.Texture, THREE.Texture>();
+  // A textura de modelo importado é a mesma da próxima foto: a troca de formato vai numa cópia.
+  const asJpeg = (t: THREE.Texture | null) => {
+    if (!t) return t;
+    let c = light.get(t);
+    if (!c) light.set(t, (c = t.clone()));
+    c.userData.mimeType = "image/jpeg";
+    return c;
+  };
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     for (const m of (Array.isArray(o.material) ? o.material : [o.material]) as THREE.MeshStandardMaterial[])
       if (m.userData?.texture) for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.userData.mimeType = "image/jpeg";
+      else if (m.userData?.pictures) {
+        if (!m.transparent && !m.alphaTest) m.map = asJpeg(m.map);
+        m.normalMap = asJpeg(m.normalMap);
+        m.emissiveMap = asJpeg(m.emissiveMap);
+      }
   });
   for (const [skeleton, list] of loose) packObject(root, list, skeleton.bones[0].name, animated);
 }

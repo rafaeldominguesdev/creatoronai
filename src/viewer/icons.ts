@@ -50,6 +50,7 @@ const paths: Record<string, string> = {
   lathe: '<path d="M8 3h8M9 3c0 3-3 4-3 9s2 7 2 9h8c0-2 2-4 2-9s-3-6-3-9"/>',
   undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
   redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 8l5-5 5 5M12 3v12"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
   plus: '<path d="M5 12h14M12 5v14"/>',
   play: '<path d="M7 4v16l13-8z"/>',

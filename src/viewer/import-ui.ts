@@ -1,0 +1,59 @@
+import type { ToolResult } from "./viewer.js";
+
+// Trazer modelo de fora: pelo menu, pela Biblioteca ou arrastando o arquivo pra dentro da janela.
+interface Hooks {
+  run(tool: string, args: Record<string, unknown>): Promise<ToolResult | null>;
+  toast(text: string, err?: boolean): void;
+  // Onde o modelo pousa: o ponto do chão pra onde a câmera olha.
+  spot(): [number, number, number];
+  created(res: ToolResult): void;
+}
+
+const KINDS = /\.(glb|gltf|obj)$/i;
+
+export function createImport({ run, toast, spot, created }: Hooks) {
+  const veil = document.createElement("div");
+  veil.id = "drop-veil";
+  veil.hidden = true;
+  veil.innerHTML = "<p>Solte pra trazer o modelo</p><span>Arquivos .glb, .gltf ou .obj</span>";
+  document.body.appendChild(veil);
+
+  async function bring(path: string) {
+    toast("Trazendo o modelo…");
+    const res = await run("import_model", { path, position: spot() });
+    if (!res) return;
+    created(res);
+    const text = res.content[0]?.text ?? "";
+    const warning = /^Atenção: (.+)$/m.exec(text)?.[1];
+    toast(warning ? `Modelo na cena, com um porém: ${warning}` : text.split("\n")[0].replace(/^Criado /, "").replace(" (veio de fora)", " na cena"), Boolean(warning));
+  }
+
+  async function choose() {
+    const path = await window.creator.chooseModel();
+    if (path) await bring(path);
+  }
+
+  const hasFile = (e: DragEvent) => Boolean(e.dataTransfer?.types.includes("Files"));
+  // Sem isto o app trocaria a janela inteira pelo arquivo solto.
+  document.addEventListener("dragover", (e) => {
+    if (!hasFile(e)) return;
+    e.preventDefault();
+    veil.hidden = false;
+  });
+  document.addEventListener("dragleave", (e) => {
+    if (!e.relatedTarget) veil.hidden = true;
+  });
+  document.addEventListener("drop", (e) => {
+    if (!hasFile(e)) return;
+    e.preventDefault();
+    veil.hidden = true;
+    const files = [...(e.dataTransfer?.files ?? [])];
+    const good = files.filter((f) => KINDS.test(f.name));
+    if (!good.length) return toast("Este arquivo não é um modelo. Solte um .glb, .gltf ou .obj.", true);
+    void (async () => {
+      for (const f of good) await bring(window.creator.filePath(f));
+    })();
+  });
+
+  return { choose, bring };
+}

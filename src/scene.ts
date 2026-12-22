@@ -9,6 +9,8 @@ import { visibleFaces } from "./hidden.js";
 import * as topo from "./topology.js";
 import { applySmart } from "./smart.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
+import { getPicture, loadPictures, picturesOf, savePictures, usedPictures } from "./pictures.js";
+import { keepUV } from "./uvkeep.js";
 
 export type Vec3 = [number, number, number];
 export type Vec2 = [number, number];
@@ -224,7 +226,9 @@ export async function updateShape(name: string, changes: Record<string, unknown>
 async function editMesh(name: string, run: (geo: THREE.BufferGeometry, mesh: THREE.Mesh) => THREE.BufferGeometry | Promise<THREE.BufferGeometry>): Promise<THREE.Mesh> {
   const obj = find(name);
   if (!(obj instanceof THREE.Mesh)) throw new Error(`"${name}" não é uma peça com malha`);
-  const next = ops.finalize(await run(obj.geometry, obj), Boolean(obj.userData.flat));
+  let next = ops.finalize(await run(obj.geometry, obj), Boolean(obj.userData.flat));
+  // Imagem de modelo importado tem lugar certo na peça: a edição não pode embaralhar.
+  if (picturesOf(obj)) next = keepUV(obj.geometry, next);
   obj.geometry.dispose();
   obj.geometry = next;
   if (obj.userData.spec) obj.userData.base = obj.userData.spec.type;
@@ -308,11 +312,13 @@ export function setTexture(name: string, spec: TextureSpec | null): string[] {
   const done: string[] = [];
   find(name).traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
+    // Sai a imagem que veio de fora e, com ela, o encaixe dela: textura do app é medida em metros.
+    if (picturesOf(o)) ops.boxUV(o.geometry);
     const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
     for (const m of mats) {
       // Objeto novo: o histórico de desfazer guarda o userData antigo por referência.
       // Textura comum e material inteligente não se misturam: o último pedido vale.
-      const { texture: _t, smart: _s, ...rest } = m.userData;
+      const { texture: _t, smart: _s, pictures: _p, ...rest } = m.userData;
       m.userData = spec ? { ...rest, texture: spec } : rest;
     }
     done.push(o.name);
@@ -328,7 +334,7 @@ export function setSmart(name: string, spec: SmartSpec | null): string[] {
     if (!(o instanceof THREE.Mesh)) return;
     const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
     for (const m of mats) {
-      const { texture: _t, smart: _s, ...rest } = m.userData;
+      const { texture: _t, smart: _s, pictures: _p, ...rest } = m.userData;
       m.userData = spec ? { ...rest, smart: spec } : m.userData.texture ? { ...rest, texture: m.userData.texture } : rest;
     }
     done.push(o.name);
@@ -374,13 +380,15 @@ function restore(snap: Snapshot) {
 }
 
 // Projeto salvo em arquivo: a cena de origem (não a compilada) e as animações.
-export function projectState(): { scene: unknown; animations: unknown[] } {
+export function projectState(): { scene: unknown; animations: unknown[]; pictures?: Record<string, string> } {
   const { scene: sc, animations: an } = capture("");
-  return { scene: sc, animations: an };
+  const pictures = savePictures(scene);
+  return { scene: sc, animations: an, ...(Object.keys(pictures).length ? { pictures } : {}) };
 }
 
 // Troca a cena inteira pela de um projeto (o histórico de desfazer é marcado por quem chama).
-export function loadProjectState(data: { scene: unknown; animations: unknown[] }) {
+export function loadProjectState(data: { scene: unknown; animations: unknown[]; pictures?: unknown }) {
+  loadPictures(data.pictures);
   const loaded = new THREE.ObjectLoader().parse(data.scene as any);
   for (const child of [...scene.children]) child.removeFromParent();
   for (const child of [...loaded.children]) scene.add(child);
@@ -625,7 +633,11 @@ export function seatPart(name: string, y: number) {
 
 // Formato que a janela usa pra reconstruir a cena com o ObjectLoader do three.js.
 export function snapshot(): unknown {
-  return compile().toJSON();
+  return withPictures(compile());
+}
+
+function withPictures(ready: THREE.Scene): unknown {
+  return { ...ready.toJSON(), pictures: usedPictures(ready) };
 }
 
 // Move, gira e aumenta a cena inteira como se fosse uma peça só, em volta de pivot (padrão: o meio da base).
@@ -878,7 +890,7 @@ export function compile(forExport = false, light = false): THREE.Scene {
     out.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
-      if (!mats.some((m) => m.userData?.texture || m.userData?.smart)) {
+      if (!mats.some((m) => m.userData?.texture || m.userData?.smart || m.userData?.pictures)) {
         // Cópia: a malha é a mesma da cena de origem, que precisa continuar com as coordenadas.
         o.geometry = o.geometry.clone();
         o.geometry.deleteAttribute("uv");
@@ -958,10 +970,10 @@ function lighten(top: THREE.Object3D) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", src.getAttribute("position").clone());
       geo.setAttribute("normal", src.getAttribute("normal").clone());
-      if (m.userData?.texture) geo.setAttribute("uv", src.getAttribute("uv").clone());
+      if (m.userData?.texture || m.userData?.pictures) geo.setAttribute("uv", src.getAttribute("uv").clone());
       geo.setIndex(src.index ? src.index.clone() : Array.from({ length: src.getAttribute("position").count }, (_, i) => i));
       geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, o.matrixWorld));
-      pieces.push({ mesh: o, geo, solid: !m.transparent && m.opacity >= 1, plain: !m.userData?.smart });
+      pieces.push({ mesh: o, geo, solid: !m.transparent && m.opacity >= 1 && !m.alphaTest, plain: !m.userData?.smart });
     }
     for (const c of o.children) visit(c);
   };
@@ -983,7 +995,7 @@ function lighten(top: THREE.Object3D) {
     const m = p.mesh.material as THREE.MeshStandardMaterial;
     const recipe = m.userData?.texture;
     // Com receita de textura a cor sai dela, não do material.
-    const key = [recipe ? JSON.stringify(recipe) : m.color.getHexString(), m.metalness, m.roughness, m.emissive.getHexString(), m.emissiveIntensity, m.opacity, m.side].join("|");
+    const key = [recipe ? JSON.stringify(recipe) : m.color.getHexString(), m.metalness, m.roughness, m.emissive.getHexString(), m.emissiveIntensity, m.opacity, m.alphaTest, m.side, JSON.stringify(m.userData?.pictures)].join("|");
     groups.set(key, [...(groups.get(key) ?? []), p]);
   }
   let n = 0;
@@ -1044,7 +1056,7 @@ export function removeHiddenFaces(target?: string): { before: number; removed: n
       const m = o.material as THREE.MeshStandardMaterial;
       const geo = new THREE.BufferGeometry().setAttribute("position", o.geometry.getAttribute("position").clone());
       geo.setIndex(o.geometry.index ?? Array.from({ length: geo.getAttribute("position").count }, (_, i) => i));
-      pieces.push({ mesh: o, geo: geo.applyMatrix4(o.matrixWorld), solid: !m.transparent && m.opacity >= 1, keep: Boolean(m.userData?.smart) });
+      pieces.push({ mesh: o, geo: geo.applyMatrix4(o.matrixWorld), solid: !m.transparent && m.opacity >= 1 && !m.alphaTest, keep: Boolean(m.userData?.smart) });
     }
     for (const c of o.children) visit(c);
   };
@@ -1119,6 +1131,8 @@ function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): str
     if (m.emissive.getHex()) parts.push(`luz própria #${m.emissive.getHexString()}`);
     if (m.opacity < 1) parts.push(`opacidade ${fmt(m.opacity)}`);
     const tex = m.userData?.texture as TextureSpec | undefined;
+    const picture = getPicture(picturesOf(obj)?.map?.id ?? "");
+    if (picture) parts.push(`textura de imagem do arquivo importado (${picture.width}x${picture.height})`);
     if (tex) parts.push(`textura ${tex.kind} (${tex.color} e ${tex.color2}, ${tex.scale} m)`);
     const smart = m.userData?.smart as SmartSpec | undefined;
     const preset = smart && smartPresets[smart.preset];
@@ -1178,7 +1192,7 @@ export function describeScene(target?: string, levels = Infinity): string {
 
 // A exportação acontece na janela escondida (que sabe desenhar as texturas); aqui só sai a cena pronta e o arquivo é gravado.
 export function exportSnapshot(light = false): unknown {
-  return compile(true, light).toJSON();
+  return withPictures(compile(true, light));
 }
 
 // Quantas malhas a engine vai desenhar, lidas do arquivo pronto.

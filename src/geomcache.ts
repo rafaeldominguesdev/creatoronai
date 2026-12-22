@@ -38,8 +38,10 @@ export function seedGeometryJson(root: THREE.Object3D, data: any) {
 // Troca as malhas que a janela já tem por um aviso curto. Devolve a cena leve e a lista do que a janela passa a ter.
 export function onlyNew(data: any, sent: Map<string, unknown>): { data: any; sent: Map<string, unknown> } {
   const list = (data.geometries ?? []) as any[];
+  // Imagens de modelo importado também só vão uma vez.
+  const pictures = Object.entries(data.pictures ?? {});
   return {
-    data: { ...data, geometries: list.map((g) => (sent.get(g.uuid) === g ? { uuid: g.uuid, known: true } : g)) },
-    sent: new Map(list.map((g) => [g.uuid, g])),
+    data: { ...data, geometries: list.map((g) => (sent.get(g.uuid) === g ? { uuid: g.uuid, known: true } : g)), pictures: Object.fromEntries(pictures.filter(([id, p]) => sent.get(`imagem ${id}`) !== p)) },
+    sent: new Map([...list.map((g) => [g.uuid, g] as [string, unknown]), ...pictures.map(([id, p]) => [`imagem ${id}`, p] as [string, unknown])]),
   };
 }

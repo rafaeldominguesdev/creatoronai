@@ -30,6 +30,9 @@ declare global {
       onSelectAll(fn: () => void): void;
       setSelection(name: string | null): void;
       exportDialog(light?: boolean): Promise<ToolResult | null>;
+      chooseModel(): Promise<string | null>;
+      filePath(file: File): string;
+      onImport(fn: () => void): void;
       onProject(fn: (s: ProjectInfo) => void): void;
       project(cmd: string, arg?: string): Promise<ToolResult | null>;
       getPrefs(): Promise<Record<string, unknown>>;
