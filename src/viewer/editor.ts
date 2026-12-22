@@ -17,6 +17,7 @@ import { applyTextures, textureKinds } from "./textures.js";
 import { createEditMode } from "./editmode.js";
 import { createCut } from "./cut.js";
 import { createTutorial } from "./tutorial.js";
+import { createSculptor } from "./sculptor.js";
 import { createPainter } from "./painter.js";
 import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.js";
 import { createImport } from "./import-ui.js";
@@ -204,6 +205,7 @@ export function startEditor() {
     toast: (t, e) => toast(t, e),
     changed: () => {
       if (painter.active) {
+        sculptor.stop();
         // Na pose parada, com as cores à mostra.
         stopForPaint();
         setShading("material");
@@ -223,6 +225,23 @@ export function startEditor() {
     refresh: () => select(current(), true),
     translating: () => tool === "translate",
   });
+  const sculptor = createSculptor({
+    host: $("canvas-host"),
+    canvas: renderer.domElement,
+    content,
+    camera,
+    selected: () => obj(selected),
+    run: (t, a) => run(t, a),
+    toast: (t, e) => toast(t, e),
+    changed: () => {
+      if (sculptor.active) {
+        painter.stop();
+        stopForPaint();
+      } else if (clips.length) setClip(clipSel.value);
+      select(current(), true);
+    },
+  });
+  const brushing = () => painter.active || sculptor.active;
   function stopForPaint() {
     cut.cancel();
     if (edit.active) edit.exit();
@@ -284,17 +303,17 @@ export function startEditor() {
     const o = obj(selected);
     // Em foco a peça fica limpa, sem contorno nem setas; escolher algo de fora leva o foco pra lá.
     if (focus.active && selected && focus.name !== null && selected !== focus.name && !focus.contains(selected)) focus.enter(selected);
-    outline.selectedObjects = painter.active ? [] : several() && !focus.active ? targets() : o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
+    outline.selectedObjects = brushing() ? [] : several() && !focus.active ? targets() : o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
     // Sem malha nenhuma (só luz), o contorno sairia em volta das setas de mover.
     outline.selectedObjects = outline.selectedObjects.filter((x) => {
       let mesh = false;
       x.traverse((c) => (mesh ||= c instanceof THREE.Mesh));
       return mesh;
     });
-    curve.sync(o, !several() && !edit.active && !painter.active && !focus.active);
+    curve.sync(o, !several() && !edit.active && !brushing() && !focus.active);
     // Peça presa em osso é movida pelo osso; a malha de pele não tem transformação própria.
     if (edit.active) editChanged();
-    else if (painter.active) gizmo.detach();
+    else if (brushing()) gizmo.detach();
     else if (several() && tool !== "select" && !focus.active) attachAll();
     else if (curve.takeGizmo()) {
       // As setas ficaram no ponto escolhido da curva.
@@ -434,6 +453,7 @@ export function startEditor() {
     }
   }
   $("sel-paint").addEventListener("click", () => painter.start());
+  $("sel-sculpt").addEventListener("click", () => sculptor.start());
   $("sel-dup").addEventListener("click", () => void duplicate());
   $("sel-del").addEventListener("click", () => void remove());
   $("sel-360").addEventListener("click", () => toggleFocus());
@@ -456,11 +476,12 @@ export function startEditor() {
     const o = obj(selected);
     const any = several() || Boolean(o);
     $("tool-all").setAttribute("aria-pressed", String(all));
-    $("sel-bar").hidden = painter.active || cut.active || edit.active || focus.active || !content.children.length;
+    $("sel-bar").hidden = brushing() || cut.active || edit.active || focus.active || !content.children.length;
     $("sel-actions").hidden = !any;
     $("sel-name").hidden = !any;
     $("sel-name").textContent = several() ? manyLabel() : selected ?? "";
     $("sel-many").setAttribute("aria-pressed", String(adding));
+    $("sel-sculpt").hidden = !(o instanceof THREE.Mesh) || isSkinned(o);
     $("sel-many").hidden = all;
     $("sel-360").hidden = many.length > 0;
     $("sel-group").hidden = !several();
@@ -476,6 +497,7 @@ export function startEditor() {
   // Modo de edição: Tab entra e sai; a seleção de vértices, arestas e faces mora no editmode.ts.
   function toggleEdit() {
     painter.stop();
+    sculptor.stop();
     cut.cancel();
     if (edit.active) edit.exit();
     else if (edit.enter(obj(selected))) {
@@ -654,6 +676,7 @@ export function startEditor() {
     stage.setAmbient((content.userData.ambient as number | undefined) ?? 1);
     applyShading();
     edit.sceneChanged();
+    sculptor.sceneChanged();
     bones?.removeFromParent();
     bones?.dispose();
     bones = boneHelper(content);
@@ -1540,6 +1563,7 @@ export function startEditor() {
     ],
     mesh: [
       { label: "Modo de edição", key: "Tab", icon: "editMode", run: () => toggleEdit(), enabled: () => Boolean(meshSel()) && !isSkinned(meshSel()) },
+      { label: "Esculpir com pincel", icon: "sculptDraw", run: () => sculptor.start(), checked: () => sculptor.active, enabled: () => Boolean(meshSel()) && !isSkinned(meshSel()) },
       { sep: true },
       { label: "Subdividir e arredondar", icon: "subdivide", run: meshOp("subdivide", { levels: 1, smooth: true }), enabled: () => Boolean(meshSel()) },
       { label: "Subdividir sem arredondar", icon: "subdivide", run: meshOp("subdivide", { levels: 1, smooth: false }), enabled: () => Boolean(meshSel()) },
@@ -1793,7 +1817,7 @@ export function startEditor() {
     mixer.update(0);
     playing = play;
     // O pincel trabalha na pose parada, a mesma em que a peça foi montada.
-    if (painter.active) mixer.stopAllAction();
+    if (brushing()) mixer.stopAllAction();
     const times = new Set<number>();
     for (const t of clip.tracks) for (const k of t.times) times.add(r3(k));
     $("tl-keys").innerHTML = [...times].map((t) => `<span class="k" style="left:${(t / clip.duration) * 100}%"></span>`).join("");
@@ -1877,7 +1901,8 @@ export function startEditor() {
     import_model: "trazendo o modelo",
     select_object: "mostrando",
     extrude_faces: "extrudando",
-    deform_mesh: "esculpindo",
+    deform_mesh: "deformando",
+    sculpt_strokes: "esculpindo",
     subdivide: "subdividindo",
     add_detail: "pondo relevo em",
     smooth_mesh: "alisando",
@@ -2005,7 +2030,8 @@ export function startEditor() {
     get_selection: "viu a seleção",
     select_object: "selecionou",
     extrude_faces: "extrudou",
-    deform_mesh: "esculpiu",
+    deform_mesh: "deformou",
+    sculpt_strokes: "esculpiu",
     subdivide: "subdividiu",
     add_detail: "pôs relevo em",
     smooth_mesh: "alisou",
@@ -2153,9 +2179,11 @@ export function startEditor() {
       e.preventDefault();
       return toggleFocus();
     }
+    if (sculptor.key(e.key)) return e.preventDefault();
     if (!e.shiftKey && curve.key(e.key.toLowerCase())) return e.preventDefault();
     if (e.key === "Escape") {
       if (painter.active) return painter.stop();
+      if (sculptor.active) return sculptor.stop();
       if (tutorial.active) return tutorial.close();
       if (cut.active) return cut.cancel();
       if (focus.active) return focus.exit();

@@ -513,3 +513,7 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .curve-ops { display: flex; gap: 6px; margin-top: 8px; }
 .curve-ops .btn { flex: 1; justify-content: center; border-color: var(--line-strong); background: var(--bg-2); }
 .check + .op { margin-top: 8px; }
+.sculpt-label { padding: 0 4px 0 6px; color: var(--text-2); }
+.sel-bar button:disabled { opacity: 0.4; }
+#sculpt-bar input[type="range"] { width: 84px; }
+#sculpt-bar .paint-size + .paint-size { margin-left: 12px; }

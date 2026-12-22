@@ -174,7 +174,7 @@ export class SculptMesh {
   adopt(geometry: THREE.BufferGeometry, matrix: THREE.Matrix4): boolean {
     const [a, b] = [this.geometry, geometry];
     if (!matrix.equals(this.matrix) || a.getAttribute("position").count !== b.getAttribute("position").count || Boolean(a.index) !== Boolean(b.index)) return false;
-    if (a.index && b.index) {
+    if (a.index && b.index && a.index !== b.index) {
       const [x, y] = [a.index.array, b.index.array];
       if (x.length !== y.length) return false;
       for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
