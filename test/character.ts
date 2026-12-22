@@ -112,5 +112,24 @@ assert.match(renamed, /walk: 1s, ossos thigh_l, leg_r/);
 await must("delete_object", { name: "shoulder_r" });
 assert.match(await must("describe_scene"), /walk: 1s, ossos thigh_l, leg_r, shoulder_l\n|walk: 1s, ossos thigh_l, leg_r, shoulder_l$/m);
 
+// Mexer na cena inteira com osso solto: a animação acompanha, e a cópia tem o próprio esqueleto.
+await must("new_project", { discard: true });
+await must("add_bone", { name: "raiz", position: [1, 0, 0] });
+await must("add_shape", { name: "haste", shape: { type: "box", width: 0.2, height: 1, depth: 0.2 }, position: [1, 0.5, 0] });
+await must("bind_to_bone", { target: "haste", bone: "raiz" });
+await must("add_animation", { name: "sobe", duration: 1, tracks: [{ bone: "raiz", keyframes: [{ time: 0, position: [1, 0, 0] }, { time: 1, position: [1, 1, 0] }] }] });
+await must("transform_all", { move: [0, 0, 3], scale: 2, rotate: [0, 90, 0], pivot: [0, 0, 0] });
+const fim = await must("describe_scene", { animation: "sobe", time: 1 });
+assert.match(fim, /haste.*de \[-0\.2, 2, 0\.8\] a \[0\.2, 4, 1\.2\]/, fim);
+const rep = await must("describe_scene");
+assert.match(rep, /haste.*de \[-0\.2, 0, 0\.8\] a \[0\.2, 2, 1\.2\]/, rep);
+await must("duplicate_all", { newName: "outra" });
+const dupla = await must("describe_scene", { target: "outra" });
+assert.match(dupla, /presa no osso raiz_outra/, dupla);
+assert.doesNotMatch(await must("describe_scene"), /cena_inteira/);
+await mustFail("transform_all", {}, "Diga o que mudar");
+await must("select_object", { name: "*" });
+assert.match(await must("get_selection"), /Tudo selecionado/);
+
 await client.close();
 console.log("ok: boneco com esqueleto e animação");

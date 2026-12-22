@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("creator", {
   onExport: (fn) => ipcRenderer.on("export", (_e, req) => fn(req)),
   exported: (id, result) => ipcRenderer.send(`exported:${id}`, result),
   invoke: (tool, args) => ipcRenderer.invoke("invoke", { tool, args }),
+  onSelectAll: (fn) => ipcRenderer.on("select-all", () => fn()),
   setSelection: (name) => ipcRenderer.send("selection", name),
   exportDialog: (light) => ipcRenderer.invoke("export-dialog", light),
   getPrefs: () => ipcRenderer.invoke("prefs-get"),

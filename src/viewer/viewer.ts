@@ -27,6 +27,7 @@ declare global {
       onExport(fn: (req: { id: number; scene: unknown }) => void): void;
       exported(id: number, result: ArrayBuffer | { error: string }): void;
       invoke(tool: string, args: Record<string, unknown>): Promise<ToolResult>;
+      onSelectAll(fn: () => void): void;
       setSelection(name: string | null): void;
       exportDialog(light?: boolean): Promise<ToolResult | null>;
       onProject(fn: (s: ProjectInfo) => void): void;

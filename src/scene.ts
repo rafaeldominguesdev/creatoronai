@@ -628,6 +628,63 @@ export function snapshot(): unknown {
   return compile().toJSON();
 }
 
+// Move, gira e aumenta a cena inteira como se fosse uma peça só, em volta de pivot (padrão: o meio da base).
+export function transformAll(opts: { move?: Vec3; rotate?: Vec3; scale?: number; pivot?: Vec3 }) {
+  if (!scene.children.length) throw new Error("A cena está vazia");
+  scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(scene);
+  const mid = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3()).setY(box.min.y);
+  const pivot = opts.pivot ? new THREE.Vector3(...opts.pivot) : mid;
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...((opts.rotate ?? [0, 0, 0]).map(deg) as Vec3)));
+  const s = opts.scale ?? 1;
+  const whole = new THREE.Matrix4()
+    .compose(pivot.clone().add(new THREE.Vector3(...(opts.move ?? [0, 0, 0]))), q, new THREE.Vector3(s, s, s))
+    .multiply(new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z));
+  const tops = [...scene.children];
+  for (const o of tops) {
+    o.updateMatrix();
+    o.matrix.premultiply(whole).decompose(o.position, o.quaternion, o.scale);
+  }
+  // Os quadros de um osso solto na cena são valores do mundo: precisam ir junto.
+  const loose = new Set(tops.filter((o) => o instanceof THREE.Bone).map((o) => o.name));
+  for (const [name, clip] of animations) {
+    if (!clip.tracks.some((t) => loose.has(t.name.split(".")[0]))) continue;
+    const next = clip.clone();
+    for (const t of next.tracks) {
+      const [bone, prop] = t.name.split(".");
+      if (!loose.has(bone)) continue;
+      const size = t.getValueSize();
+      for (let i = 0; i < t.values.length; i += size) {
+        if (prop === "position") new THREE.Vector3().fromArray(t.values, i).applyMatrix4(whole).toArray(t.values, i);
+        else if (prop === "quaternion") new THREE.Quaternion().fromArray(t.values, i).premultiply(q).toArray(t.values, i);
+        else if (prop === "scale") new THREE.Vector3().fromArray(t.values, i).multiplyScalar(s).toArray(t.values, i);
+      }
+    }
+    animations.set(name, next);
+  }
+  return tops.length;
+}
+
+// Copia a cena inteira pra dentro de um grupo novo, ao lado da original.
+export function duplicateAll(newName: string, step?: Vec3): THREE.Object3D {
+  if (!scene.children.length) throw new Error("A cena está vazia");
+  assertFreeName(newName);
+  scene.updateMatrixWorld(true);
+  const width = new THREE.Box3().setFromObject(scene).getSize(new THREE.Vector3()).x;
+  // Tudo passa por um grupo só, pra peça copiada seguir o osso copiado mesmo quando os dois estão soltos.
+  const tops = [...scene.children];
+  const holder = new THREE.Group();
+  holder.name = freeName("cena_inteira");
+  scene.add(holder);
+  for (const o of tops) holder.add(o);
+  try {
+    return duplicateObject({ name: holder.name, newName, position: step ?? [Number((width * 1.15).toFixed(3)), 0, 0] });
+  } finally {
+    for (const o of tops) scene.add(o);
+    holder.removeFromParent();
+  }
+}
+
 export function clearScene() {
   for (const child of [...scene.children]) deleteObject(child.name);
   animations.clear();

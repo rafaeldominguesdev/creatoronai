@@ -519,5 +519,58 @@
   await wait(400);
   check("Otimizar tira as faces que se encostam", $("#vp-stats").textContent.includes("20 triângulos") && document.body.textContent.includes("4 faces escondidas"), $("#vp-stats").textContent);
 
+  // Selecionar tudo: a tecla A pega a cena, a barra explica, e arrastar move tudo junto num passo só.
+  const text = async (tool, args = {}) => (await window.creator.invoke(tool, args)).content[0].text;
+  key("Escape");
+  await wait(100);
+  check("sem seleção, a barra ensina o que fazer", !$("#sel-bar").hidden && $("#sel-hint").textContent.includes("Clique numa peça") && $("#sel-actions").hidden);
+  key("a");
+  await wait(200);
+  check("A seleciona tudo", $("#sel-name").textContent === "Tudo selecionado" && document.querySelectorAll("#outliner .row.sel").length === 2);
+  check("a IA fica sabendo", (await text("get_selection")).includes("Tudo selecionado"));
+  canvas.setPointerCapture = canvas.releasePointerCapture = () => {};
+  const dragPivot = async (dx, dy) => {
+    await wait(900);
+    const [cx, cy] = window.__focusState().pivot;
+    const [x, y] = [cx + Math.sign(dx) * 3, cy + Math.sign(dy) * 3];
+    const at = (type, px, py, buttons) => canvas.dispatchEvent(new PointerEvent(type, { clientX: px, clientY: py, button: type === "pointermove" ? -1 : 0, buttons, pointerId: 1, pointerType: "mouse", bubbles: true }));
+    at("pointermove", x, y, 0);
+    at("pointerdown", x, y, 1);
+    for (let i = 1; i <= 5; i++) at("pointermove", x + (dx * i) / 5, y + (dy * i) / 5, 1);
+    at("pointerup", x + dx, y + dy, 0);
+    await wait(500);
+  };
+  const places = async () => [...(await text("describe_scene")).matchAll(/- (baixo|alto) .*?pos \[([^\]]+)\]/g)].map((m) => m[2].split(",").map(Number));
+  const p0 = await places();
+  await dragPivot(120, 0);
+  const p1 = await places();
+  const moved = p1.map((p, i) => p.map((n, c) => n - p0[i][c]));
+  check("arrastar move as duas peças juntas", Math.hypot(...moved[0]) > 0.1 && moved[0].every((n, c) => Math.abs(n - moved[1][c]) < 0.002), JSON.stringify(moved));
+  check("continua tudo selecionado", $("#sel-name").textContent === "Tudo selecionado");
+  $("#sel-bar [data-tool=scale]").click();
+  await dragPivot(6, -6);
+  const whole = await text("describe_scene");
+  const scales = [...whole.matchAll(/escala \[([^\]]+)\]/g)].map((m) => m[1]);
+  check("Tamanho muda tudo por igual", scales.length === 2 && scales[0] === scales[1] && new Set(scales[0].split(", ")).size === 1, JSON.stringify(scales));
+  await window.creator.invoke("undo", {});
+  await window.creator.invoke("undo", {});
+  check("dois desfazer voltam ao começo", JSON.stringify(await places()) === JSON.stringify(p0));
+  await wait(300);
+  $("#sel-dup").click();
+  await wait(500);
+  check("Copiar com tudo selecionado cria a cópia ao lado", $("#sel-name").textContent === "copia" && $("#vp-stats").textContent.startsWith("4 peças"), $("#vp-stats").textContent);
+  document.querySelector('#outliner [data-name="alto (copia)"]').click();
+  await wait(100);
+  check("a barra oferece pegar o grupo da peça", $("#sel-parent").textContent === "Pegar o grupo todo: copia");
+  $("#sel-parent").click();
+  await wait(100);
+  check("e o botão pega o grupo", $("#sel-name").textContent === "copia");
+  $("#sel-all").click();
+  $("#sel-del").click();
+  await wait(400);
+  check("Apagar com tudo selecionado limpa a cena", !$("#empty").hidden && $("#sel-bar").hidden);
+  await window.creator.invoke("undo", {});
+  await wait(300);
+
   return checks;
 })();

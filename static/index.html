@@ -54,6 +54,7 @@
       <div id="canvas-host"></div>
       <div id="tools" class="tools" role="toolbar" aria-label="Ferramentas">
         <button data-tool="select" aria-label="Selecionar" data-tip="Selecionar (Q)"><span data-icon="pointer"></span></button>
+        <button id="tool-all" aria-label="Selecionar tudo" data-tip="Selecionar tudo (A)" aria-pressed="false"><span data-icon="selectAll"></span></button>
         <button data-tool="translate" aria-label="Mover" data-tip="Mover (G)"><span data-icon="move"></span></button>
         <button data-tool="rotate" aria-label="Girar" data-tip="Girar (R)"><span data-icon="rotate"></span></button>
         <button data-tool="scale" aria-label="Escalar" data-tip="Escalar (S)"><span data-icon="scale"></span></button>
@@ -88,6 +89,22 @@
         <span class="fsep"></span>
         <button id="focus-spin" aria-label="Girar sozinho em 360 graus" title="Girar sozinho (espaço)" aria-pressed="false"><span data-icon="turntable"></span>360°</button>
         <button id="focus-exit" aria-label="Sair do foco" title="Sair do foco (Esc)">Sair</button>
+      </div>
+      <div id="sel-bar" class="sel-bar" role="toolbar" aria-label="O que fazer com a seleção" hidden>
+        <div class="sel-top"><b id="sel-name"></b><button id="sel-parent" hidden></button><span id="sel-hint"></span></div>
+        <div class="sel-row">
+          <span id="sel-actions" class="sel-row">
+            <button data-tool="translate" title="Mover (G)"><span data-icon="move"></span>Mover</button>
+            <button data-tool="rotate" title="Girar (R)"><span data-icon="rotate"></span>Girar</button>
+            <button data-tool="scale" title="Mudar o tamanho (S)"><span data-icon="scale"></span>Tamanho</button>
+            <span class="fsep"></span>
+            <button id="sel-dup" title="Fazer uma cópia (⇧D)"><span data-icon="copy"></span>Copiar</button>
+            <button id="sel-360" title="Ver só isto, de todos os lados (/)"><span data-icon="turntable"></span>Ver em 360°</button>
+            <button id="sel-del" title="Apagar (X)"><span data-icon="trash"></span>Apagar</button>
+            <span class="fsep"></span>
+          </span>
+          <button id="sel-all" title="Selecionar tudo (A)"><span data-icon="selectAll"></span><span id="sel-all-label">Selecionar tudo</span></button>
+        </div>
       </div>
       <div id="vp-stats" class="vp-stats mono"></div>
       <div id="empty" class="empty" hidden>

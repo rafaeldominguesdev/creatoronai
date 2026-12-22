@@ -209,7 +209,7 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .conn-pop h3 { margin: 0 0 6px; font-size: 13px; }
 .conn-pop p { margin: 0 0 10px; color: var(--text-2); }
 .conn-pop code { display: block; padding: 10px; border-radius: var(--r-2); background: var(--bg-0); border: 1px solid var(--line-strong); font: 11px/1.5 var(--mono); word-break: break-all; user-select: all; color: var(--text); margin-bottom: 10px; }
-.toast { position: fixed; left: 50%; bottom: 42px; transform: translateX(-50%); z-index: 30; padding: 8px 12px; border-radius: var(--r-2); background: var(--bg-3); border: 1px solid var(--line-strong); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); display: flex; gap: 8px; align-items: center; }
+.toast { position: fixed; left: 50%; bottom: 142px; transform: translateX(-50%); z-index: 30; padding: 8px 12px; border-radius: var(--r-2); background: var(--bg-3); border: 1px solid var(--line-strong); color: var(--text); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); display: flex; gap: 8px; align-items: center; }
 .toast.err { color: var(--danger); }
 .tip { position: fixed; z-index: 40; padding: 4px 8px; border-radius: var(--r-1); background: var(--bg-4); color: var(--text); font-size: 11px; pointer-events: none; white-space: nowrap; }
 
@@ -233,7 +233,7 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .seg button { width: 30px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--r-2); background: transparent; color: var(--text-3); }
 .seg button:hover { color: var(--text); background: var(--bg-3); }
 .seg button[aria-checked="true"] { background: var(--accent-weak); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
-.vp-stats { position: absolute; left: 58px; bottom: 10px; color: var(--text-3); font-size: 11px; pointer-events: none; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
+.vp-stats { position: absolute; left: 14px; bottom: 10px; color: var(--text-3); font-size: 11px; pointer-events: none; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
 
 /* Biblioteca */
 .library { overflow: auto; flex: 1; padding: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; align-content: start; }
@@ -407,3 +407,19 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 #focus-parent .i { transform: rotate(180deg); }
 #tool-focus[aria-pressed="false"] { color: var(--text-2); }
 #tool-focus[aria-pressed="true"] { background: var(--accent-weak); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+
+/* Barra com o que dá pra fazer com a seleção */
+.sel-bar { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 7px 6px 5px; background: rgba(17, 17, 19, 0.92); border: 1px solid var(--line-strong); border-radius: var(--r-3); backdrop-filter: blur(8px); white-space: nowrap; }
+.sel-bar[hidden], .sel-bar [hidden] { display: none; }
+.sel-top { display: flex; align-items: center; gap: 8px; padding: 0 8px; color: var(--text-2); }
+.sel-top b { max-width: 180px; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-weight: 600; }
+.sel-row { display: flex; align-items: center; gap: 2px; }
+.sel-bar button { height: 30px; padding: 0 10px; display: flex; align-items: center; gap: 6px; border: 0; border-radius: var(--r-2); background: transparent; color: var(--text); }
+.sel-bar button .i { color: var(--text-2); }
+.sel-bar button:hover { background: var(--bg-3); }
+.sel-bar button.on { background: var(--accent-weak); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.sel-bar button.on .i { color: var(--accent); }
+.sel-bar #sel-parent { height: 22px; padding: 0 8px; border: 1px solid var(--line-strong); color: var(--text-2); }
+#tool-all[aria-pressed="false"] { color: var(--text-2); }
+#tool-all[aria-pressed="true"] { background: var(--accent-weak); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+@media (max-width: 1080px) { #sel-hint { display: none; } .sel-bar button { padding: 0 7px; } .sel-bar button > .i { display: none; } }

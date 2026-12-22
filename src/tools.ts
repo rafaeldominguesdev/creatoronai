@@ -10,6 +10,8 @@ import {
   checkpoint,
   lightStats,
   removeHiddenFaces,
+  transformAll,
+  duplicateAll,
   clearScene,
   deleteAnimation,
   deleteObject,
@@ -763,6 +765,35 @@ export function createToolbox(hooks: Hooks): Toolbox {
     return `"${name}" apagado (${n} objeto${n > 1 ? "s" : ""}).`;
   });
 
+  define(
+    "transform_all",
+    "change",
+    "Move, gira ou muda o tamanho da cena inteira de uma vez, como se fosse uma peça só (animações vão junto). " +
+      "Ex.: deixar tudo com metade do tamanho: scale 0.5. O giro e o tamanho são em volta de pivot.",
+    {
+      move: vec3.optional().describe("Quanto andar em X, Y, Z, em metros"),
+      rotate: vec3.optional().describe("Quanto girar em X, Y, Z, em graus"),
+      scale: z.number().min(0.001).max(1000).optional().describe("Vezes o tamanho atual, igual em todos os lados"),
+      pivot: vec3.optional().describe("Ponto do mundo que fica parado no giro e no tamanho (padrão: o meio da base da cena)"),
+    },
+    (args) => {
+      if (!args.move && !args.rotate && args.scale === undefined) throw new Error("Diga o que mudar: move, rotate ou scale");
+      transformAll(args);
+      return `Cena inteira atualizada.\n${describeScene(undefined, 0)}`;
+    },
+  );
+
+  define(
+    "duplicate_all",
+    "change",
+    "Copia a cena inteira, com tudo dentro. A cópia vem num grupo novo, ao lado da original.",
+    { newName: z.string().optional().describe("Nome do grupo da cópia"), step: vec3.optional().describe("Distância da original, em metros (padrão: ao lado, em X)") },
+    ({ newName, step }) => {
+      const copy = duplicateAll(newName ?? freeName("copia"), step);
+      return `"${copy.name}" criado: cópia da cena inteira.`;
+    },
+  );
+
   define("clear_scene", "change", "Apaga tudo e começa uma cena nova.", {}, () => {
     clearScene();
     return "Cena limpa.";
@@ -885,15 +916,20 @@ export function createToolbox(hooks: Hooks): Toolbox {
 
   define("get_selection", "read", "Diz qual objeto a pessoa selecionou na janela (ou nenhum).", {}, () => {
     const sel = hooks.getSelection();
+    if (sel === "*") return "Tudo selecionado: a cena inteira (use transform_all, duplicate_all ou clear_scene).";
     return sel ? `Selecionado: ${sel}` : "Nada selecionado.";
   });
 
   define(
     "select_object",
     "read",
-    "Seleciona um objeto na janela pra mostrar à pessoa do que você está falando. name vazio desmarca.",
+    "Seleciona um objeto na janela pra mostrar à pessoa do que você está falando. name vazio desmarca; \"*\" seleciona a cena inteira.",
     { name: z.string().default("") },
     ({ name }) => {
+      if (name === "*") {
+        hooks.setSelection("*");
+        return "Cena inteira selecionada na janela.";
+      }
       if (name && !scene.getObjectByName(name)) throw new Error(`Não existe objeto chamado "${name}"`);
       hooks.setSelection(name || null);
       return name ? `"${name}" selecionado na janela.` : "Seleção limpa.";

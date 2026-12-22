@@ -135,6 +135,11 @@ export function startEditor() {
 
   // Estado
   let selected: string | null = null;
+  // Cena inteira selecionada: as setas mexem num ponto no meio dela, e a cena acompanha.
+  let all = false;
+  const pivot = new THREE.Object3D();
+  world.add(pivot);
+  let allDrag: { start: THREE.Vector3; base: THREE.Matrix4 } | null = null;
   let tool: Tool = "translate";
   let clips: THREE.AnimationClip[] = [];
   let mixer: THREE.AnimationMixer | null = null;
@@ -198,20 +203,111 @@ export function startEditor() {
 
   // Seleção
   function select(name: string | null, fromMain = false) {
+    all = name === "*" && content.children.length > 0;
     selected = name && obj(name) ? name : null;
     if (edit.active && selected !== edit.name) edit.exit();
     const o = obj(selected);
     // Em foco a peça fica limpa, sem contorno nem setas; escolher algo de fora leva o foco pra lá.
     if (focus.active && selected && focus.name !== null && selected !== focus.name && !focus.contains(selected)) focus.enter(selected);
-    outline.selectedObjects = o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
+    outline.selectedObjects = all && !focus.active ? [...content.children] : o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
     // Peça presa em osso é movida pelo osso; a malha de pele não tem transformação própria.
     if (edit.active) editChanged();
+    else if (all && tool !== "select" && !focus.active) attachAll();
     else if (o && tool !== "select" && !isSkinned(o) && !focus.active) gizmo.attach(o);
     else gizmo.detach();
-    if (!edit.active) $("vp-sel").textContent = selected ?? "";
-    if (!fromMain) window.creator.setSelection(selected);
+    if (!edit.active) $("vp-sel").textContent = all ? "Tudo selecionado" : selected ?? "";
+    if (!fromMain) window.creator.setSelection(all ? "*" : selected);
     renderOutliner();
     renderProps();
+    renderSelBar();
+  }
+  const current = () => (all ? "*" : selected);
+
+  function attachAll() {
+    if (allDrag) return;
+    world.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(content);
+    if (box.isEmpty()) box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3());
+    box.getCenter(pivot.position);
+    // O tamanho muda a partir da base, pra cena não afundar no chão.
+    if (tool === "scale") pivot.position.y = box.min.y;
+    pivot.quaternion.identity();
+    pivot.scale.set(1, 1, 1);
+    pivot.updateMatrixWorld(true);
+    gizmo.attach(pivot);
+  }
+  function resetContent() {
+    content.matrixAutoUpdate = true;
+    content.position.set(0, 0, 0);
+    content.quaternion.identity();
+    content.scale.set(1, 1, 1);
+    content.updateMatrixWorld(true);
+  }
+  function dragAll() {
+    if (!allDrag) return;
+    // Sempre por igual: vale o lado que a pessoa mais puxou.
+    const s = pivot.scale.toArray().reduce((a, b) => (Math.abs(b - 1) > Math.abs(a - 1) ? b : a), 1);
+    pivot.scale.setScalar(Number.isFinite(s) ? Math.min(100, Math.max(0.01, s)) : 1);
+    pivot.updateMatrix();
+    const m = pivot.matrix.clone().multiply(new THREE.Matrix4().makeTranslation(allDrag.start.clone().negate())).multiply(allDrag.base);
+    content.matrixAutoUpdate = false;
+    content.matrix.copy(m);
+    content.updateMatrixWorld(true);
+  }
+  async function endDragAll() {
+    const d = allDrag;
+    allDrag = null;
+    if (!d) return;
+    pivot.updateMatrix();
+    if (pivot.matrix.equals(new THREE.Matrix4().makeTranslation(d.start))) return;
+    const res = await run("transform_all", { move: vec(pivot.position.clone().sub(d.start)), rotate: degs(pivot.rotation), scale: pivot.scale.x, pivot: d.start.toArray() });
+    if (!res) resetContent();
+  }
+
+  function selectEverything() {
+    if (edit.active) return edit.selectAll();
+    if (focus.active) focus.exit();
+    if (!content.children.length) return toast("A cena está vazia. Adicione uma peça primeiro.");
+    if (tool === "select") tool = "translate";
+    select("*");
+    setTool(tool);
+  }
+  const toggleAll = () => (all ? select(null) : selectEverything());
+  $("tool-all").addEventListener("click", toggleAll);
+  $("sel-all").addEventListener("click", toggleAll);
+  $("sel-dup").addEventListener("click", () => void duplicate());
+  $("sel-del").addEventListener("click", () => void remove());
+  $("sel-360").addEventListener("click", () => toggleFocus());
+  $("sel-parent").addEventListener("click", () => select($("sel-parent").dataset.name!));
+  // Pelo menu do Mac: num campo de texto, seleciona o texto dele.
+  window.creator.onSelectAll(() => {
+    const el = document.activeElement;
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.select();
+    else selectEverything();
+  });
+
+  // Barra de baixo: diz com palavras o que está selecionado e o que dá pra fazer.
+  const hints: Record<Tool, string> = {
+    select: "Escolha abaixo o que fazer",
+    translate: "Puxe uma seta colorida pra mover",
+    rotate: "Puxe um dos anéis pra girar",
+    scale: "Puxe um dos quadradinhos pra mudar o tamanho",
+  };
+  function renderSelBar() {
+    const o = obj(selected);
+    const any = all || Boolean(o);
+    $("tool-all").setAttribute("aria-pressed", String(all));
+    $("sel-bar").hidden = edit.active || focus.active || !content.children.length;
+    $("sel-actions").hidden = !any;
+    $("sel-name").hidden = !any;
+    $("sel-name").textContent = all ? "Tudo selecionado" : selected ?? "";
+    $("sel-hint").textContent = !any ? "Clique numa peça pra mexer nela, ou pegue tudo de uma vez" : isSkinned(o) ? "Esta peça segue um osso: mova o osso" : hints[tool];
+    $("sel-all-label").textContent = all ? "Desmarcar" : "Selecionar tudo";
+    const up = o ? (o.userData.source?.parent as string | undefined) || (o.parent !== content ? o.parent?.name : "") : "";
+    const parent = $("sel-parent");
+    parent.hidden = !up || !obj(up);
+    parent.dataset.name = up || "";
+    parent.textContent = `Pegar o grupo todo: ${up}`;
   }
 
   // Modo de edição: Tab entra e sai; a seleção de vértices, arestas e faces mora no editmode.ts.
@@ -233,7 +329,7 @@ export function startEditor() {
     tool = t;
     if (t !== "select") gizmo.setMode(t);
     document.querySelectorAll<HTMLButtonElement>("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
-    select(selected, true);
+    select(current(), true);
   }
 
   gizmo.addEventListener("dragging-changed", (e) => {
@@ -245,12 +341,14 @@ export function startEditor() {
     }
     if (e.value) {
       stopAnimation();
+      if (all) allDrag = { start: pivot.position.clone(), base: content.matrix.clone() };
       return;
     }
+    if (gizmo.object === pivot || allDrag) return void endDragAll();
     const o = gizmo.object;
     if (o) void run("update_object", { name: o.name, position: vec(o.position), rotation: degs(o.rotation), scale: vec(o.scale) });
   });
-  gizmo.addEventListener("objectChange", () => (edit.ownsGizmo() ? edit.dragMove() : renderPropsValues()));
+  gizmo.addEventListener("objectChange", () => (edit.ownsGizmo() ? edit.dragMove() : allDrag ? dragAll() : renderPropsValues()));
 
   // Clique sem arrastar seleciona; clique no vazio desmarca.
   const ray = new THREE.Raycaster();
@@ -316,7 +414,7 @@ export function startEditor() {
       }),
     changed: () => {
       if (bones) bones.visible = showBones && !focus.active;
-      select(selected, true);
+      select(current(), true);
     },
   });
   // Só leitura, pro teste da janela conferir a câmera e o que aparece.
@@ -324,7 +422,9 @@ export function startEditor() {
     const shown: string[] = [];
     content.traverse((x) => x instanceof THREE.Mesh && x.layers.test(camera.layers) && shown.push(x.name));
     const d = camera.position.clone().sub(orbit.target);
-    return { shown, floor: grid.visible, targetY: orbit.target.y, angle: Math.atan2(d.x, d.z), distance: d.length() };
+    const p = pivot.position.clone().project(camera);
+    const r = renderer.domElement.getBoundingClientRect();
+    return { pivot: [r.left + ((p.x + 1) / 2) * r.width, r.top + ((1 - p.y) / 2) * r.height], shown, floor: grid.visible, targetY: orbit.target.y, angle: Math.atan2(d.x, d.z), distance: d.length() };
   };
   // Entra no que está selecionado; se já é ele que está em foco, sai.
   function toggleFocus() {
@@ -339,6 +439,8 @@ export function startEditor() {
     const playingClip = action?.getClip().name ?? null;
     const t = action?.time ?? 0;
     gizmo.detach();
+    allDrag = null;
+    resetContent();
     clips = loadInto(content, data);
     applyTextures(content);
     applyShading();
@@ -360,7 +462,7 @@ export function startEditor() {
       glideTo((cam) => frame(cam, box, "iso", 1.35));
     }
     renderTimeline(playingClip, t);
-    select(selection ?? (selected && obj(selected) ? selected : null), true);
+    select(selection ?? (all ? "*" : selected && obj(selected) ? selected : null), true);
     renderHistory();
     renderCount();
   });
@@ -394,7 +496,7 @@ export function startEditor() {
         : `<span class="tw"></span>`;
       const meta = o.userData.bone ? `${icon("link", 12)}` : "";
       rows.push(
-        `<div class="row${o.name === selected ? " sel" : ""}" role="treeitem" aria-selected="${o.name === selected}" data-name="${esc(o.name)}" style="padding-left:${6 + depth * 14}px">` +
+        `<div class="row${o.name === selected || all ? " sel" : ""}" role="treeitem" aria-selected="${o.name === selected || all}" data-name="${esc(o.name)}" style="padding-left:${6 + depth * 14}px">` +
           `${twisty}<span class="ic">${icon(k.icon, 14)}</span><span class="nm">${esc(o.name)}</span><span class="meta">${meta}</span></div>`,
       );
       if (open) for (const c of children) walk(c, depth + 1);
@@ -925,6 +1027,12 @@ export function startEditor() {
   }
 
   async function duplicate() {
+    if (all) {
+      const copy = createdName(await run("duplicate_all"));
+      if (!copy) return;
+      select(copy);
+      return toast(`Cópia de tudo criada ao lado: ${copy}`);
+    }
     if (!selected) return;
     const res = await run("duplicate_object", { name: selected });
     const n = createdName(res);
@@ -936,6 +1044,10 @@ export function startEditor() {
   }
 
   async function remove() {
+    if (all) {
+      if (await run("clear_scene")) toast("Tudo apagado. ⌘Z traz de volta.");
+      return;
+    }
     if (!selected) return;
     const name = selected;
     if (await run("delete_object", { name })) toast(`${name} apagado. ⌘Z desfaz.`);
@@ -1083,7 +1195,7 @@ export function startEditor() {
     const o = obj(selected);
     return o instanceof THREE.Mesh ? o : null;
   };
-  const hasSel = () => Boolean(obj(selected));
+  const hasSel = () => all || Boolean(obj(selected));
   const meshOp = (tool: string, args: Record<string, unknown>) => () => {
     const m = meshSel();
     if (m) void run(tool, { name: m.name, ...args });
@@ -1110,6 +1222,7 @@ export function startEditor() {
       { label: "Desfazer", key: "⌘Z", icon: "undo", run: () => void run("undo"), enabled: () => Boolean(history.undo) },
       { label: "Refazer", key: "⇧⌘Z", icon: "redo", run: () => void run("redo"), enabled: () => Boolean(history.redo) },
       { sep: true },
+      { label: "Selecionar tudo", key: "⌘A", icon: "selectAll", run: selectEverything },
       { label: "Duplicar", key: "⇧D", icon: "copy", run: () => void duplicate(), enabled: hasSel },
       { label: "Apagar", key: "X", icon: "trash", run: () => void remove(), enabled: hasSel },
       { label: "Desmarcar", key: "Esc", run: () => select(null), enabled: hasSel },
@@ -1251,12 +1364,17 @@ export function startEditor() {
   );
 
   // Desfazer, refazer, exportar
+  // "delete_object caixa" vira "apagou caixa".
+  const plain = (summary: string) => {
+    const [tool, ...rest] = summary.split(" ");
+    return [toolNames[tool] ?? tool, rest.join(" ").split("/").pop()].filter(Boolean).join(" ");
+  };
   function renderHistory() {
     $<HTMLButtonElement>("btn-undo").disabled = !history.undo;
     $<HTMLButtonElement>("btn-redo").disabled = !history.redo;
-    $("btn-undo").dataset.tip = history.undo ? `Desfazer: ${history.undo} (⌘Z)` : "Nada pra desfazer";
-    $("btn-redo").dataset.tip = history.redo ? `Refazer: ${history.redo} (⇧⌘Z)` : "Nada pra refazer";
-    $("st-undo").textContent = history.undo ? `⌘Z desfaz: ${history.undo}` : "";
+    $("btn-undo").dataset.tip = history.undo ? `Desfazer: ${plain(history.undo)} (⌘Z)` : "Nada pra desfazer";
+    $("btn-redo").dataset.tip = history.redo ? `Refazer: ${plain(history.redo)} (⇧⌘Z)` : "Nada pra refazer";
+    $("st-undo").textContent = history.undo ? `⌘Z desfaz: ${plain(history.undo)}` : "";
   }
   $("btn-undo").addEventListener("click", () => void run("undo"));
   $("btn-redo").addEventListener("click", () => void run("redo"));
@@ -1421,6 +1539,8 @@ export function startEditor() {
     update_object: "ajustando",
     update_shape: "mudando medidas de",
     duplicate_object: "duplicando",
+    transform_all: "mexendo na cena inteira",
+    duplicate_all: "copiando tudo",
     delete_object: "apagando",
     bind_to_bone: "prendendo",
     unbind: "soltando",
@@ -1524,6 +1644,13 @@ export function startEditor() {
     update_object: "mudou",
     update_shape: "mudou medidas de",
     duplicate_object: "duplicou",
+    transform_all: "mexeu na cena inteira",
+    save_project: "salvou o projeto",
+    open_project: "abriu o projeto",
+    new_project: "começou um projeto novo",
+    recover_last_scene: "recuperou a última cena",
+    get_project: "conferiu o projeto",
+    duplicate_all: "copiou tudo:",
     delete_object: "apagou",
     clear_scene: "limpou a cena",
     bind_to_bone: "prendeu",
@@ -1642,6 +1769,10 @@ export function startEditor() {
       e.preventDefault();
       return void exportFile();
     }
+    if (mod && e.key.toLowerCase() === "a" && !typing) {
+      e.preventDefault();
+      return selectEverything();
+    }
     // No app o menu nativo já pega estes atalhos; aqui vale pro teste e se o menu não existir.
     if (mod && !typing && ["s", "o", "n"].includes(e.key.toLowerCase())) {
       e.preventDefault();
@@ -1684,7 +1815,8 @@ export function startEditor() {
     }
     if (e.shiftKey && e.key.toLowerCase() === "d") return void duplicate();
     const k = e.key.toLowerCase();
-    if (k === "q") setTool("select");
+    if (k === "a") toggleAll();
+    else if (k === "q") setTool("select");
     else if (k === "g") setTool("translate");
     else if (k === "r") setTool("rotate");
     else if (k === "s") setTool("scale");

@@ -144,7 +144,7 @@ function send(channel: string, data: unknown) {
 // Malhas que a janela já recebeu: não vão de novo.
 let sentGeometries = new Map<string, unknown>();
 function pushScene() {
-  if (selection && !scene.getObjectByName(selection)) selection = null;
+  if (selection && selection !== "*" && !scene.getObjectByName(selection)) selection = null;
   // Montar a cena é caro (material inteligente); sem janela aberta não há pra quem mandar.
   if (!viewer || viewer.isDestroyed()) return;
   const light = onlyNew(snapshot(), sentGeometries);
@@ -478,7 +478,7 @@ function buildMenu() {
           { role: "cut", label: "Recortar" },
           { role: "copy", label: "Copiar" },
           { role: "paste", label: "Colar" },
-          { role: "selectAll", label: "Selecionar tudo" },
+          { label: "Selecionar tudo", accelerator: "CommandOrControl+A", click: () => send("select-all", null) },
         ],
       },
       {
