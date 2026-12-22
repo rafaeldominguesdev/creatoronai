@@ -60,6 +60,7 @@
         <button id="tool-edit" aria-label="Modo de edição" data-tip="Modo de edição (Tab)" aria-pressed="false"><span data-icon="editMode"></span></button>
         <span class="tsep"></span>
         <button id="tool-frame" aria-label="Enquadrar" data-tip="Enquadrar (F)"><span data-icon="focus"></span></button>
+        <button id="tool-focus" aria-label="Modo foco" data-tip="Modo foco: só este elemento, em 360° (/)" aria-pressed="false"><span data-icon="turntable"></span></button>
         <button id="tool-bones" aria-label="Mostrar ossos" data-tip="Ossos (B)" aria-pressed="true"><span data-icon="bone"></span></button>
         <button id="tool-grid" aria-label="Mostrar chão" data-tip="Chão" aria-pressed="true"><span data-icon="grid"></span></button>
       </div>
@@ -75,6 +76,17 @@
         <button role="radio" data-shading="solid" aria-label="Sólido" data-tip="Sólido, só a forma (Z)"><span data-icon="solid"></span></button>
         <button role="radio" data-shading="wire" aria-label="Arame" data-tip="Arame, mostra os polígonos (Z)"><span data-icon="wire"></span></button>
         <button role="radio" data-shading="xray" aria-label="Raio-X" data-tip="Raio-X, vê através (Z)"><span data-icon="xray"></span></button>
+      </div>
+      <div id="focus-bar" class="focus-bar" role="toolbar" aria-label="Modo foco" hidden>
+        <button id="focus-parent" aria-label="Focar no grupo de fora" title="Focar no grupo de fora"><span data-icon="chevronDown"></span><span id="focus-name" class="focus-name"></span></button>
+        <span class="fsep"></span>
+        <button data-go="left" aria-label="Girar pra esquerda" title="Girar pra esquerda (←)"><span data-icon="arrow"></span></button>
+        <button data-go="up" aria-label="Subir no elemento" title="Subir (↑)"><span data-icon="arrow"></span></button>
+        <button data-go="down" aria-label="Descer no elemento" title="Descer (↓)"><span data-icon="arrow"></span></button>
+        <button data-go="right" aria-label="Girar pra direita" title="Girar pra direita (→)"><span data-icon="arrow"></span></button>
+        <span class="fsep"></span>
+        <button id="focus-spin" aria-label="Girar sozinho em 360 graus" title="Girar sozinho (espaço)" aria-pressed="false"><span data-icon="turntable"></span>360°</button>
+        <button id="focus-exit" aria-label="Sair do foco" title="Sair do foco (Esc)">Sair</button>
       </div>
       <div id="vp-stats" class="vp-stats mono"></div>
       <div id="empty" class="empty" hidden>

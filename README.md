@@ -108,6 +108,7 @@ Toda ferramenta aceita um campo opcional `agent` com o nome da IA. Cada nome gan
 | Mover, girar, escalar | **G**, **R**, **S** |
 | Duplicar, apagar | **Shift+D**, **X** |
 | Enquadrar a seleção | **F** |
+| Modo foco: só o elemento na tela, em 360° | **/** (setas giram, sobem e descem; **espaço** gira sozinho; **Esc** sai) |
 | Vistas de frente, lado, topo e diagonal | **1**, **3**, **7**, **0** |
 | Trocar o modo de visualização | **Z** |
 | Modo de edição; vértice, aresta, face | **Tab**; **1**, **2**, **3** |

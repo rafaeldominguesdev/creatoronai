@@ -6,6 +6,7 @@ import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { OutlinePass } from "three/examples/jsm/postprocessing/OutlinePass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { createFocus } from "./focus.js";
 import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
 import { applyTextures, textureKinds } from "./textures.js";
@@ -200,10 +201,12 @@ export function startEditor() {
     selected = name && obj(name) ? name : null;
     if (edit.active && selected !== edit.name) edit.exit();
     const o = obj(selected);
-    outline.selectedObjects = o && !edit.active ? [o] : [];
+    // Em foco a peça fica limpa, sem contorno nem setas; escolher algo de fora leva o foco pra lá.
+    if (focus.active && selected && focus.name !== null && selected !== focus.name && !focus.contains(selected)) focus.enter(selected);
+    outline.selectedObjects = o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
     // Peça presa em osso é movida pelo osso; a malha de pele não tem transformação própria.
     if (edit.active) editChanged();
-    else if (o && tool !== "select" && !isSkinned(o)) gizmo.attach(o);
+    else if (o && tool !== "select" && !isSkinned(o) && !focus.active) gizmo.attach(o);
     else gizmo.detach();
     if (!edit.active) $("vp-sel").textContent = selected ?? "";
     if (!fromMain) window.creator.setSelection(selected);
@@ -295,6 +298,41 @@ export function startEditor() {
     camGoal.active = false;
   });
 
+  const focus = createFocus({
+    content,
+    camera,
+    orbit,
+    floor: [grid, stage.shadow],
+    gliding: () => camGoal.active,
+    stopGlide: () => (camGoal.active = false),
+    frame: (n) => focusOn(n),
+    glideBack: (pos, target) =>
+      glideTo((cam) => {
+        cam.position.copy(pos);
+        const d = pos.distanceTo(target);
+        cam.near = d / 1000;
+        cam.far = d * 200;
+        return target.clone();
+      }),
+    changed: () => {
+      if (bones) bones.visible = showBones && !focus.active;
+      select(selected, true);
+    },
+  });
+  // Só leitura, pro teste da janela conferir a câmera e o que aparece.
+  (window as any).__focusState = () => {
+    const shown: string[] = [];
+    content.traverse((x) => x instanceof THREE.Mesh && x.layers.test(camera.layers) && shown.push(x.name));
+    const d = camera.position.clone().sub(orbit.target);
+    return { shown, floor: grid.visible, targetY: orbit.target.y, angle: Math.atan2(d.x, d.z), distance: d.length() };
+  };
+  // Entra no que está selecionado; se já é ele que está em foco, sai.
+  function toggleFocus() {
+    if (focus.active && (!selected || selected === focus.name)) return focus.exit();
+    if (!focus.enter(selected)) toast("Não há nada pra focar.");
+  }
+  $("tool-focus").addEventListener("click", toggleFocus);
+
   // Cena vinda do app
   window.creator.onScene(({ data, history: h, selection }) => {
     history = h;
@@ -309,13 +347,14 @@ export function startEditor() {
     bones?.dispose();
     bones = boneHelper(content);
     if (bones) {
-      bones.visible = showBones;
+      bones.visible = showBones && !focus.active;
       world.add(bones);
     }
     world.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(content);
     $("empty").hidden = !box.isEmpty();
     stage.fitShadow(box);
+    focus.sceneChanged();
     if (box.isEmpty()) userCamera = false;
     else if (!userCamera && prefs.followAI) {
       glideTo((cam) => frame(cam, box, "iso", 1.35));
@@ -1081,6 +1120,7 @@ export function startEditor() {
       { label: "Escalar", key: "S", icon: "scale", run: () => setTool("scale"), checked: () => tool === "scale" },
       { sep: true },
       { label: "Enquadrar", key: "F", icon: "focus", run: () => focusOn(selected) },
+      { label: "Modo foco (360°)", key: "/", icon: "turntable", run: toggleFocus, checked: () => focus.active },
     ],
     mesh: [
       { label: "Modo de edição", key: "Tab", icon: "editMode", run: () => toggleEdit(), enabled: () => Boolean(meshSel()) && !isSkinned(meshSel()) },
@@ -1260,7 +1300,7 @@ export function startEditor() {
     if (box.isEmpty()) return;
     const dir = camera.position.clone().sub(orbit.target).normalize();
     const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const dist = Math.max(sphere.radius, 0.05) / Math.sin(THREE.MathUtils.degToRad(camera.fov) / 2) * 1.3;
+    const dist = Math.max(sphere.radius, 0.004) / Math.sin(THREE.MathUtils.degToRad(camera.fov) / 2) * 1.3;
     glideTo((cam) => {
       cam.position.copy(sphere.center).addScaledVector(dir, dist);
       cam.near = dist / 1000;
@@ -1272,7 +1312,7 @@ export function startEditor() {
   $("tool-frame").addEventListener("click", () => focusOn(selected));
   const toggleBones = () => {
     showBones = !showBones;
-    if (bones) bones.visible = showBones;
+    if (bones) bones.visible = showBones && !focus.active;
     $("tool-bones").setAttribute("aria-pressed", String(showBones));
   };
   $("tool-bones").addEventListener("click", toggleBones);
@@ -1616,7 +1656,13 @@ export function startEditor() {
       e.preventDefault();
       return;
     }
+    if (focus.key(e)) return e.preventDefault();
+    if (e.key === "/") {
+      e.preventDefault();
+      return toggleFocus();
+    }
     if (e.key === "Escape") {
+      if (focus.active) return focus.exit();
       closeMenu();
       $("conn-pop").hidden = true;
       return select(null);
@@ -1641,7 +1687,8 @@ export function startEditor() {
     else if (k === "0") setView("iso");
     else if (e.key === " ") {
       e.preventDefault();
-      togglePlay();
+      if (focus.active && !clips.length) focus.spin();
+      else togglePlay();
     }
   });
 
@@ -1707,6 +1754,7 @@ export function startEditor() {
     }
     if (viewHelper.animating) viewHelper.update(dt);
     stepCamera(dt);
+    focus.frame(dt);
     updateCursors(dt);
     orbit.update();
     edit.frame();

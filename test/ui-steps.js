@@ -472,5 +472,43 @@
   await wait(300);
   check("abrir volta a cena salva", !document.querySelector('.row[data-name="depois_de_salvar"]') && $("#proj-dot").hidden);
 
+  // Modo foco: esconde o resto, gira, sobe e desce, e volta tudo ao sair.
+  await window.creator.invoke("new_project", { discard: true });
+  await window.creator.invoke("add_shape", { name: "torre", shape: { type: "box", width: 0.4, height: 3, depth: 0.4 }, position: [0, 1.5, 0] });
+  await window.creator.invoke("add_shape", { name: "vizinha", shape: { type: "box" }, position: [2, 0.5, 0] });
+  await wait(300);
+  document.querySelector('.row[data-name="torre"]').click();
+  await wait(100);
+  $("#tool-focus").click();
+  await wait(900);
+  const view = () => window.__focusState();
+  const f0 = view();
+  check("foco mostra só o elemento", !$("#focus-bar").hidden && $("#focus-name").textContent === "torre" && f0.shown.join() === "torre" && !f0.floor, JSON.stringify(f0));
+  const hold = async (k, ms) => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true }));
+    await wait(ms);
+    document.dispatchEvent(new KeyboardEvent("keyup", { key: k, bubbles: true }));
+    await wait(60);
+  };
+  await hold("ArrowUp", 350);
+  const f1 = view();
+  check("seta pra cima sobe no elemento", f1.targetY > f0.targetY + 0.1 && Math.abs(f1.angle - f0.angle) < 0.01, `${f0.targetY} -> ${f1.targetY}`);
+  await hold("ArrowDown", 2500);
+  const f2 = view();
+  check("seta pra baixo desce e para na base", f2.targetY < f1.targetY && f2.targetY >= -0.001, String(f2.targetY));
+  await hold("ArrowRight", 300);
+  const f3 = view();
+  check("seta pro lado gira em volta", Math.abs(f3.angle - f2.angle) > 0.1 && Math.abs(f3.distance - f2.distance) < 0.01);
+  $("#focus-spin").click();
+  await wait(400);
+  check("360° gira sozinho", Math.abs(view().angle - f3.angle) > 0.05);
+  await window.creator.invoke("add_shape", { name: "nova", shape: { type: "box" }, position: [-2, 0.5, 0] });
+  await wait(300);
+  check("peça nova da IA não invade o foco", view().shown.join() === "torre");
+  key("Escape");
+  await wait(200);
+  const f4 = view();
+  check("Esc sai e mostra tudo de volta", $("#focus-bar").hidden && f4.shown.length === 3 && f4.floor, JSON.stringify(f4));
+
   return checks;
 })();

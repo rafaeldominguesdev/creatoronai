@@ -389,3 +389,21 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .proj-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
 .empty-actions { display: flex; gap: 8px; justify-content: center; margin-top: 14px; pointer-events: auto; }
 .empty-hint { margin-top: 6px !important; font-size: 11.5px; color: var(--text-3); }
+
+/* Modo foco */
+.focus-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; padding: 4px; background: rgba(17, 17, 19, 0.92); border: 1px solid var(--line-strong); border-radius: var(--r-3); backdrop-filter: blur(8px); white-space: nowrap; }
+.focus-bar[hidden] { display: none; }
+.focus-bar button { height: 32px; min-width: 32px; padding: 0 8px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: var(--r-2); background: transparent; color: var(--text-2); }
+.focus-bar button:hover { background: var(--bg-3); color: var(--text); }
+.focus-bar button:active { background: var(--accent-weak); color: var(--accent); }
+.focus-bar button:disabled { background: transparent; color: var(--text); }
+.focus-bar button:disabled .i { display: none; }
+.focus-bar button[aria-pressed="true"] { background: var(--accent-weak); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.focus-name { max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: var(--text); font-weight: 600; }
+.fsep { width: 1px; height: 18px; margin: 0 4px; background: var(--line-strong); }
+[data-go="left"] .i { transform: rotate(180deg); }
+[data-go="up"] .i { transform: rotate(-90deg); }
+[data-go="down"] .i { transform: rotate(90deg); }
+#focus-parent .i { transform: rotate(180deg); }
+#tool-focus[aria-pressed="false"] { color: var(--text-2); }
+#tool-focus[aria-pressed="true"] { background: var(--accent-weak); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
