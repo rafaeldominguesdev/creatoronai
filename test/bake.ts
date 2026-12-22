@@ -150,6 +150,14 @@ for (const v of look.views) {
   assert.ok(Math.abs(apart(again) - apart(low)) < 0.3, "abrir de novo mostra a mesma coisa");
 }
 
+// A mesma imagem em duas peças conta uma vez na memória.
+await must("new_project");
+for (const x of [0, 2]) {
+  await must("add_shape", { name: `p${x}`, shape: { type: "box" }, position: [x, 0.5, 0] });
+  await must("set_image", { name: `p${x}`, path: resolve("out/bake-leve-iso.png") });
+}
+assert.match(await must("check_textures"), /até 1,8 MB/);
+
 // Material inteligente e densidade desigual.
 await must("new_project");
 for (const [name, size, x] of [["mesa", 1, 0], ["muro", 6, 6], ["caixinha", 0.4, -2]] as const) {

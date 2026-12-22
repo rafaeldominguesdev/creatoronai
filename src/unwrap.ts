@@ -129,6 +129,9 @@ const shown = (u: PictureUse | undefined, max?: number): [number, number] | null
   return [Math.round(p.width * k), Math.round(p.height * k)];
 };
 
+// Quatro bytes por ponto, mais as cópias menores que a placa guarda.
+const bytes = ([w, h]: [number, number]) => (w * h * 4 * 4) / 3;
+
 // Mede como a imagem cai em cada peça, já com tamanho, giro e repetição.
 export function measurePieces(name: string | undefined, limit = 60): { pieces: PieceReport[]; skipped: number; bare: number } {
   const out = compile();
@@ -137,6 +140,9 @@ export function measurePieces(name: string | undefined, limit = 60): { pieces: P
   const pieces: PieceReport[] = [];
   const seen = new Map<string, UvReport>();
   let skipped = 0, bare = 0, budget = 600000;
+  // Imagem usada por várias peças ocupa a placa uma vez só.
+  const held = new Set<string>();
+  const once = (key: string) => !held.has(key) && Boolean(held.add(key));
   const scale = new THREE.Vector3();
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || o.userData.decal) return;
@@ -146,8 +152,11 @@ export function measurePieces(name: string | undefined, limit = 60): { pieces: P
     let sizes: [number, number][] = [];
     let kind = "";
     let k = 1;
+    let memory = -1;
     if (set) {
-      sizes = [set.map, set.normal, set.orm, set.rough, set.metal, set.emissive, set.ao].map((u) => shown(u, set.max)).filter((s): s is [number, number] => !!s);
+      const used = [set.map, set.normal, set.orm, set.rough, set.metal, set.emissive, set.ao].filter((u) => u && shown(u));
+      sizes = used.map((u) => shown(u, set.max)!);
+      memory = used.reduce((s, u, i) => s + (once(`${u!.id}|${set.max ?? ""}`) ? bytes(sizes[i]) : 0), 0);
       kind = set.baked ? "detalhe assado" : set.place ? "imagem" : "imagem importada";
     } else if (o.userData.smartMaps) {
       const n = o.userData.smartMaps.size as number;
@@ -160,6 +169,8 @@ export function measurePieces(name: string | undefined, limit = 60): { pieces: P
     } else if (m.userData?.texture) {
       sizes = [[512, 512], [512, 512], [512, 512]];
       kind = "textura";
+      const { scale: _s, bump: _b, ...look } = m.userData.texture;
+      if (!once(JSON.stringify(look))) memory = 0;
       k = 1 / Math.max(m.userData.texture.scale, 0.01);
     } else if (recipe) kind = "aberta, sem imagem";
     if (!kind) return void bare++;
@@ -176,7 +187,7 @@ export function measurePieces(name: string | undefined, limit = 60): { pieces: P
     }
     const [w, h] = sizes[0] ?? [1024, 1024];
     const px = Math.sqrt(w * h) * k;
-    pieces.push({ ...r, name: o.name, kind, pixels: Math.max(w, h), memory: sizes.reduce((s, [a, b]) => s + (a * b * 4 * 4) / 3, 0), perMetre: r.density * px, low: r.low * px, high: r.high * px });
+    pieces.push({ ...r, name: o.name, kind, pixels: Math.max(w, h), memory: memory >= 0 ? memory : sizes.reduce((s, x) => s + bytes(x), 0), perMetre: r.density * px, low: r.low * px, high: r.high * px });
   });
   return { pieces, skipped, bare };
 }
