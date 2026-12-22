@@ -53,6 +53,7 @@ import { NIGHT, addLight, describeAmbient, setAmbient, updateLight } from "./lig
 import { scatter, type ScatterRecipe } from "./scatter.js";
 import { editTopology, meshTopology } from "./scene.js";
 import * as topo from "./topology.js";
+import * as fine from "./meshedit.js";
 import { addReadyAnimation, readyKinds, readyLabels, type ReadyKind } from "./animations.js";
 import { smartKinds, smartPresets } from "./smart-presets.js";
 import { makeSymmetric, mirrorCopy } from "./mirror.js";
@@ -586,9 +587,10 @@ export function createToolbox(hooks: Hooks): Toolbox {
 
   // Modo de edição: vértices (v), arestas (a-b) e faces (f) numerados, no espaço da peça.
   const fmt3 = (x: number, y: number, z: number) => `(${[x, y, z].map((n) => Math.round(n * 1000) / 1000).join(", ")})`;
-  const describeSelection = (t: topo.Topology, sel: topo.Selection) => {
-    if (sel.faces?.length) return `faces [${sel.faces.slice(0, 60).join(", ")}${sel.faces.length > 60 ? ", ..." : ""}]`;
-    if (sel.vertices?.length) return `vértices [${sel.vertices.slice(0, 60).join(", ")}${sel.vertices.length > 60 ? ", ..." : ""}]`;
+  const describeSelection = (t: topo.Topology, sel: topo.Selection, most = 60) => {
+    if (sel.faces?.length) return `faces [${sel.faces.slice(0, most).join(", ")}${sel.faces.length > most ? ", ..." : ""}]`;
+    if (sel.edges?.length) return `arestas [${sel.edges.slice(0, most).map(([a, b]) => `${a}-${b}`).join(", ")}${sel.edges.length > most ? ", ..." : ""}]`;
+    if (sel.vertices?.length) return `vértices [${sel.vertices.slice(0, most).join(", ")}${sel.vertices.length > most ? ", ..." : ""}]`;
     return "nada";
   };
 
@@ -606,9 +608,18 @@ export function createToolbox(hooks: Hooks): Toolbox {
       min: vec3.optional(),
       max: vec3.optional(),
       limit: z.number().int().min(1).max(2000).default(400),
+      expand: z.enum(fine.expandKinds).optional().describe("Em vez de listar a malha, responde só os números da seleção aumentada a partir de vertices, edges ou faces: loop, ring, face_loop, grow ou shrink"),
+      vertices: z.array(z.number().int()).optional(),
+      edges: z.array(z.tuple([z.number().int(), z.number().int()])).optional(),
+      faces: z.array(z.number().int()).optional(),
     },
-    ({ name, direction, angle, min, max, limit }) => {
+    ({ name, direction, angle, min, max, limit, expand, vertices, edges: from, faces: seed }) => {
       const { topology: t } = meshTopology(name);
+      if (expand) {
+        const sel = { vertices, edges: from as [number, number][] | undefined, faces: seed };
+        topo.checkSelection(t, sel);
+        return `"${name}", ${expand}: ${describeSelection(t, fine.expand(t, sel, expand), limit)}.`;
+      }
       const dir = direction ? new THREE.Vector3(...direction).normalize() : null;
       const cos = Math.cos(THREE.MathUtils.degToRad(angle));
       const box = min && max ? new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)) : null;
@@ -659,11 +670,17 @@ export function createToolbox(hooks: Hooks): Toolbox {
       "- loop_cut: corta o anel de quadrados que passa pela aresta (edges com 1 aresta), cuts = quantos cortes; com 1 corte, position (0 a 1) diz onde, medido a partir do primeiro vértice da aresta\n" +
       "- subdivide: divide só as faces escolhidas\n" +
       "- delete, merge (junta vértices no centro), fill (3 ou 4 vértices viram face), flip (vira a face)\n" +
+      "- knife: faca. Com point e normal, corta por um plano que atravessa a peça toda (ou só as faces escolhidas). Com line (dois pontos) e eye (de onde se olha), corta só por onde a linha passa, na frente; through true corta também atrás\n" +
+      "- connect: liga 2 vértices com uma aresta (na mesma face, ou em linha reta por cima das faces entre eles)\n" +
+      "- slide: as edges deslizam por cima das faces vizinhas; amount de -1 a 1 (o sinal escolhe o lado; 1 encosta na aresta de lá)\n" +
+      "- dissolve: some com arestas, vértices ou divisões entre faces, sem abrir buraco (delete abre)\n" +
+      "- bridge: ponte de faces entre 2 contornos: duas faces (abre um túnel entre elas) ou as edges de duas bordas abertas\n" +
       "- mirror: fica o lado keep ('+' ou '-') do eixo axis e copia pro outro, soldando no meio (simetria). Não precisa de seleção.\n" +
+      "expand aumenta a seleção antes da operação: loop (a linha de arestas inteira), ring (as arestas paralelas em volta), face_loop (a tira de faces que cruza a aresta), grow e shrink (um passo a mais ou a menos). Ex.: chanfrar a volta toda: op bevel, edges [[a,b]], expand loop.\n" +
       "A resposta traz o que fica selecionado depois (ex.: a tampa da extrusão), pra encadear. Os números mudam depois de operações que criam ou apagam geometria: use os da resposta ou rode get_mesh de novo.",
     {
       name: z.string(),
-      op: z.enum(["move", "rotate", "scale", "extrude", "inset", "bevel", "loop_cut", "subdivide", "delete", "merge", "fill", "flip", "mirror"]),
+      op: z.enum(["move", "rotate", "scale", "extrude", "inset", "bevel", "loop_cut", "subdivide", "delete", "merge", "fill", "flip", "knife", "connect", "slide", "dissolve", "bridge", "mirror"]),
       vertices: z.array(z.number().int()).optional(),
       edges: z.array(z.tuple([z.number().int(), z.number().int()])).optional(),
       faces: z.array(z.number().int()).optional(),
@@ -672,7 +689,13 @@ export function createToolbox(hooks: Hooks): Toolbox {
       factor: vec3.optional(),
       falloff: z.number().min(0).default(0),
       distance: z.number().optional(),
-      amount: z.number().min(0.01).max(0.99).optional(),
+      amount: z.number().min(-1).max(1).optional(),
+      expand: z.enum(fine.expandKinds).optional(),
+      point: vec3.optional().describe("knife: um ponto do plano, no espaço da peça"),
+      normal: vec3.optional().describe("knife: pra onde o plano olha, ex.: [0,1,0] corta deitado"),
+      line: z.tuple([vec3, vec3]).optional(),
+      eye: vec3.optional(),
+      through: z.boolean().default(false),
       width: z.number().positive().optional(),
       cuts: z.number().int().min(1).max(32).default(1),
       individual: z.boolean().default(false),
@@ -682,8 +705,9 @@ export function createToolbox(hooks: Hooks): Toolbox {
       keep: z.enum(["+", "-"]).default("+"),
     },
     async (a) => {
-      const sel: topo.Selection = { vertices: a.vertices, edges: a.edges as [number, number][] | undefined, faces: a.faces };
+      let sel: topo.Selection = { vertices: a.vertices, edges: a.edges as [number, number][] | undefined, faces: a.faces };
       const out = await editTopology(a.name, sel, (t) => {
+        if (a.expand) sel = fine.expand(t, sel, a.expand);
         switch (a.op) {
           case "move": {
             if (!a.offset) throw new Error("move precisa de offset");
@@ -705,6 +729,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
           case "extrude":
             return topo.extrude(t, sel, a.distance ?? 0.1, 1, a.individual, a.along_normals);
           case "inset":
+            if (a.amount !== undefined && !(a.amount >= 0.01 && a.amount <= 0.99)) throw new Error("No inset, amount vai de 0.01 a 0.99");
             return topo.inset(t, sel, a.amount ?? 0.25, a.individual);
           case "bevel":
             return topo.bevel(t, sel, a.width ?? 0.05);
@@ -723,6 +748,24 @@ export function createToolbox(hooks: Hooks): Toolbox {
             return topo.fill(t, sel);
           case "flip":
             return topo.flip(t, sel);
+          case "knife": {
+            const v = (p: number[]) => new THREE.Vector3(...(p as [number, number, number]));
+            if (a.line) {
+              if (!a.eye) throw new Error("Com line, mande eye: o ponto de onde se olha, fora da peça");
+              return fine.knife(t, sel, null, { a: v(a.line[0]), b: v(a.line[1]), eye: v(a.eye), through: a.through });
+            }
+            if (!a.point || !a.normal) throw new Error("knife precisa de point e normal (corte por um plano), ou de line e eye (corte por uma linha)");
+            return fine.knife(t, sel, { point: v(a.point), normal: v(a.normal) });
+          }
+          case "connect":
+            return fine.connect(t, sel);
+          case "slide":
+            if (!a.amount) throw new Error("slide precisa de amount, de -1 a 1");
+            return fine.slide(t, sel, a.amount);
+          case "dissolve":
+            return fine.dissolve(t, sel);
+          case "bridge":
+            return fine.bridge(t, sel);
           case "mirror":
             return topo.mirror(t, a.axis, a.keep);
         }

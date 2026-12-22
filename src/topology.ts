@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { softWeights } from "./meshedit.js";
 
 // Malha vista como no modo de edição do Blender: vértices soldados, faces (quadrados quando dá) e arestas.
 // Usado pelo app e pela janela, então os números de vértice, aresta e face batem nos dois lados.
@@ -372,20 +373,8 @@ export function transformVerts(t: Topology, s: Selection, fn: (p: THREE.Vector3)
   const verts = selectedVertices(t, s);
   if (!verts.size) throw new Error("Nada selecionado");
   const pos = t.pos.slice();
-  const sel = [...verts].map((v) => v3(t, v));
-  const nv = pos.length / 3;
-  for (let i = 0; i < nv; i++) {
+  for (const [i, w] of softWeights(t.pos, verts, falloff)) {
     const p = v3(t, i);
-    let w = verts.has(i) ? 1 : 0;
-    if (!w && falloff > 0) {
-      let d = Infinity;
-      for (const q of sel) d = Math.min(d, p.distanceTo(q));
-      if (d < falloff) {
-        const x = 1 - d / falloff;
-        w = x * x * (3 - 2 * x);
-      }
-    }
-    if (!w) continue;
     const q = fn(p.clone());
     p.lerp(q, w);
     pos[i * 3] = p.x;
@@ -954,8 +943,14 @@ function repolygon(m: Mesh, rings: number[][], n: THREE.Vector3): number[] {
 // Depois de reconstruir, devolve a seleção em números de face/vértice da malha nova.
 export function resolveSelection(t: Topology, r: EditResult): Selection {
   if (r.selTris?.length) return { faces: [...new Set(r.selTris.map((tri) => t.triFace[tri]).filter((f) => f >= 0))] };
-  if (r.selVerts?.length) return { vertices: r.selVerts.filter((v) => v < t.pos.length / 3) };
+  if (r.selVerts?.length) {
+    // A peça facetada é soldada em outra ordem: o número novo sai da posição.
+    const at = new Map<string, number>();
+    for (let v = 0; v < t.pos.length / 3; v++) at.set(key(t.pos[v * 3], t.pos[v * 3 + 1], t.pos[v * 3 + 2]), v);
+    const p = r.mesh.pos;
+    return { vertices: [...new Set(r.selVerts.map((v) => at.get(key(Math.fround(p[v * 3]), Math.fround(p[v * 3 + 1]), Math.fround(p[v * 3 + 2])))).filter((v) => v !== undefined))] };
+  }
   return {};
 }
 
-export { checkSelection, ekey };
+export { checkSelection, compact, ekey };
