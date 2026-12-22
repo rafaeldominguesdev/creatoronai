@@ -15,6 +15,8 @@ import { applyTextures, textureKinds } from "./textures.js";
 import { createEditMode } from "./editmode.js";
 import { createCut } from "./cut.js";
 import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.js";
+import { createImport } from "./import-ui.js";
+import { receivePictures } from "./pictures.js";
 import { fieldStep, isLength, openSettings, prefs, shown, startSettings, stored, unitTag, type Unit } from "./settings.js";
 import { smartKinds, smartPresets, type SmartSpec } from "../smart-presets.js";
 import type { Activity, ProjectInfo, ToolResult } from "./viewer.js";
@@ -199,7 +201,7 @@ export function startEditor() {
     el.classList.toggle("err", err);
     el.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => (el.hidden = true), err ? 4200 : 2200);
+    toastTimer = window.setTimeout(() => (el.hidden = true), Math.max(err ? 4200 : 2200, text.length * 50));
   }
 
   function obj(name: string | null): THREE.Object3D | null {
@@ -584,6 +586,7 @@ export function startEditor() {
     const t = action?.time ?? 0;
     gizmo.detach();
     allDrag = null;
+    void receivePictures(data);
     clips = loadInto(content, data);
     applyTextures(content);
     stage.setAmbient((content.userData.ambient as number | undefined) ?? 1);
@@ -989,7 +992,8 @@ export function startEditor() {
       return smartRows + `<div class="prow"><span class="lbl">Textura</span><select class="sel" id="p-tex"><option value="none" selected>Nenhuma</option>${textureKinds.map((k) => `<option value="${k}">${textureNames[k] ?? k}</option>`).join("")}</select></div>`;
     }
     const tex = m.userData?.texture as { kind: string; color: string; color2: string; scale: number; bump: number } | undefined;
-    const options = `<option value="none">Nenhuma</option>${textureKinds.map((k) => `<option value="${k}" ${tex?.kind === k ? "selected" : ""}>${textureNames[k] ?? k}</option>`).join("")}`;
+    const picture = m.userData?.pictures ? `<option value="picture" selected>Imagem do arquivo</option>` : "";
+    const options = `${picture}<option value="none">Nenhuma</option>${textureKinds.map((k) => `<option value="${k}" ${tex?.kind === k ? "selected" : ""}>${textureNames[k] ?? k}</option>`).join("")}`;
     let rows = `<div class="prow"><span class="lbl">Textura</span><select class="sel" id="p-tex">${options}</select></div>`;
     if (tex) {
       rows +=
@@ -1363,8 +1367,10 @@ export function startEditor() {
     ["character", "Personagem", "character"],
   ];
   $("library").innerHTML =
-    `<p class="lib-note">Peças normais, dá pra editar depois. Variam a cada vez.</p>` +
+    `<button class="btn lib-import" id="lib-import">${icon("upload", 15)}Trazer modelo…</button>` +
+    `<p class="lib-note">Abre um .glb, .gltf ou .obj do seu computador. Também dá pra arrastar o arquivo pra cá.</p>` +
     `<button class="btn lib-scatter" id="lib-scatter">${icon("scatter", 15)}Espalhar vários de uma vez</button>` +
+    `<p class="lib-note">Ou escolha um destes. São peças normais, dá pra editar depois, e variam a cada vez.</p>` +
     library.map(([kind, label, ic]) => `<button class="lib-item" data-prefab="${kind}"><span class="ic">${icon(ic, 22)}</span>${label}</button>`).join("");
   let prefabSeed = Math.floor(Math.random() * 1000);
   $("library").addEventListener("click", async (e) => {
@@ -1382,6 +1388,20 @@ export function startEditor() {
   });
   const scatterPanel = createScatterPanel({ content, library, run, created: createdName, selected: () => obj(selected), select, look: (n) => focusOn(n), toast });
   $("lib-scatter").addEventListener("click", () => scatterPanel.open());
+  const importer = createImport({
+    run,
+    toast,
+    spot: () => [r3(orbit.target.x), 0, r3(orbit.target.z)],
+    created: (res) => {
+      const n = createdName(res);
+      if (!n) return;
+      select(n);
+      focusOn(n);
+    },
+  });
+  $("lib-import").addEventListener("click", () => void importer.choose());
+  window.creator.onImport(() => void importer.choose());
+
   function openLibrary() {
     document.querySelector<HTMLButtonElement>('.tabs [data-tab="library"]')!.click();
   }
@@ -1417,6 +1437,7 @@ export function startEditor() {
       { label: "Salvar como…", key: "⇧⌘S", run: () => void projectCmd("save-as") },
       ...(project.recovery ? [{ label: "Recuperar a última cena", run: () => void projectCmd("recover") }] : []),
       { sep: true },
+      { label: "Trazer modelo…", key: "⌘I", icon: "upload", run: () => void importer.choose() },
       { label: "Exportar .glb…", key: "⌘E", icon: "download", run: () => void exportFile() },
       { label: "Exportar leve pro jogo…", icon: "download", run: () => void exportFile(true) },
       { sep: true },
@@ -1769,6 +1790,7 @@ export function startEditor() {
     render_view: "conferindo nas fotos",
     describe_scene: "medindo",
     export_glb: "exportando",
+    import_model: "trazendo o modelo",
     select_object: "mostrando",
     extrude_faces: "extrudando",
     deform_mesh: "esculpindo",
@@ -1890,6 +1912,7 @@ export function startEditor() {
     render_view: "tirou fotos",
     describe_scene: "leu a cena",
     export_glb: "exportou",
+    import_model: "trouxe o modelo",
     get_selection: "viu a seleção",
     select_object: "selecionou",
     extrude_faces: "extrudou",

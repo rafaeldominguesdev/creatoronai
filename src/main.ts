@@ -5,7 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync, fstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
-import { exportSnapshot, find, historyState, scene, snapshot, writeGlb } from "./scene.js";
+import { countMeshes, exportSnapshot, find, historyState, lightStats, scene, snapshot, writeGlb } from "./scene.js";
 import { onlyNew } from "./geomcache.js";
 import { EXTENSION, countPieces, markDirty, onProjectStatus, projectData, projectStatus, writeRecovery } from "./project.js";
 
@@ -244,8 +244,10 @@ async function exportGlb(path: string, light = false) {
       else rej(new Error(out.error));
     });
   });
-  renderer.webContents.send("export", { id, scene: compiled });
-  return writeGlb(path, await data);
+  renderer.webContents.send("export", { id, scene: compiled, light });
+  const out = await data;
+  if (light) lightStats.after = countMeshes(out);
+  return writeGlb(path, out);
 }
 
 const toolbox = createToolbox({
@@ -389,6 +391,13 @@ async function exportDialog(light = false) {
 }
 ipcMain.handle("export-dialog", (_e, light?: boolean) => exportDialog(light === true));
 
+ipcMain.handle("choose-model", async () => {
+  const win = parentWin();
+  const opts = { title: "Trazer modelo", filters: [{ name: "Modelos 3D", extensions: ["glb", "gltf", "obj"] }], properties: ["openFile"] as "openFile"[] };
+  const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  return res.canceled ? null : res.filePaths[0] ?? null;
+});
+
 ipcMain.handle("prefs-get", () => prefs);
 ipcMain.handle("prefs-set", async (_e, next: Record<string, unknown>) => {
   prefs = { ...prefs, ...next };
@@ -470,6 +479,7 @@ function buildMenu() {
           { label: "Salvar", accelerator: "CommandOrControl+S", click: () => projectCommand("save") },
           { label: "Salvar como…", accelerator: "Shift+CommandOrControl+S", click: () => projectCommand("save-as") },
           { type: "separator" },
+          { label: "Trazer modelo…", accelerator: "CommandOrControl+I", click: () => send("import", null) },
           { label: "Exportar .glb…", accelerator: "CommandOrControl+E", click: () => projectCommand("export") },
         ],
       },

@@ -727,6 +727,26 @@
   check("modo de edição abre com faces grandes", $("#e-count") && document.querySelector("#props .stat-line b").textContent.includes("10 faces"), document.querySelector("#props .stat-line b")?.textContent);
   key("Escape");
   await wait(200);
+  // Trazer modelo: no menu, na Biblioteca e soltando o arquivo na janela.
+  const glb = `${(await window.creator.appInfo()).userData}/ida-e-volta.glb`;
+  await window.creator.invoke("export_glb", { path: glb });
+  await window.creator.invoke("import_model", { path: glb, name: "trazido" });
+  await wait(500);
+  check("o modelo trazido entra na lista e na conta de peças", Boolean(document.querySelector('#outliner [data-name="trazido"]')) && $("#vp-stats").textContent.startsWith("8 peças"), $("#vp-stats").textContent);
+  $('[data-menu="file"]').click();
+  await wait(100);
+  check("o menu Arquivo tem Trazer modelo", [...document.querySelectorAll('[role="menuitem"]')].some((b) => b.offsetParent && b.textContent.includes("Trazer modelo")));
+  key("Escape");
+  check("a Biblioteca também", $("#lib-import").textContent === "Trazer modelo…");
+  const drag = (type, name) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["x"], name));
+    const e = new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  check("arrastar um arquivo mostra onde soltar", drag("dragover", "a.glb") && !$("#drop-veil").hidden);
+  check("arquivo que não é modelo é recusado com explicação", drag("drop", "foto.jpg") && $("#drop-veil").hidden && $("#toast").textContent.includes("não é um modelo"), $("#toast").textContent);
 
   return checks;
 })();

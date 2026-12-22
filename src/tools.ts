@@ -53,6 +53,7 @@ import * as topo from "./topology.js";
 import { smartKinds, smartPresets } from "./smart-presets.js";
 import { makeSymmetric, mirrorCopy } from "./mirror.js";
 import { combine } from "./boolean.js";
+import { importModel } from "./importer.js";
 import * as THREE from "three";
 
 // Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
@@ -224,6 +225,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
         "Luzes: add_light, e set_ambient com night pra ver de noite. Muitas árvores ou pedras de uma vez: scatter. " +
         "Sempre confira com render_view (fotos) e describe_scene (medidas). " +
         "Uma pessoa pode estar modelando junto pela janela: releia a cena antes de mudar algo e use get_selection pra saber o que ela selecionou. " +
+        "Modelo pronto em arquivo (.glb, .gltf, .obj) entra com import_model. " +
         "Errou? undo desfaz a última mudança (sua ou da pessoa). Exporte com export_glb pra Godot e Unity. " +
         "Pra continuar outro dia, salve o projeto com save_project e abra com open_project.",
     },
@@ -238,7 +240,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
 
   function summarize(name: string, args: any, out?: unknown): string {
     const created = typeof out === "string" ? /^(?:Grupo |Osso |Criado )?"([^"]+)"/.exec(out)?.[1] : undefined;
-    const named = name.startsWith("add_") || name === "duplicate_object" || name === "scatter" || (name === "mirror" && args?.mode !== "symmetric");
+    const named = name.startsWith("add_") || ["duplicate_object", "scatter", "import_model"].includes(name) || (name === "mirror" && args?.mode !== "symmetric");
     const target = (named ? created : undefined) ?? args?.name ?? (name === "scatter" ? args?.replace ?? "" : args?.target) ?? args?.newName ?? args?.path ?? "";
     return target ? `${name} ${target}` : name;
   }
@@ -804,6 +806,33 @@ export function createToolbox(hooks: Hooks): Toolbox {
   );
 
   define(
+    "import_model",
+    "change",
+    "Traz um modelo pronto de um arquivo .glb, .gltf ou .obj do computador e põe na cena como peças normais, num grupo: malhas, materiais, imagens, e esqueleto com animações quando cada peça segue um osso só. " +
+      "Dá pra mover, colorir, editar, duplicar, salvar e exportar de novo com as imagens. Modelo com pele que dobra (pesos suaves) vem parado, e a resposta avisa. " +
+      "Modelo com mais de 100 m ou menos de 1 cm é ajustado pra 1 m, a não ser que size ou keep_size digam outra coisa.",
+    {
+      path: z.string().describe("Caminho completo do arquivo .glb, .gltf ou .obj"),
+      name: z.string().optional().describe("Nome do grupo (padrão: o nome do arquivo)"),
+      size: z.number().positive().max(10000).optional().describe("Ajusta o maior lado do modelo pra este tamanho, em metros"),
+      keep_size: z.boolean().default(false).describe("Mantém o tamanho do arquivo mesmo que seja absurdo"),
+      position: vec3.optional().describe("Onde fica o meio da base do modelo (padrão: a posição que veio no arquivo)"),
+    },
+    async ({ path, name, size, keep_size, position }) => {
+      const r = await importModel({ path, name, size, keepSize: keep_size, position });
+      const n = (v: number, one: string, many: string) => `${v.toLocaleString("pt-BR")} ${v === 1 ? one : many}`;
+      const parts = [n(r.pieces, "peça", "peças"), n(r.triangles, "triângulo", "triângulos")];
+      if (r.pictures) parts.push(n(r.pictures, "imagem", "imagens"));
+      if (r.bones) parts.push(n(r.bones, "osso", "ossos"));
+      if (r.animations.length) parts.push(`animações ${r.animations.join(", ")}`);
+      const was = r.original.toArray().map((v) => Number(v.toPrecision(3))).join(" x ");
+      const scaled = r.factor !== 1 ? ` O arquivo media ${was} m; o tamanho foi ajustado (x${Number(r.factor.toPrecision(3))}).` : "";
+      const notes = r.notes.length ? `\nAtenção: ${r.notes.join(". ")}.` : "";
+      return `Criado "${r.name}" (veio de fora): ${parts.join(", ")}.${scaled}${notes}\n${describeChange(r.name)}`;
+    },
+  );
+
+  define(
     "add_group",
     "change",
     "Cria um grupo vazio pra juntar peças e mover tudo junto (ex.: 'espada' com lâmina, guarda e cabo).",
@@ -1165,7 +1194,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "export_glb",
     "read",
-    "Exporta a cena inteira como .glb, que abre na Godot e na Unity. Com light, sai a versão leve pro jogo, com a mesma aparência: tira as faces que ninguém vê (encostadas em outra peça ou enterradas nela) e junta as peças paradas de mesmo material de cada objeto numa malha só. Use em objeto pronto com muitas peças. Peças com textura, material inteligente ou osso não mudam.",
+    "Exporta a cena inteira como .glb, que abre na Godot e na Unity. Com light, sai a versão leve pro jogo, com a mesma aparência: tira as faces que ninguém vê (encostadas em outra peça ou enterradas nela) e junta as peças paradas de mesmo material de cada objeto numa malha só. As peças com material inteligente de cada objeto viram uma malha com uma imagem só, bem menor. Use em objeto pronto com muitas peças. Peças presas em osso continuam se mexendo.",
     { path: z.string().describe("Caminho do arquivo .glb a gravar"), light: z.boolean().default(false).describe("Versão leve (perde os nomes das peças no arquivo; a cena no app não muda)") },
     async ({ path, light }) => {
       const out = await hooks.exportGlb(path, light);

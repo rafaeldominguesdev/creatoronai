@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer, webFrame } = require("electron");
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("creator", {
   onScene: (fn) => ipcRenderer.on("scene", (_e, data) => fn(data)),
@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld("creator", {
   onSelectAll: (fn) => ipcRenderer.on("select-all", () => fn()),
   setSelection: (name) => ipcRenderer.send("selection", name),
   exportDialog: (light) => ipcRenderer.invoke("export-dialog", light),
+  chooseModel: () => ipcRenderer.invoke("choose-model"),
+  filePath: (file) => webUtils.getPathForFile(file),
+  onImport: (fn) => ipcRenderer.on("import", () => fn()),
   getPrefs: () => ipcRenderer.invoke("prefs-get"),
   setPrefs: (prefs) => ipcRenderer.invoke("prefs-set", prefs),
   chooseFolder: (current) => ipcRenderer.invoke("choose-folder", current),

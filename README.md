@@ -90,6 +90,7 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 | `add_prefab` | Modelos prontos da biblioteca |
 | `scatter` | Espalhar: distribui árvores, pedras ou cópias de qualquer objeto em cima do relevo, sem atravessar nada, e troca por outra combinação |
 | `add_light`, `update_light`, `set_ambient` | Luzes de verdade (ponto, foco e sol) que chegam na Godot, e a noite pra ver o efeito na janela e nas fotos |
+| `import_model` | Trazer um modelo de fora (`.glb`, `.gltf` ou `.obj`), com imagens e animação |
 | `get_mesh`, `edit_mesh` | Modo de edição: ler a malha numerada e mover, girar, escalar, extrudar, inserir, chanfrar, corte em loop, subdividir, apagar, juntar, preencher, virar e espelhar |
 | `extrude_faces`, `deform_mesh`, `subdivide`, `add_detail`, `smooth_mesh`, `simplify_mesh` | Editar a malha da peça inteira |
 | `transform_objects`, `duplicate_objects`, `group_objects`, `paint_objects`, `delete_objects` | Mexer em várias peças, ou na cena inteira, de uma vez |
@@ -128,6 +129,7 @@ Toda ferramenta aceita um campo opcional `agent` com o nome da IA. Cada nome gan
 | Tocar a animação | **Espaço** |
 | Desfazer, refazer | **Cmd+Z**, **Shift+Cmd+Z** |
 | Exportar `.glb` | **Cmd+E** |
+| Trazer modelo | **Cmd+I** ou arrastar o arquivo pra janela |
 
 ## Testes
 

@@ -1,0 +1,86 @@
+import * as THREE from "three";
+import type { Picture, PictureSet, PictureUse } from "../picture-types.js";
+
+// Imagens dos modelos importados: chegam junto com a cena, uma vez cada, e viram texturas aqui.
+const bitmaps = new Map<string, ImageBitmap>();
+const mimes = new Map<string, string>();
+const loading = new Map<string, Promise<void>>();
+const textures = new Map<string, THREE.Texture>();
+const KEEP = 96;
+
+export function receivePictures(data: unknown): Promise<unknown> {
+  const pictures = ((data as { pictures?: Record<string, Picture> })?.pictures ?? {}) as Record<string, Picture>;
+  for (const [id, p] of Object.entries(pictures)) {
+    if (bitmaps.has(id) || loading.has(id)) continue;
+    mimes.set(id, p.mime);
+    loading.set(
+      id,
+      createImageBitmap(new Blob([p.data as Uint8Array<ArrayBuffer>], { type: p.mime }), { premultiplyAlpha: "none", colorSpaceConversion: "none" })
+        .then((b) => void bitmaps.set(id, b))
+        // Imagem estragada: a peça fica só com a cor.
+        .catch(() => console.warn(`imagem ${id.slice(0, 8)} não abriu`))
+        .finally(() => loading.delete(id)),
+    );
+  }
+  return Promise.all(loading.values());
+}
+
+function textureOf(use: PictureUse, color: boolean, bitmap: ImageBitmap): THREE.Texture {
+  const key = JSON.stringify([use, color]);
+  let t = textures.get(key);
+  if (!t) {
+    t = new THREE.Texture(bitmap);
+    t.flipY = false;
+    t.wrapS = use.wrapS as THREE.Wrapping;
+    t.wrapT = use.wrapT as THREE.Wrapping;
+    t.repeat.set(...use.repeat);
+    t.offset.set(...use.offset);
+    t.rotation = use.rotation;
+    t.anisotropy = 8;
+    if (color) t.colorSpace = THREE.SRGBColorSpace;
+    // O exportador só escreve JPEG sem perguntar nada; WebP sai como PNG, que toda engine lê.
+    t.userData.mimeType = mimes.get(use.id) === "image/jpeg" ? "image/jpeg" : "image/png";
+    t.needsUpdate = true;
+  }
+  textures.delete(key);
+  textures.set(key, t);
+  return t;
+}
+
+export function applyPictures(root: THREE.Object3D) {
+  const inUse = new Set<THREE.Texture>();
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const m of (Array.isArray(o.material) ? o.material : [o.material]) as THREE.MeshStandardMaterial[]) {
+      const set = m.userData?.pictures as PictureSet | undefined;
+      if (!set) continue;
+      const put = (use: PictureUse | undefined, color: boolean, assign: (t: THREE.Texture) => void) => {
+        if (!use) return;
+        const go = () => {
+          const b = bitmaps.get(use.id);
+          if (!b) return;
+          const t = textureOf(use, color, b);
+          inUse.add(t);
+          assign(t);
+          m.needsUpdate = true;
+        };
+        const wait = loading.get(use.id);
+        if (wait) void wait.then(go);
+        else go();
+      };
+      put(set.map, true, (t) => (m.map = t));
+      put(set.normal, false, (t) => (m.normalMap = t));
+      put(set.orm, false, (t) => (m.roughnessMap = m.metalnessMap = t));
+      put(set.emissive, true, (t) => (m.emissiveMap = t));
+      put(set.ao, false, (t) => (m.aoMap = t));
+      const bump = set.normalScale ?? 1;
+      if (set.normal) m.normalScale.set(bump, set.greenDown ? bump : -bump);
+    }
+  });
+  for (const [key, t] of textures) {
+    if (textures.size <= KEEP) break;
+    if (inUse.has(t)) continue;
+    t.dispose();
+    textures.delete(key);
+  }
+}
