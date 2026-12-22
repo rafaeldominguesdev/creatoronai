@@ -44,6 +44,7 @@ import {
   find,
   simplifyMesh,
   smoothMesh,
+  sculptMesh,
   subdivideMesh,
   triangles,
 } from "./scene.js";
@@ -59,6 +60,7 @@ import { addReadyAnimation, readyKinds, readyLabels, type ReadyKind } from "./an
 import { smartKinds, smartPresets } from "./smart-presets.js";
 import { makeSymmetric, mirrorCopy } from "./mirror.js";
 import { addStroke, strokesOf } from "./paint.js";
+import { brushes } from "./sculpt.js";
 import { combine } from "./boolean.js";
 import { importModel } from "./importer.js";
 import * as THREE from "three";
@@ -601,6 +603,44 @@ export function createToolbox(hooks: Hooks): Toolbox {
       }
       if (!names.size) throw new Error("Nenhum traço encostou na peça. Os pontos são no mundo, em metros, perto da superfície: confira os limites com describe_scene.");
       return `Pintura em ${[...names].map((n) => `"${n}"`).join(", ")}.${missed.length ? ` Não encostaram na peça os traços ${missed.join(", ")}.` : ""}`;
+    },
+  );
+
+  define(
+    "sculpt_strokes",
+    "change",
+    "Esculpe a malha com pincel, como quem trabalha argila: rosto, músculo, pedra, dobra de pano, raiz. Só os pontos andam; o número de triângulos não muda, então subdivida antes o que for receber detalhe. " +
+      "brush: draw puxa pra fora na direção da superfície; inflate engorda cada ponto pra onde ele olha; smooth alisa; flatten aplaina; crease faz um sulco fino (invert faz uma crista); grab agarra o que está em volta do primeiro ponto e leva até o último. " +
+      "Cada traço é uma linha de pontos no mundo, em metros, grudados na superfície mais próxima; size é o raio. invert troca o sentido (draw e inflate afundam). mirror repete do outro lado do eixo da peça. " +
+      "Os traços são feitos na ordem. Trabalhe do grande pro pequeno e confira com render_view.",
+    {
+      strokes: z
+        .array(
+          z.object({
+            name: z.string().describe("Peça a esculpir"),
+            brush: z.enum(brushes).default("draw"),
+            points: z.array(vec3).min(1).max(5000).describe("Pontos do traço no mundo, em metros. No grab: de onde pega e até onde leva"),
+            size: z.number().positive().max(50).describe("Raio do pincel em metros"),
+            strength: z.number().min(0.01).max(1).default(0.5).describe("Força; no grab não muda nada"),
+            invert: z.boolean().optional(),
+            mirror: z.enum(["x", "y", "z"]).nullish().describe("Eixo da peça pra repetir igual do outro lado"),
+          }),
+        )
+        .min(1)
+        .max(200),
+    },
+    ({ strokes }) => {
+      const names = [...new Set(strokes.map((s) => s.name))];
+      const notes: string[] = [];
+      for (const n of names) {
+        const mine = strokes.filter((s) => s.name === n);
+        if (mine.some((s) => s.brush === "grab" && s.points.length < 2)) throw new Error("grab precisa de pelo menos 2 pontos: de onde pega e até onde leva");
+        const r = sculptMesh(n, mine);
+        notes.push(`"${n}" esculpida: ${r.moved.toLocaleString("pt-BR")} pontos mexidos.`);
+        if (r.missed.length) notes.push(`Não mexeram em nada os traços ${r.missed.map((i) => i + 1).join(", ")} de "${n}".`);
+        if (r.coarse) notes.push(`A malha de "${n}" é grossa pra este pincel (menos de 8 pontos por traço): subdivida antes ou use size maior.`);
+      }
+      return notes.join(" ");
     },
   );
 

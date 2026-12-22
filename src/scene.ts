@@ -14,6 +14,7 @@ import { applyPaint, strokesOf } from "./paint.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
 import { getPicture, loadPictures, picturesOf, savePictures, usedPictures } from "./pictures.js";
 import { keepUV } from "./uvkeep.js";
+import { sculpt, type SculptStroke } from "./sculpt.js";
 import { buildText, type TextSpec } from "./text3d.js";
 import { buildCurve, describeCurve, type CurveSpec } from "./curve.js";
 
@@ -251,6 +252,23 @@ export async function editMesh(name: string, run: (geo: THREE.BufferGeometry, me
   else delete obj.userData.polys;
   obj.userData.shape = "mesh";
   return obj;
+}
+
+// Escultura: a malha continua com os mesmos triângulos, na mesma ordem, e só os pontos andam.
+export function sculptMesh(name: string, strokes: SculptStroke[]) {
+  const obj = find(name);
+  if (!(obj instanceof THREE.Mesh)) throw new Error(`"${name}" não é uma peça: escolha uma peça de dentro do grupo`);
+  const crease = obj.userData.spec ? (obj.userData.crease ?? ops.creaseOf(obj.geometry)) : obj.userData.crease;
+  const r = sculpt(obj, strokes);
+  // Imagem de modelo importado tem lugar certo na peça; o resto refaz a projeção em metros.
+  if (!picturesOf(obj)) ops.boxUV(r.geometry);
+  obj.geometry.dispose();
+  obj.geometry = r.geometry;
+  if (obj.userData.spec) obj.userData.base = obj.userData.spec.type;
+  if (crease !== undefined) obj.userData.crease = crease;
+  delete obj.userData.spec;
+  obj.userData.shape = "mesh";
+  return r;
 }
 
 // Faces planas grandes (furo numa parede) sobrevivem às edições que mantêm a ordem dos triângulos.
