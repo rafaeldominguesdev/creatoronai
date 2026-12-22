@@ -60,6 +60,8 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - 2026-12-21 — projeto salvo em .creator (JSON com a cena de origem e as animações) + cópia automática pra recuperar — a cena sumia ao fechar o app
 - 2026-12-21 — desgaste gravado em imagem, não na malha — caixote com 30 mil triângulos é pesado demais pra jogo
 - 2026-12-21 — v1 fechado só com a Godot; testar na Unity fica pra depois — o usuário usa a Godot
+- 2026-12-21 — forma loft (pele por cima de cortes) pra modelagem orgânica — usuário pediu dragões realistas e as formas básicas não davam conta
+- 2026-12-21 — modo foco: só o elemento na tela, giro de 360° e setas pra subir e descer — pedido do usuário
 
 ## Depois (backlog fora do v1)
 - Juntar malhas e texturas na exportação, pra pesar menos no jogo
