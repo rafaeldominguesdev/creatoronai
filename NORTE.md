@@ -32,10 +32,13 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 
 ## Foco agora
 - v1 fechado em 21/12
-- Próximo passo: juntar as texturas do material inteligente num atlas só (o baú leve ainda tem 52 malhas e 16 MB, quase tudo imagem)
+- Próximo passo: usar num jogo de verdade na Godot e corrigir o que atrapalhar
 
 ## Estado
 21/12: v1 quase fechado. 18 ferramentas MCP; `npm test`, `npm run test:godot` e `npm run test:app` passam. Uma sessão real do Claude Code (`claude -p`, só com as ferramentas do CreatorOnAI) fez sozinha uma espada (31s) e um personagem de 8 ossos com animação walk (1min52s); os dois abriram na Godot 4.8. Empacotado em release/CreatorOnAI.app (assinatura ad-hoc). Unity não está instalada. Janela virou editor completo (21/12). Depois (21/12): edição de malha (extrudar, esculpir, subdividir, relevo, alisar, simplificar), 12 texturas procedurais com relevo embutidas no .glb, biblioteca de 15 modelos prontos (inclui terreno e personagem com walk/idle), barra de menus, modos material/sólido/arame/raio-X, abas de propriedades e painéis redimensionáveis. 30 ferramentas MCP; `npm test` tem 6 suítes (30 passos de interface); .glb com textura, malha e biblioteca abrem na Godot. Fim de 21/12: modo de edição na janela (Tab, vértice/aresta/face com o mouse, E/I/Ctrl+B/Ctrl+R), materiais inteligentes (7 presets, curvatura + oclusão da malha, PBR), Ajustes (⌘,), paleta grafite + laranja #ff5b1f e logo C low-poly. 33 ferramentas; `npm test` tem 8 suítes (58 passos de interface) e passa no app empacotado; materiais.glb abre na Godot. Salvar e abrir projeto (.creator, cópia automática, recentes, duplo clique no Finder): 38 ferramentas, 9 suítes, 63 passos de interface. Noite de 21/12: material inteligente assado em imagem com a malha original (caixote de 34.608 pra 12 triângulos), centímetros em toda a janela, cópia automática por sessão. Teste real com 4 sessões do Claude Code: baú velho (falhou em 25 min antes das correções; depois, 7min15s), acampamento salvo em projeto (2min21s) e reaberto e mudado em outra sessão (1min16s); os .glb abrem na Godot. 10 suítes em paralelo (cerca de 30 s), 86 passos de interface.
+
+
+22/12: as dez melhorias pedidas estão prontas: escolher várias peças, espalhar no cenário, luzes, espelhar, furar e recortar, trazer modelos de fora, versão leve com o desgaste pintado, personagem com pele que dobra e animações prontas, pintar com o mouse e tutorial de 1 minuto. 20 suítes, 157 passos de interface.
 
 ## Decisões
 - 2026-12-21 — projeto criado
@@ -66,15 +69,15 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - 2026-12-22 — Selecionar tudo e barra com palavras na área 3D: funções têm que ser fáceis de entender por quem nunca usou — pedido do usuário
 - 2026-12-22 — pele que dobra com pesos calculados na hora (não ficam salvos): mudar a malha ou o osso refaz sozinho; peças rígidas continuam iguais
 - 2026-12-22 — animações prontas guiadas pelo pé no chão, pra qualquer humanoide, e uma Pessoa de corpo inteiro na biblioteca — pedido de melhorar os personagens
+- 2026-12-22 — furar e juntar com a biblioteca manifold-3d (Apache 2.0), que garante malha fechada
+- 2026-12-22 — pintura guardada como traços na peça, transformada em imagem na hora: a malha não muda e dá pra desfazer
+- 2026-12-22 — tutorial em que cada passo só avança quando a pessoa faz de verdade; aparece uma vez, com a cena vazia
 
 ## Depois (backlog fora do v1)
-- Juntar malhas e texturas na exportação, pra pesar menos no jogo
 - Material inteligente em várias peças de uma vez, com variação entre elas
-- Ponto de luz, furo e corte, entortar e torcer, aviso de peças atravessadas, foto de perto com o entorno (faltas apontadas no teste real)
+- Trazer de fora personagem com esqueleto e animação (hoje vem parado); espelhar animação
+- Entortar e torcer, aviso de peças atravessadas, foto de perto com o entorno (faltas apontadas no teste real)
 - Testar os .glb na Unity (com o pacote glTFast)
 - Exportar .fbx, .obj, .stl e outros formatos (rumo ao "qualquer formato")
 - Windows e Linux
-- Pintura de textura detalhada
-- Importar modelos existentes pra IA editar
 - Diminuir o app (257 MB, quase tudo é o Chromium do Electron)
-- Ambientação (espalhar árvores e pedras em cima do terreno de forma automática) — pedido do usuário: o app servir pra tudo do jogo; terreno com relevo já existe na biblioteca

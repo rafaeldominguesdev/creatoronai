@@ -28,6 +28,8 @@ O app não depende do Blender nem de outro programa instalado. Não tem login, n
 
 ## O que ele faz
 
+<p align="center"><img src="imagens/cena-completa.png" alt="Floresta espalhada pelo app em volta de uma clareira, com personagem, tocha acesa e parede com porta e janela" width="760"></p>
+
 | Recurso | O que você encontra |
 | :--- | :--- |
 | **Formas** | Caixa, esfera, cilindro, cone, rosca, cápsula, plano, contorno 2D com espessura e peça torneada. |
@@ -36,6 +38,8 @@ O app não depende do Blender nem de outro programa instalado. Não tem login, n
 | **Texturas** | 12 texturas geradas pelo próprio app (madeira, tábuas, pedra, tijolo, metal, grama, terra, areia, tecido, azulejo e outras), com relevo, que vão junto no `.glb`. |
 | **Materiais inteligentes** | Como no Substance: o app tira da malha as quinas e os cantos (curvatura e oclusão) e põe desgaste nas quinas, sujeira nos cantos e musgo ou poeira em cima. 7 prontos: metal pintado, ferro enferrujado, madeira velha, pedra com musgo, ouro sujo, plástico riscado e tecido sujo, com rugosidade e metal certos no `.glb`. |
 | **Biblioteca** | 16 modelos prontos e editáveis: árvore, pinheiro, arbusto, pedra, cogumelo, terreno, casa, cerca, tocha, caixote, barril, baú, espada, escudo, boneco simples e pessoa (corpo inteiro com rosto, mãos e roupa; você escolhe altura, corpo e cores). |
+| **Pintar com o mouse** | Pincel com cor, tamanho, borda macia e apagar tinta, por cima da cor, da textura ou do desgaste, sem aumentar os triângulos |
+| **Tutorial** | 1 minuto, na primeira vez: colocar, girar, mover, pintar e desfazer fazendo de verdade |
 | **Esqueleto e animação** | Ossos, pele que dobra no cotovelo e no joelho, peças duras presas num osso, animação por quadros-chave e 8 animações prontas (parado, andar, correr, pular, atacar, tomar dano, cair e acenar) pra qualquer personagem com braços e pernas. O personagem sai com uma malha e um esqueleto só. |
 | **Olho da IA** | Fotos de várias vistas, de uma peça só ou numa pose da animação, e medidas reais de cada peça em cada pose. |
 | **Janela** | Menus, lista da cena, propriedades em abas, linha do tempo, modos material, sólido, arame e raio-X, painéis redimensionáveis e Ajustes (⌘,): cor de destaque, unidade, encaixe, qualidade, câmera e setas da IA. |
