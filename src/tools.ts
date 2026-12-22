@@ -59,6 +59,7 @@ import { makeSymmetric, mirrorCopy } from "./mirror.js";
 import { addStroke, strokesOf } from "./paint.js";
 import { combine } from "./boolean.js";
 import { importModel } from "./importer.js";
+import { textureTools } from "./texture-tools.js";
 import * as THREE from "three";
 
 // Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
@@ -1337,6 +1338,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
       ];
     },
   );
+
+  textureTools(define);
 
   return { server, invoke };
 }

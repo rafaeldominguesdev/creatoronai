@@ -46,7 +46,7 @@ export function addStroke(mesh: THREE.Mesh, world: [number, number, number][], l
 }
 
 // Ponto da malha mais perto, medido em metros do mundo.
-function nearest(geo: THREE.BufferGeometry, scale: THREE.Vector3) {
+export function nearest(geo: THREE.BufferGeometry, scale: THREE.Vector3) {
   const pos = geo.getAttribute("position");
   const index = geo.index;
   const count = (index ? index.count : pos.count) / 3;
