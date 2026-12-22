@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as ops from "./meshops.js";
-import { seedGeometryJson } from "./geomcache.js";
+import { plainGeometries, seedGeometryJson } from "./geomcache.js";
 import { buildLights, describeAmbient, describeLight, lightLabels, lightOf } from "./lights.js";
 import { visibleFaces } from "./hidden.js";
 import { skinWeights, type SkinRef, type SkinWeights } from "./skin.js";
@@ -406,7 +406,7 @@ function restore(snap: Snapshot) {
 export function projectState(): { scene: unknown; animations: unknown[]; pictures?: Record<string, string> } {
   const { scene: sc, animations: an } = capture("");
   const pictures = savePictures(scene);
-  return { scene: sc, animations: an, ...(Object.keys(pictures).length ? { pictures } : {}) };
+  return { scene: plainGeometries(sc), animations: an, ...(Object.keys(pictures).length ? { pictures } : {}) };
 }
 
 // Troca a cena inteira pela de um projeto (o histórico de desfazer é marcado por quem chama).

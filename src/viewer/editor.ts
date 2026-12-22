@@ -103,6 +103,7 @@ export function startEditor() {
   host.appendChild(renderer.domElement);
   const stage = makeStage(renderer);
   const { world, content, grid } = stage;
+  world.matrixWorldAutoUpdate = false;
 
   // Fundo em degradê, mais claro em cima, como um estúdio.
   const bg = document.createElement("canvas");
@@ -270,6 +271,7 @@ export function startEditor() {
     selected = name && !many.length && obj(name) ? name : null;
     if (edit.active && selected !== edit.name) edit.exit();
     const o = obj(selected);
+    if (o instanceof THREE.Mesh) ownMaterial(o);
     // Em foco a peça fica limpa, sem contorno nem setas; escolher algo de fora leva o foco pra lá.
     if (focus.active && selected && focus.name !== null && selected !== focus.name && !focus.contains(selected)) focus.enter(selected);
     outline.selectedObjects = painter.active ? [] : several() && !focus.active ? targets() : o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
@@ -757,6 +759,15 @@ export function startEditor() {
       o.castShadow = shading !== "wire" && shading !== "xray" && !o.userData.glow;
     });
     document.querySelectorAll<HTMLButtonElement>("[data-shading]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.shading === shading)));
+  }
+  // Peças iguais dividem o material; a escolhida ganha o seu, pra mostrar a cor enquanto a pessoa arrasta sem pintar as outras.
+  function ownMaterial(o: THREE.Mesh) {
+    const { smart, painted, pictures } = realMats(o)[0].userData;
+    if (Array.isArray(o.material) || o.userData.ownMaterial || smart || painted || pictures) return;
+    const mine = (realMaterial.get(o) as THREE.Material).clone();
+    if (o.material === realMaterial.get(o)) o.material = mine;
+    realMaterial.set(o, mine);
+    o.userData.ownMaterial = true;
   }
   // O material de verdade da peça, mesmo com outro modo de visualização ligado.
   function realMats(o: THREE.Mesh): THREE.MeshStandardMaterial[] {
@@ -2233,6 +2244,8 @@ export function startEditor() {
     lightIcons.frame();
     edit.frame();
     if (!idle.needed(playing || gizmo.dragging || viewHelper.animating)) return;
+    // Uma vez por quadro basta: cada passada do desenho recalculava a posição de todas as peças.
+    world.updateMatrixWorld();
     renderer.clear();
     composer.render();
     viewHelper.render(renderer);

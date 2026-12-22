@@ -36,14 +36,15 @@ function build(name: string) {
 }
 
 // Memória dos processos do app, que têm a pasta de dados do teste ou são filhos dele.
-function memory(pid: number): number {
+function memory(pid: number): string {
   const rows = execSync("ps -axo pid=,ppid=,rss=").toString().trim().split("\n").map((l) => l.trim().split(/\s+/).map(Number));
   const mine = new Set([pid]);
   for (let grew = true; grew; ) {
     grew = false;
     for (const [p, parent] of rows) if (mine.has(parent) && !mine.has(p)) grew = Boolean(mine.add(p));
   }
-  return Math.round(rows.filter(([p]) => mine.has(p)).reduce((n, r) => n + r[2], 0) / 1024);
+  const list = rows.filter(([p]) => mine.has(p)).map((r) => Math.round(r[2] / 1024));
+  return `${list.reduce((a, b) => a + b, 0)} (${list.join(" + ")})`;
 }
 
 for (const name of Object.keys(scenes)) {
@@ -57,6 +58,9 @@ for (const name of Object.keys(scenes)) {
     for (let i = 0; i < times; i++) await app.must(tool, args);
     console.log(`  ${label}: ${Math.round((performance.now() - t) / times)} ms`);
   };
+  await app.must("get_project");
+  await new Promise((r) => setTimeout(r, 1500));
+  console.log(`  memória vazio: ${memory(pid)} MB`);
   await time("abrir", "open_project", { path });
   await time("mover uma peça (1ª vez)", "update_object", { name: "peca_1", position: [0, 2, 0] });
   await time("mover uma peça", "update_object", { name: "peca_1", position: [0, 3, 0] }, 5);
@@ -65,6 +69,17 @@ for (const name of Object.keys(scenes)) {
   await time("foto de novo", "render_view", { views: ["iso"] });
   await time("exportar", "export_glb", { path: resolve(`out/perf-${name}.glb`) });
   await time("exportar leve", "export_glb", { path: resolve(`out/perf-${name}-leve.glb`), light: true });
+  await time("salvar", "save_project", { path: resolve(`out/perf-${name}-salvo.creator`) });
+  // A cópia automática sai sozinha 2 s depois de uma mudança: enquanto grava, o app tem que responder.
+  await app.must("update_object", { name: "peca_1", position: [0, 4, 0] });
+  let worst = 0;
+  for (const end = performance.now() + 6000; performance.now() < end; ) {
+    const t = performance.now();
+    await app.must("get_selection");
+    worst = Math.max(worst, performance.now() - t);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  console.log(`  pior espera durante a cópia automática: ${Math.round(worst)} ms`);
   console.log(`  memória do app: ${memory(pid)} MB`);
   await app.client.close();
 
@@ -100,6 +115,11 @@ for (const name of Object.keys(scenes)) {
       for (let i = 0; i < 90; i++) { await new Promise((r) => requestAnimationFrame(r)); gaps.push(performance.now() - last); last = performance.now(); }
       gaps.sort((a, b) => a - b);
       out.push("quadro parado: meio " + gaps[45].toFixed(1) + " ms, pior " + gaps[89].toFixed(1) + " ms");
+      const turn = [];
+      last = performance.now();
+      for (let i = 0; i < 60; i++) { window.__idle.wake(100); await new Promise((r) => requestAnimationFrame(r)); turn.push(performance.now() - last); last = performance.now(); }
+      turn.sort((a, b) => a - b);
+      out.push("quadro com a mão na cena: meio " + turn[30].toFixed(1) + " ms");
       return out;
     })()`,
   );
