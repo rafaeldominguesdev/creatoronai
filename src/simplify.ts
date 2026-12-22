@@ -1,3 +1,4 @@
+/// <reference path="./wasm.d.ts" />
 import * as THREE from "three";
 import { MeshoptSimplifier } from "three/examples/jsm/libs/meshopt_simplifier.module.js";
 import { boxUV } from "./meshops.js";

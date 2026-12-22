@@ -59,6 +59,7 @@ import { makeSymmetric, mirrorCopy } from "./mirror.js";
 import { addStroke, strokesOf } from "./paint.js";
 import { combine } from "./boolean.js";
 import { importModel } from "./importer.js";
+import { registerOptimize } from "./optimize-tools.js";
 import * as THREE from "three";
 
 // Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
@@ -173,6 +174,13 @@ export interface RenderRequest {
   animation?: string;
   time?: number;
   bones?: boolean;
+  lod?: number;
+  collision?: boolean;
+}
+
+export interface ExportExtra {
+  textures?: "png" | "webp";
+  textureSize?: number;
 }
 
 export type Source = "ia" | "voce";
@@ -195,7 +203,7 @@ export interface Hooks {
   // Cada ação feita, por quem e com que resultado.
   activity(a: Activity): void;
   // Monta o .glb na janela escondida (que desenha as texturas) e grava no caminho.
-  exportGlb(path: string, light?: boolean): Promise<{ path: string; bytes: number }>;
+  exportGlb(path: string, light?: boolean, extra?: ExportExtra): Promise<{ path: string; bytes: number; scene?: string }>;
   // O que a pessoa selecionou na janela, e pedir pra janela selecionar algo.
   getSelection(): string | null;
   setSelection(name: string | null): void;
@@ -433,11 +441,17 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "simplify_mesh",
     "change",
-    "Reduz os polígonos mantendo a forma, pra ficar leve no jogo. ratio = fração dos vértices que fica (0.5 = metade).",
-    { name: z.string(), ratio: z.number().min(0.02).max(1).default(0.5) },
-    async ({ name, ratio }) => {
-      await simplifyMesh(name, ratio);
-      return `"${name}" simplificado. Agora com ${tri(name)}.`;
+    "Reduz os polígonos mantendo a forma, a quina viva e o lugar da textura, pra ficar leve no jogo. Num grupo, vale pra cada peça de dentro. " +
+      "Diga ratio (fração que fica, 0.5 = metade) ou tolerance (quanto a forma pode mudar, em % do tamanho da peça: 0.3 não se percebe e tira só o que sobra, 1 já aparece de perto).",
+    {
+      name: z.string().describe("Peça ou grupo"),
+      ratio: z.number().min(0.02).max(1).default(0.5),
+      tolerance: z.number().positive().max(20).optional().describe("Em vez de ratio"),
+    },
+    async ({ name, ratio, tolerance }) => {
+      const { before, after } = await simplifyMesh(name, ratio, tolerance);
+      const n = (v: number) => Math.round(v).toLocaleString("pt-BR");
+      return after < before ? `"${name}" simplificado: de ${n(before)} pra ${n(after)} triângulos.` : `"${name}" já está no mínimo pra essa forma (${n(before)} triângulos).`;
     },
   );
 
@@ -1305,11 +1319,14 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "export_glb",
     "read",
     "Exporta a cena inteira como .glb, que abre na Godot e na Unity. Com light, sai a versão leve pro jogo, com a mesma aparência: tira as faces que ninguém vê (encostadas em outra peça ou enterradas nela) e junta as peças paradas de mesmo material de cada objeto numa malha só. As peças com material inteligente de cada objeto viram uma malha com uma imagem só, bem menor. Use em objeto pronto com muitas peças. Peças presas em osso continuam se mexendo.",
-    { path: z.string().describe("Caminho do arquivo .glb a gravar"), light: z.boolean().default(false).describe("Versão leve (perde os nomes das peças no arquivo; a cena no app não muda)") },
-    async ({ path, light }) => {
-      const out = await hooks.exportGlb(path, light);
+    { path: z.string().describe("Caminho do arquivo .glb a gravar"), light: z.boolean().default(false).describe("Versão leve (perde os nomes das peças no arquivo; a cena no app não muda)"),
+      textures: z.enum(["png", "webp"]).default("png").describe("webp deixa as imagens muito menores, quase sem perda, e abre na Godot; a Unity não lê"),
+      texture_size: z.number().int().min(64).max(4096).optional().describe("Lado máximo das imagens, em pixels (512 pra celular): é o que diminui a memória de vídeo"),
+    },
+    async ({ path, light, textures, texture_size }) => {
+      const out = await hooks.exportGlb(path, light, { textures, textureSize: texture_size });
       const done = light ? `. Versão leve: ${lightStats.before} malhas viraram ${lightStats.after}, ${lightStats.hidden.toLocaleString("pt-BR")} faces escondidas tiradas` : "";
-      return `Exportado: ${out.path} (${out.bytes} bytes)${done}`;
+      return `Exportado: ${out.path} (${out.bytes} bytes)${done}${out.scene ? `. Na Godot, use ${out.scene}: é o mesmo modelo com as versões de longe já ligadas` : ""}`;
     },
   );
 
@@ -1326,10 +1343,12 @@ export function createToolbox(hooks: Hooks): Toolbox {
       animation: z.string().optional().describe("Mostrar a pose desta animação"),
       time: z.number().min(0).default(0).describe("Momento da animação, em segundos"),
       bones: z.boolean().default(false).describe("Desenhar os ossos por cima"),
+      lod: z.number().int().min(1).max(3).optional().describe("Mostrar a versão de longe deste nível nos objetos com set_lod"),
+      collision: z.boolean().default(false).describe("Desenhar em arame as formas de colisão de set_collision"),
     },
-    async ({ views, target, width, height, animation, time, bones }) => {
+    async ({ views, target, width, height, animation, time, bones, lod, collision }) => {
       if (animation && !animations.has(animation)) throw new Error(`Não existe animação chamada "${animation}"`);
-      const pngs = await hooks.render({ views, target, width, height, animation, time, bones });
+      const pngs = await hooks.render({ views, target, width, height, animation, time, bones, lod, collision });
       const pose = animation ? ` (animação ${animation} em ${time}s)` : "";
       return [
         { type: "text", text: `Vistas: ${views.join(", ")}${pose}` },
@@ -1337,6 +1356,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
       ];
     },
   );
+
+  registerOptimize(define);
 
   return { server, invoke };
 }

@@ -14,6 +14,10 @@ import { applyPaint, strokesOf } from "./paint.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
 import { getPicture, loadPictures, picturesOf, savePictures, usedPictures } from "./pictures.js";
 import { keepUV } from "./uvkeep.js";
+import { attachColliders, isCollider, takeColliders } from "./collision.js";
+import { lodOf } from "./lod.js";
+import { shareGeometries } from "./share.js";
+import { lighter, simplifyReady } from "./simplify.js";
 
 export type Vec3 = [number, number, number];
 export type Vec2 = [number, number];
@@ -309,8 +313,38 @@ export async function smoothMesh(name: string, iterations: number, strength: num
   await editMesh(name, (geo) => ops.smooth(geo, iterations, strength));
 }
 
-export async function simplifyMesh(name: string, ratio: number) {
-  await editMesh(name, (geo) => ops.simplify(geo, ratio));
+// Num grupo, vale pra cada peça de dentro. Mantém quina viva, cor e lugar da textura.
+// tolerance = quanto a forma pode mudar, em % do tamanho da peça: tira só o que sobra.
+export async function simplifyMesh(name: string, ratio: number, tolerance?: number): Promise<{ before: number; after: number }> {
+  await simplifyReady;
+  let [before, after] = [0, 0];
+  const done = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  const meshes: THREE.Mesh[] = [];
+  find(name).traverse((o) => o instanceof THREE.Mesh && meshes.push(o));
+  if (!meshes.length) throw new Error(`"${name}" não tem peças com malha`);
+  for (const obj of meshes) {
+    const src = obj.geometry as THREE.BufferGeometry;
+    const now = ops.triangleCount(src);
+    before += now;
+    let next = done.get(src);
+    if (!next) {
+      if (!src.boundingSphere) src.computeBoundingSphere();
+      const flat = Boolean(obj.userData.flat);
+      next = tolerance === undefined ? lighter(src, { triangles: Math.max(4, now * ratio), flat }) : lighter(src, { error: (src.boundingSphere!.radius * 2 * tolerance) / 100, flat });
+      const left = ops.triangleCount(next);
+      if (!left || left >= now) next = src;
+      done.set(src, next);
+    }
+    after += ops.triangleCount(next);
+    if (next === src) continue;
+    if (!obj.userData.flat) obj.userData.crease ??= ops.creaseOf(src);
+    obj.geometry = next;
+    if (obj.userData.spec) obj.userData.base = obj.userData.spec.type;
+    delete obj.userData.spec;
+    delete obj.userData.polys;
+    obj.userData.shape = "mesh";
+  }
+  return { before, after };
 }
 
 export interface TextureSpec {
@@ -996,6 +1030,7 @@ export function compile(forExport = false, light = false): THREE.Scene {
   out.updateMatrixWorld(true);
   applySmart(out);
   applyPaint(out);
+  const colliders = forExport ? takeColliders(out) : [];
   const skeletons = new Map<THREE.Bone, THREE.Skeleton>();
   const bound: THREE.Mesh[] = [];
   out.traverse((o) => {
@@ -1058,6 +1093,7 @@ export function compile(forExport = false, light = false): THREE.Scene {
       delete o.userData.crease;
     });
     for (const skeleton of skeletons.values()) mergeSkinned(out, skeleton);
+    shareGeometries(out);
     shareMaterials(out);
     // Sem textura, as coordenadas de textura só pesam no arquivo.
     const bare = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
@@ -1074,8 +1110,17 @@ export function compile(forExport = false, light = false): THREE.Scene {
   }
   if (forExport && light) {
     Object.assign(lightStats, { hidden: 0, before: 0, after: 0 });
-    for (const top of [...out.children]) lighten(top);
+    for (const top of [...out.children]) {
+      // Juntar as peças apaga os objetos de dentro: a receita de longe passa pro que fica.
+      let lod = lodOf(top);
+      top.traverse((o) => (lod ??= lodOf(o)));
+      const name = top.name;
+      lighten(top);
+      const kept = lod && out.getObjectByName(name);
+      if (kept) kept.userData = { ...kept.userData, lod };
+    }
   }
+  attachColliders(out, colliders);
   out.animations = [...animations.values()];
   return out;
 }
@@ -1275,7 +1320,8 @@ function shownFaces(full: THREE.BufferAttribute, cut: number[]): number[] {
 }
 
 // Tira da própria cena as faces que ninguém vê, onde as peças se encostam ou se atravessam.
-export function removeHiddenFaces(target?: string): { before: number; removed: number; edited: number; buried: string[] } {
+// dry = só conta, sem mexer na cena.
+export function removeHiddenFaces(target?: string, dry = false): { before: number; removed: number; edited: number; buried: string[] } {
   const root = target ? find(target) : scene;
   scene.updateMatrixWorld(true);
   const pieces: { mesh: THREE.Mesh; geo: THREE.BufferGeometry; solid: boolean; keep: boolean }[] = [];
@@ -1294,6 +1340,7 @@ export function removeHiddenFaces(target?: string): { before: number; removed: n
   visit(root);
   const before = pieces.reduce((n, p) => n + p.geo.index!.count / 3, 0);
   const { index, removed } = visibleFaces(pieces);
+  if (dry) return { before, removed, edited: 0, buried: [] };
   const buried: string[] = [];
   let edited = 0;
   for (const [i, { mesh }] of pieces.entries()) {
@@ -1441,7 +1488,8 @@ export function exportSnapshot(light = false): unknown {
 export function countMeshes(glb: ArrayBuffer): number {
   const length = new DataView(glb).getUint32(12, true);
   const json = JSON.parse(new TextDecoder().decode(new Uint8Array(glb, 20, length)));
-  return (json.nodes ?? []).filter((n: { mesh?: number }) => n.mesh !== undefined).length;
+  // Formas de colisão e níveis de longe não são desenhados junto com o objeto.
+  return (json.nodes ?? []).filter((n: { mesh?: number; name?: string; extras?: { lodLevel?: unknown } }) => n.mesh !== undefined && !n.extras?.lodLevel && !isCollider(n.name ?? "")).length;
 }
 
 export async function writeGlb(path: string, data: ArrayBuffer): Promise<{ path: string; bytes: number }> {

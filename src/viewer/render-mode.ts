@@ -1,10 +1,13 @@
 import * as THREE from "three";
-import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { boneHelper, frame, loadInto, makeStage, wireLights, type View } from "./stage.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { applyTextures } from "./textures.js";
 import { receivePictures } from "./pictures.js";
 import { packSmart } from "./light-atlas.js";
+import { addLevels, previewLevel } from "../lod.js";
+import { simplifyReady } from "../simplify.js";
+import { exportWith } from "./export-extra.js";
+import { colliderLines } from "./collision-view.js";
 import type { PictureSet } from "../picture-types.js";
 
 export interface RenderJob {
@@ -17,22 +20,28 @@ export interface RenderJob {
   animation?: string;
   time?: number;
   bones?: boolean;
+  lod?: number;
+  collision?: boolean;
 }
 
 // Janela escondida que tira as fotos que a IA pede.
 export function startRenderMode() {
   // Exportação: monta a cena pronta, desenha as texturas e gera o .glb aqui, onde existe canvas.
   const loader = new THREE.ObjectLoader();
-  window.creator.onExport(async ({ id, scene, light }) => {
+  window.creator.onExport(async ({ id, scene, light, textures, textureSize }) => {
     try {
       await receivePictures(scene);
       const root = loader.parse(scene as any);
       wireLights(root);
       applyTextures(root);
       if (light) packSmart(root);
+      await simplifyReady;
+      addLevels(root);
       // A receita da pintura só serve no app; no arquivo já foi a imagem.
       root.traverse((o) => {
         delete o.userData.paint;
+        delete o.userData.lod;
+        delete o.userData.collision;
         if (!(o instanceof THREE.Mesh)) return;
         delete o.geometry.userData.detail;
         for (const m of [o.material].flat() as THREE.Material[]) delete m.userData.painted;
@@ -88,7 +97,7 @@ export function startRenderMode() {
           m.normalScale.y = Math.abs(m.normalScale.x);
         }
       });
-      const out = await new GLTFExporter().parseAsync(root, { binary: true, animations: root.animations });
+      const out = await exportWith(root, { textures, textureSize });
       window.creator.exported(id, out as ArrayBuffer);
     } catch (err) {
       window.creator.exported(id, { error: err instanceof Error ? err.message : String(err) });
@@ -104,6 +113,7 @@ export function startRenderMode() {
 
   window.creator.onRender(async (job: RenderJob) => {
     let helper: THREE.SkeletonHelper | null = null;
+    const extra: THREE.Object3D[] = [];
     try {
       await receivePictures(job.scene);
       const clips = loadInto(content, job.scene);
@@ -147,6 +157,19 @@ export function startRenderMode() {
       const box = new THREE.Box3().setFromObject(subject);
       if (box.isEmpty()) throw new Error("Não há nada pra fotografar: a cena está vazia.");
       stage.fitShadow(box);
+      if (job.lod) {
+        await simplifyReady;
+        const inside = new Set<string>();
+        subject.traverse((o) => inside.add(o.name));
+        const levels = previewLevel(content, world, job.lod);
+        for (const m of levels) if (job.target && !inside.has(m.userData.preview)) m.visible = false;
+        extra.push(...levels);
+      }
+      if (job.collision) {
+        await simplifyReady;
+        extra.push(...colliderLines(subject));
+        world.add(...extra.filter((o) => !o.parent));
+      }
       const radius = box.getBoundingSphere(new THREE.Sphere()).radius;
       (grid.material as THREE.ShaderMaterial).uniforms.fade.value = Math.max(radius * 8, 3);
 
@@ -162,6 +185,7 @@ export function startRenderMode() {
     } catch (err) {
       window.creator.rendered(job.id, { error: err instanceof Error ? err.message : String(err) });
     } finally {
+      for (const o of extra) o.removeFromParent();
       helper?.removeFromParent();
       helper?.dispose();
     }
