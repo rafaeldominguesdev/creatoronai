@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as ops from "./meshops.js";
 import { seedGeometryJson } from "./geomcache.js";
+import { visibleFaces } from "./hidden.js";
 import * as topo from "./topology.js";
 import { applySmart } from "./smart.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
@@ -77,7 +78,13 @@ function buildGeometry(shape: ShapeSpec): THREE.BufferGeometry {
       return new THREE.PlaneGeometry(shape.width, shape.depth, shape.segments, shape.segments).rotateX(-Math.PI / 2);
     case "lathe": {
       if (shape.points.length < 2) throw new Error("O torno precisa de pelo menos 2 pontos no perfil");
-      return new THREE.LatheGeometry(shape.points.map(([r, y]) => new THREE.Vector2(r, y)), shape.segments);
+      // Perfil desenhado de cima pra baixo sairia do avesso: o volume diz o sentido certo.
+      const volume = shape.points.slice(1).reduce((v, [r1, y1], i) => {
+        const [r0, y0] = shape.points[i];
+        return v + (r0 * r0 + r0 * r1 + r1 * r1) * (y1 - y0);
+      }, 0);
+      const profile = volume < 0 ? [...shape.points].reverse() : shape.points;
+      return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), shape.segments);
     }
     case "loft":
       return loft(shape.sections);
@@ -750,7 +757,7 @@ function rootBone(bone: THREE.Bone): THREE.Bone {
 
 // Cópia da cena pronta pra exportar ou desenhar: peças presas em ossos viram SkinnedMesh.
 // Na exportação, as peças de cada esqueleto viram uma malha só (um esqueleto, como personagem de jogo).
-export function compile(forExport = false): THREE.Scene {
+export function compile(forExport = false, light = false): THREE.Scene {
   scene.updateMatrixWorld(true);
   const out = scene.clone(true);
   out.updateMatrixWorld(true);
@@ -821,6 +828,10 @@ export function compile(forExport = false): THREE.Scene {
       }
     });
   }
+  if (forExport && light) {
+    Object.assign(lightStats, { hidden: 0, before: 0, after: 0 });
+    for (const top of [...out.children]) lighten(top);
+  }
   out.animations = [...animations.values()];
   return out;
 }
@@ -871,6 +882,136 @@ function mergeSkinned(out: THREE.Scene, skeleton: THREE.Skeleton) {
   holder.add(mesh);
   mesh.updateMatrixWorld(true);
   mesh.bind(skeleton, mesh.matrixWorld);
+}
+
+// Exportação leve de um objeto: tira as faces que ninguém vê e junta as peças paradas de mesmo material,
+// pra engine desenhar uma vez em vez de uma por peça. Ficam como estão as que têm imagem própria
+// (textura, material inteligente) e as presas em osso, que se mexem.
+export const lightStats = { hidden: 0, before: 0, after: 0 };
+function lighten(top: THREE.Object3D) {
+  top.updateMatrixWorld(true);
+  const inverse = top.matrixWorld.clone().invert();
+  const pieces: { mesh: THREE.Mesh; geo: THREE.BufferGeometry; solid: boolean; plain: boolean }[] = [];
+  const visit = (o: THREE.Object3D) => {
+    if (o instanceof THREE.Bone) return;
+    if (o instanceof THREE.Mesh) lightStats.before++;
+    if (o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !Array.isArray(o.material) && o.matrixWorld.determinant() > 0) {
+      const m = o.material as THREE.MeshStandardMaterial;
+      const src = o.geometry;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", src.getAttribute("position").clone());
+      geo.setAttribute("normal", src.getAttribute("normal").clone());
+      geo.setIndex(src.index ? src.index.clone() : Array.from({ length: src.getAttribute("position").count }, (_, i) => i));
+      geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, o.matrixWorld));
+      pieces.push({ mesh: o, geo, solid: !m.transparent && m.opacity >= 1, plain: !m.userData?.texture && !m.userData?.smart });
+    }
+    for (const c of o.children) visit(c);
+  };
+  visit(top);
+  const seen = visibleFaces(pieces);
+  const groups = new Map<string, typeof pieces>();
+  for (const [i, p] of pieces.entries()) {
+    if (!p.plain) continue;
+    const index = seen.index[i];
+    if (index) {
+      lightStats.hidden += (p.geo.index!.count - index.length) / 3;
+      p.geo = compact(p.geo, index);
+    }
+    const m = p.mesh.material as THREE.MeshStandardMaterial;
+    const key = [m.color.getHexString(), m.metalness, m.roughness, m.emissive.getHexString(), m.emissiveIntensity, m.opacity, m.side].join("|");
+    groups.set(key, [...(groups.get(key) ?? []), p]);
+  }
+  let n = 0;
+  const joined: THREE.Mesh[] = [];
+  for (const parts of groups.values()) {
+    const full = parts.filter((p) => p.geo.index!.count);
+    const merged = full.length ? mergeGeometries(full.map((p) => p.geo), false) : null;
+    if (full.length && !merged) continue;
+    if (merged) {
+      const mesh = new THREE.Mesh(merged, parts[0].mesh.material);
+      mesh.name = full.length === 1 ? full[0].mesh.name : `${top.name}_parte_${++n}`;
+      joined.push(mesh);
+    }
+    // No lugar da peça fica um grupo vazio, que segura os filhos dela.
+    for (const { mesh: p } of parts) {
+      const holder = new THREE.Group();
+      holder.name = p === top ? p.name : `${p.name}_grupo`;
+      p.matrix.decompose(holder.position, holder.quaternion, holder.scale);
+      p.parent?.add(holder);
+      for (const c of [...p.children]) holder.add(c);
+      p.removeFromParent();
+      if (p === top) top = holder;
+    }
+  }
+  for (const m of joined) top.add(m);
+  // Grupos que ficaram vazios só ocupam lugar na lista da engine.
+  const clean = (o: THREE.Object3D) => {
+    for (const c of [...o.children]) clean(c);
+    if (o !== top && o instanceof THREE.Group && !o.children.length) o.removeFromParent();
+  };
+  clean(top);
+  top.traverse((o) => {
+    if (o instanceof THREE.Mesh) lightStats.after++;
+  });
+}
+
+// Tira da própria cena as faces que ninguém vê, onde as peças se encostam ou se atravessam.
+export function removeHiddenFaces(target?: string): { before: number; removed: number; edited: number; buried: string[] } {
+  const root = target ? find(target) : scene;
+  scene.updateMatrixWorld(true);
+  const pieces: { mesh: THREE.Mesh; geo: THREE.BufferGeometry; solid: boolean; keep: boolean }[] = [];
+  const visit = (o: THREE.Object3D) => {
+    // O desgaste do material inteligente é desenhado pela forma da peça: cortar faces mudaria as manchas.
+    // Peça presa em osso se mexe: o que está escondido agora pode aparecer na animação.
+    if (o instanceof THREE.Bone || o.userData.bone) return;
+    if (o instanceof THREE.Mesh && o.matrixWorld.determinant() > 0) {
+      const m = o.material as THREE.MeshStandardMaterial;
+      const geo = new THREE.BufferGeometry().setAttribute("position", o.geometry.getAttribute("position").clone());
+      geo.setIndex(o.geometry.index ?? Array.from({ length: geo.getAttribute("position").count }, (_, i) => i));
+      pieces.push({ mesh: o, geo: geo.applyMatrix4(o.matrixWorld), solid: !m.transparent && m.opacity >= 1, keep: Boolean(m.userData?.smart) });
+    }
+    for (const c of o.children) visit(c);
+  };
+  visit(root);
+  const before = pieces.reduce((n, p) => n + p.geo.index!.count / 3, 0);
+  const { index, removed } = visibleFaces(pieces);
+  const buried: string[] = [];
+  let edited = 0;
+  for (const [i, { mesh }] of pieces.entries()) {
+    const keep = index[i];
+    if (!keep) continue;
+    if (!keep.length && !mesh.children.length) {
+      buried.push(mesh.name);
+      continue;
+    }
+    edited++;
+    const next = compact(mesh.geometry, keep);
+    mesh.geometry.dispose();
+    mesh.geometry = next;
+    if (mesh.userData.spec) mesh.userData.base = mesh.userData.spec.type;
+    delete mesh.userData.spec;
+    mesh.userData.shape = "mesh";
+  }
+  for (const n of buried) if (scene.getObjectByName(n)) deleteObject(n);
+  return { before, removed, edited, buried };
+}
+
+// Guarda só os vértices que o índice usa.
+function compact(geo: THREE.BufferGeometry, index: number[]): THREE.BufferGeometry {
+  const map = new Map<number, number>();
+  const next = index.map((v) => {
+    let i = map.get(v);
+    if (i === undefined) map.set(v, (i = map.size));
+    return i;
+  });
+  const out = new THREE.BufferGeometry();
+  for (const [name, attr] of Object.entries(geo.attributes)) {
+    const src = attr as THREE.BufferAttribute;
+    const data = new Float32Array(map.size * src.itemSize);
+    for (const [from, to] of map) for (let c = 0; c < src.itemSize; c++) data[to * src.itemSize + c] = src.getComponent(from, c);
+    out.setAttribute(name, new THREE.BufferAttribute(data, src.itemSize));
+  }
+  return out.setIndex(next);
 }
 
 const fmt = (n: number) => Number(n.toFixed(3));
@@ -960,8 +1101,8 @@ export function describeScene(target?: string, levels = Infinity): string {
 }
 
 // A exportação acontece na janela escondida (que sabe desenhar as texturas); aqui só sai a cena pronta e o arquivo é gravado.
-export function exportSnapshot(): unknown {
-  return compile(true).toJSON();
+export function exportSnapshot(light = false): unknown {
+  return compile(true, light).toJSON();
 }
 
 export async function writeGlb(path: string, data: ArrayBuffer): Promise<{ path: string; bytes: number }> {

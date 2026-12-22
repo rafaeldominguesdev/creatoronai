@@ -28,7 +28,7 @@ declare global {
       exported(id: number, result: ArrayBuffer | { error: string }): void;
       invoke(tool: string, args: Record<string, unknown>): Promise<ToolResult>;
       setSelection(name: string | null): void;
-      exportDialog(): Promise<ToolResult | null>;
+      exportDialog(light?: boolean): Promise<ToolResult | null>;
       onProject(fn: (s: ProjectInfo) => void): void;
       project(cmd: string, arg?: string): Promise<ToolResult | null>;
       getPrefs(): Promise<Record<string, unknown>>;

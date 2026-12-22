@@ -8,6 +8,8 @@ import {
   animations,
   bindToBone,
   checkpoint,
+  lightStats,
+  removeHiddenFaces,
   clearScene,
   deleteAnimation,
   deleteObject,
@@ -175,7 +177,7 @@ export interface Hooks {
   // Cada ação feita, por quem e com que resultado.
   activity(a: Activity): void;
   // Monta o .glb na janela escondida (que desenha as texturas) e grava no caminho.
-  exportGlb(path: string): Promise<{ path: string; bytes: number }>;
+  exportGlb(path: string, light?: boolean): Promise<{ path: string; bytes: number }>;
   // O que a pessoa selecionou na janela, e pedir pra janela selecionar algo.
   getSelection(): string | null;
   setSelection(name: string | null): void;
@@ -415,6 +417,23 @@ export function createToolbox(hooks: Hooks): Toolbox {
     async ({ name, ratio }) => {
       await simplifyMesh(name, ratio);
       return `"${name}" simplificado. Agora com ${tri(name)}.`;
+    },
+  );
+
+  define(
+    "remove_hidden_faces",
+    "change",
+    "Otimiza: tira os polígonos que ninguém vê, onde as peças se encostam ou se atravessam (o fundo do vaso em cima da mesa, a ponta do cano dentro da parede). " +
+      "A aparência não muda. Sai só a face toda coberta por uma peça sólida: a coberta em parte fica inteira, porque cortar no meio criaria mais polígonos. " +
+      "Peça totalmente enterrada é apagada. Peça transparente ou aberta (plane) não esconde nada, e peça com material inteligente ou presa em osso fica inteira. " +
+      "Rode no fim, com tudo no lugar: se mover uma peça depois, aparece o buraco (undo volta).",
+    { target: z.string().optional().describe("Só dentro deste grupo; sem ele, a cena inteira") },
+    ({ target }) => {
+      const r = removeHiddenFaces(target);
+      const pt = (n: number) => n.toLocaleString("pt-BR");
+      if (!r.removed) return "Nada pra tirar: nenhuma face está escondida.";
+      const gone = r.buried.length ? ` Peças enterradas apagadas (${r.buried.length}): ${r.buried.slice(0, 12).join(", ")}${r.buried.length > 12 ? "..." : ""}.` : "";
+      return `${pt(r.removed)} faces escondidas tiradas: de ${pt(r.before)} pra ${pt(r.before - r.removed)} triângulos.${gone}`;
     },
   );
 
@@ -898,11 +917,12 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "export_glb",
     "read",
-    "Exporta a cena inteira como .glb, que abre na Godot e na Unity.",
-    { path: z.string().describe("Caminho do arquivo .glb a gravar") },
-    async ({ path }) => {
-      const out = await hooks.exportGlb(path);
-      return `Exportado: ${out.path} (${out.bytes} bytes)`;
+    "Exporta a cena inteira como .glb, que abre na Godot e na Unity. Com light, sai a versão leve pro jogo, com a mesma aparência: tira as faces que ninguém vê (encostadas em outra peça ou enterradas nela) e junta as peças paradas de mesmo material de cada objeto numa malha só. Use em objeto pronto com muitas peças. Peças com textura, material inteligente ou osso não mudam.",
+    { path: z.string().describe("Caminho do arquivo .glb a gravar"), light: z.boolean().default(false).describe("Versão leve (perde os nomes das peças no arquivo; a cena no app não muda)") },
+    async ({ path, light }) => {
+      const out = await hooks.exportGlb(path, light);
+      const done = light ? `. Versão leve: ${lightStats.before} malhas viraram ${lightStats.after}, ${lightStats.hidden.toLocaleString("pt-BR")} faces escondidas tiradas` : "";
+      return `Exportado: ${out.path} (${out.bytes} bytes)${done}`;
     },
   );
 

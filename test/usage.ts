@@ -147,6 +147,50 @@ await must("add_shape", { name: "seta", parent: "giro", shape: { type: "box" } }
 assert.match(await must("update_object", { name: "seta", face_to: [5, 0, 0] }), /rot \[0, 60, 0\]/);
 await mustFail("update_object", { name: "seta", face_to: [0, 4, 0] }, "em cima do ponto");
 
+// Exportar juntando: 12 peças de 2 materiais viram 2 malhas, com os mesmos triângulos; o objeto vizinho não se mistura.
+await must("new_project", { discard: true });
+await must("add_group", { name: "cerca", position: [1, 0, 0], rotation: [0, 30, 0] });
+for (let i = 0; i < 12; i++) await must("add_shape", { name: `t${i}`, parent: "cerca", shape: { type: "box", width: 0.1, height: 1, depth: 0.1 }, position: [i * 0.2, 0.5, 0], color: i % 2 ? "#884422" : "#eeeeee" });
+await must("add_shape", { name: "vaso", shape: { type: "box" }, color: "#884422", position: [-3, 0.5, 0] });
+const solto = join(dir, "solto.glb");
+const junto = join(dir, "junto.glb");
+await must("export_glb", { path: solto });
+await must("export_glb", { path: junto, light: true });
+const [a1, a2] = [await validate(solto), await validate(junto)];
+assert.equal(a1.json.meshes.length, 13);
+assert.equal(a2.json.meshes.length, 3, "2 malhas da cerca e o vaso");
+assert.equal(a2.info.totalTriangleCount, a1.info.totalTriangleCount);
+assert.match(await must("describe_scene"), /t11/, "a cena no app continua com as peças");
+// Faces escondidas: caixas iguais empilhadas perdem as 4 do encosto; a enterrada some; atrás de vidro nada some; a só encostada em parte fica.
+const caixa = (name: string, y: number, w: number, o: object = {}) => must("add_shape", { name, parent: "pilha", shape: { type: "box", width: w, height: 1, depth: w }, position: [0, y, 0], ...o });
+const conta = async () => {
+  const text = await must("export_glb", { path: junto, light: true });
+  return [(await validate(junto)).info.totalTriangleCount, text];
+};
+await must("new_project", { discard: true });
+await must("add_group", { name: "pilha" });
+await caixa("a", 0.5, 1);
+await caixa("b", 1.5, 1, { color: "#884422" });
+assert.equal((await conta())[0], 20);
+await must("add_shape", { name: "dentro", parent: "pilha", shape: { type: "sphere", radius: 0.3 }, position: [0, 0.5, 0] });
+const [semEsfera, texto] = await conta();
+assert.equal(semEsfera, 20, "a esfera enterrada some");
+assert.match(String(texto), /3 malhas viraram 2, \d+ faces escondidas/);
+await must("update_object", { name: "a", opacity: 0.5 });
+assert.ok(Number((await conta())[0]) > 100, "dentro de peça transparente nada some");
+await must("new_project", { discard: true });
+await must("add_group", { name: "pilha" });
+await caixa("grande", 0.5, 1);
+await caixa("pequena", 1.5, 0.4);
+assert.equal((await conta())[0], 22, "só o fundo da pequena sai; o topo da grande ainda aparece em volta");
+// A mesma conta como ferramenta, direto na cena: apaga a enterrada, desfaz e avisa quando não há nada.
+await must("add_shape", { name: "enterrada", parent: "pilha", shape: { type: "box", width: 0.2, height: 0.2, depth: 0.2 }, position: [0, 0.5, 0] });
+assert.match(await must("remove_hidden_faces"), /14 faces escondidas tiradas: de 36 pra 22 triângulos.*enterrada/);
+assert.match(await must("remove_hidden_faces"), /Nada pra tirar/);
+await must("undo");
+await must("undo");
+assert.match(await must("describe_scene"), /36 triângulos/);
+
 await client.close();
 await rm(dir, { recursive: true, force: true });
 console.log("ok: tropeços de uso real");

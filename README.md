@@ -90,6 +90,7 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 | `add_prefab` | Modelos prontos da biblioteca |
 | `get_mesh`, `edit_mesh` | Modo de edição: ler a malha numerada e mover, girar, escalar, extrudar, inserir, chanfrar, corte em loop, subdividir, apagar, juntar, preencher, virar e espelhar |
 | `extrude_faces`, `deform_mesh`, `subdivide`, `add_detail`, `smooth_mesh`, `simplify_mesh` | Editar a malha da peça inteira |
+| `remove_hidden_faces` | Otimizar: tira os polígonos que não aparecem, onde as peças se encontram |
 | `set_texture`, `set_smart_material` | Texturas geradas pelo app e materiais inteligentes, gravados em imagem sem aumentar a malha |
 | `add_group`, `update_object`, `duplicate_object`, `delete_object`, `clear_scene` | Montar e organizar a cena: brilho e transparência, repetir em fila ou em roda, apoiar em cima de outra peça |
 | `add_bone`, `bind_to_bone`, `unbind`, `add_animation`, `delete_animation` | Esqueleto e animação |

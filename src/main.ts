@@ -229,11 +229,11 @@ async function render(req: RenderRequest): Promise<string[]> {
 }
 
 // O .glb é montado na janela escondida, que desenha as texturas; aqui só grava o arquivo.
-async function exportGlb(path: string) {
+async function exportGlb(path: string, light = false) {
   if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
   await ready(renderer);
   const id = ++renderSeq;
-  const compiled = exportSnapshot();
+  const compiled = exportSnapshot(light);
   const data = new Promise<ArrayBuffer>((res, rej) => {
     const timer = setTimeout(() => rej(new Error("A exportação demorou demais")), 60000);
     ipcMain.once(`exported:${id}`, (_e, out: ArrayBuffer | { error: string }) => {
@@ -375,18 +375,18 @@ async function projectCommand(cmd: string, arg?: string) {
 }
 ipcMain.handle("project", (_e, cmd: string, arg?: string) => projectCommand(cmd, arg));
 
-async function exportDialog() {
+async function exportDialog(light = false) {
   const win = parentWin();
   const opts = {
     title: "Exportar pra Godot e Unity",
-    defaultPath: join(pref("exportDir", "") || app.getPath("documents"), "modelo.glb"),
+    defaultPath: join(pref("exportDir", "") || app.getPath("documents"), light ? "modelo-leve.glb" : "modelo.glb"),
     filters: [{ name: "glTF binário", extensions: ["glb"] }],
   };
   const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
   if (res.canceled || !res.filePath) return null;
-  return toolbox.invoke("export_glb", { path: res.filePath }, "voce");
+  return toolbox.invoke("export_glb", { path: res.filePath, light }, "voce");
 }
-ipcMain.handle("export-dialog", () => exportDialog());
+ipcMain.handle("export-dialog", (_e, light?: boolean) => exportDialog(light === true));
 
 ipcMain.handle("prefs-get", () => prefs);
 ipcMain.handle("prefs-set", async (_e, next: Record<string, unknown>) => {

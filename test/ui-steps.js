@@ -510,5 +510,14 @@
   const f4 = view();
   check("Esc sai e mostra tudo de volta", $("#focus-bar").hidden && f4.shown.length === 3 && f4.floor, JSON.stringify(f4));
 
+  // Botão Otimizar: tira as faces do encosto e avisa quantas.
+  await window.creator.invoke("new_project", { discard: true });
+  await window.creator.invoke("add_shape", { name: "baixo", shape: { type: "box" }, position: [0, 0.5, 0] });
+  await window.creator.invoke("add_shape", { name: "alto", shape: { type: "box" }, position: [0, 1.5, 0] });
+  await wait(300);
+  $("#btn-optimize").click();
+  await wait(400);
+  check("Otimizar tira as faces que se encostam", $("#vp-stats").textContent.includes("20 triângulos") && document.body.textContent.includes("4 faces escondidas"), $("#vp-stats").textContent);
+
   return checks;
 })();

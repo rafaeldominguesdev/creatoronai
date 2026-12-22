@@ -1101,6 +1101,7 @@ export function startEditor() {
       ...(project.recovery ? [{ label: "Recuperar a última cena", run: () => void projectCmd("recover") }] : []),
       { sep: true },
       { label: "Exportar .glb…", key: "⌘E", icon: "download", run: () => void exportFile() },
+      { label: "Exportar leve pro jogo…", icon: "download", run: () => void exportFile(true) },
       { sep: true },
       { label: "Ajustes…", key: "⌘,", run: openSettings },
       ];
@@ -1133,6 +1134,7 @@ export function startEditor() {
       { sep: true },
       { label: "Relevo de pedra", icon: "wave", run: meshOp("add_detail", { amount: 0.04, frequency: 3, octaves: 5, seed: 1 }), enabled: () => Boolean(meshSel()) },
       { label: "Alisar", icon: "smooth", run: meshOp("smooth_mesh", { iterations: 3, strength: 0.5 }), enabled: () => Boolean(meshSel()) },
+      { label: "Otimizar: tirar o que não aparece", icon: "simplify", run: () => void optimize() },
       { label: "Simplificar pela metade", icon: "simplify", run: meshOp("simplify_mesh", { ratio: 0.5 }), enabled: () => Boolean(meshSel()) },
     ],
     view: [
@@ -1283,12 +1285,19 @@ export function startEditor() {
   $("empty-recover").addEventListener("click", () => void projectCmd("recover"));
   void window.creator.project("status");
 
-  async function exportFile() {
-    const res = await window.creator.exportDialog();
+  async function exportFile(light = false) {
+    const res = await window.creator.exportDialog(light);
     if (!res) return;
     if (res.isError) toast(res.content[0]?.text ?? "Erro ao exportar", true);
     else toast(res.content[0]?.text ?? "Exportado");
   }
+  // Otimiza o grupo selecionado; com uma peça só ou nada selecionado, a cena inteira.
+  async function optimize() {
+    const o = obj(selected);
+    const res = await run("remove_hidden_faces", o && !(o instanceof THREE.Mesh) && !(o instanceof THREE.Bone) ? { target: o.name } : {});
+    if (res && !res.isError) toast(res.content[0]?.text ?? "Otimizado");
+  }
+  $("btn-optimize").addEventListener("click", () => void optimize());
   $("btn-export").addEventListener("click", () => void exportFile());
 
   // Ferramentas da lateral da área 3D
@@ -1428,6 +1437,7 @@ export function startEditor() {
     add_detail: "pondo relevo em",
     smooth_mesh: "alisando",
     simplify_mesh: "simplificando",
+    remove_hidden_faces: "otimizando",
     set_texture: "texturizando",
     set_smart_material: "pintando",
     add_prefab: "montando",
@@ -1533,6 +1543,7 @@ export function startEditor() {
     add_detail: "pôs relevo em",
     smooth_mesh: "alisou",
     simplify_mesh: "simplificou",
+    remove_hidden_faces: "otimizou",
     set_texture: "texturizou",
     set_smart_material: "aplicou material em",
     add_prefab: "montou",

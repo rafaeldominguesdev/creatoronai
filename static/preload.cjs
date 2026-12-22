@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld("creator", {
   exported: (id, result) => ipcRenderer.send(`exported:${id}`, result),
   invoke: (tool, args) => ipcRenderer.invoke("invoke", { tool, args }),
   setSelection: (name) => ipcRenderer.send("selection", name),
-  exportDialog: () => ipcRenderer.invoke("export-dialog"),
+  exportDialog: (light) => ipcRenderer.invoke("export-dialog", light),
   getPrefs: () => ipcRenderer.invoke("prefs-get"),
   setPrefs: (prefs) => ipcRenderer.invoke("prefs-set", prefs),
   chooseFolder: (current) => ipcRenderer.invoke("choose-folder", current),
