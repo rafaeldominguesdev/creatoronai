@@ -33,6 +33,7 @@ export interface EditCtx {
   setTool(t: "translate"): void;
   xray(): boolean;
   changed(): void;
+  seam(name: string, edges: [number, number][], mode: "add" | "remove"): Promise<void>;
 }
 
 const ACCENT = new THREE.Color("#ff5b1f");
@@ -756,6 +757,8 @@ export function createEditMode(ctx: EditCtx) {
       opRow(lenField("e-width", "edit.width", "Largura", params.width, 0.01, 0), "e-bevel", "bevel", "Chanfrar", "⌃B") +
       opRow(field("e-cuts", "Cortes", params.cuts, 1, 1, "32"), "e-loopcut", "loopCut", "Corte em loop", "⌃R") +
       `<div class="ebtns">${btn("e-subdivide", "subdivide", "Subdividir")}${btn("e-merge", "merge", "Juntar", "M")}${btn("e-fill", "fill", "Preencher", "F")}${btn("e-flip", "flip", "Virar", "⇧N")}${btn("e-delete", "trash", "Apagar", "X", "danger")}</div>` +
+      `</div><div class="sec"><div class="sec-title">Costuras</div><div class="ebtns">${btn("e-seam", "cut", "Marcar costura")}${btn("e-unseam", "x", "Tirar costura")}</div>` +
+      `<p class="note">Escolha arestas: a peça é cortada nelas pra abrir no plano e receber imagem. Ficam em laranja; o desenho aberto está na aba Material.</p>` +
       `</div><div class="sec"><div class="sec-title">Espelhar</div>` +
       `<div class="op"><div class="fields"><label>Fica o lado<select id="e-keep"><option value="+" ${params.keep === "+" ? "selected" : ""}>positivo (+)</option><option value="-" ${params.keep === "-" ? "selected" : ""}>negativo (−)</option></select></label></div>` +
       `<div class="ebtns mirror">${btn("e-mx", "mirror", "X")}${btn("e-my", "mirror", "Y")}${btn("e-mz", "mirror", "Z")}</div></div>` +
@@ -792,6 +795,8 @@ export function createEditMode(ctx: EditCtx) {
     on("e-fill", ops.fill);
     on("e-flip", ops.flip);
     on("e-delete", ops.delete);
+    on("e-seam", () => ctx.seam(name, [...sel.edges].map(unkey), "add"));
+    on("e-unseam", () => ctx.seam(name, [...sel.edges].map(unkey), "remove"));
     on("e-mx", () => ops.mirror("x"));
     on("e-my", () => ops.mirror("y"));
     on("e-mz", () => ops.mirror("z"));

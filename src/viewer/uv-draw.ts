@@ -82,7 +82,7 @@ export function drawUV(canvas: HTMLCanvasElement | OffscreenCanvas, p: UvPicture
   return shared;
 }
 
-export const uvPictureOf = (o: THREE.Mesh, image?: UvPicture["image"]): UvPicture => {
-  const m = (Array.isArray(o.material) ? o.material[0] : o.material) as THREE.MeshStandardMaterial;
+export const uvPictureOf = (o: THREE.Mesh, image?: UvPicture["image"], real?: THREE.Material): UvPicture => {
+  const m = real ?? ((Array.isArray(o.material) ? o.material[0] : o.material) as THREE.MeshStandardMaterial);
   return { uv: o.geometry.getAttribute("uv").array, index: o.geometry.index?.array ?? null, down: Boolean(m.userData?.pictures), image };
 };

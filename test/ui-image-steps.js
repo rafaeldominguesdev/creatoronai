@@ -53,5 +53,36 @@
   await wait(300);
   check("tirar as imagens devolve a cor", !(await text("describe_scene")).includes("repete a cada"));
 
+  // Abrir a peça e costurar.
+  $("#uv-way").value = "box";
+  $("#uv-open").click();
+  await until(() => $("#uv-map"));
+  check("abrir pelos 6 lados", $("#props").textContent.includes("Aberta em 6 pedaços"));
+  const ink = () => {
+    const d = $("#uv-map").getContext("2d").getImageData(0, 0, 552, 552).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] < 130) n++;
+    return n;
+  };
+  check("o desenho mostra os pedaços", ink() > 1500, ink());
+  $("#uv-check").click();
+  await wait(150);
+  let map = null;
+  window.__content?.getObjectByName("cubo") && (map = window.__content.getObjectByName("cubo").material.map);
+  check("o xadrez aparece na peça", map?.isCanvasTexture);
+  $("#uv-check").click();
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+  await until(() => window.__editMode.active);
+  $('[data-ptabbtn="mesh"]').click();
+  $("#e-seam").click();
+  await wait(150);
+  check("sem aresta escolhida, explica", $("#toast").textContent.includes("Escolha arestas"));
+  window.__editMode.setKind("edge");
+  window.__editMode.selectAll();
+  $("#e-seam").click();
+  await until(async () => /pelas costuras|aberta em 6/.test(await text("describe_scene")) && $("#toast").textContent.includes("Costura marcada"));
+  check("marcar costura corta a peça", $("#toast").textContent.includes("Costura marcada"), $("#toast").textContent);
+  window.__editMode.exit?.();
+
   return checks;
 })();

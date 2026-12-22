@@ -20,6 +20,7 @@ import { createTutorial } from "./tutorial.js";
 import { createPainter } from "./painter.js";
 import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.js";
 import { createImages, imageHtml } from "./image-panel.js";
+import { createUvPanel } from "./uv-panel.js";
 import { createImport } from "./import-ui.js";
 import { receivePictures } from "./pictures.js";
 import { fieldStep, isLength, openSettings, prefs, shown, startSettings, stored, unitTag, type Unit } from "./settings.js";
@@ -179,6 +180,7 @@ export function startEditor() {
     setTool: (t) => setTool(t),
     xray: () => shading === "wire" || shading === "xray",
     changed: () => editChanged(),
+    seam: (n, edges, mode) => uvPanel.seam(n, edges, mode),
   });
   (window as unknown as { __editMode: unknown }).__editMode = edit;
 
@@ -218,8 +220,9 @@ export function startEditor() {
   }
   const cut = createCut({ run: (t, a) => run(t, a), toast: (t, e) => toast(t, e), obj: (n) => obj(n), select: (n) => select(n), changed: () => renderSelBar() });
 
-  const images = createImages({ run: (t, a) => run(t, a), toast: (t, e) => toast(t, e), select: (n) => select(n), canvas: renderer.domElement, host: $("canvas-host"), camera: () => camera, content });
-  Object.assign(window, { __images: images });
+  const images = createImages({ run: (t, a) => run(t, a), toast: (t, e) => toast(t, e), select: (n) => select(n), canvas: renderer.domElement, host: $("canvas-host"), camera: () => camera, content, look: (m) => realMats(m)[0] });
+  const uvPanel = createUvPanel((t, a) => run(t, a), (t, e) => toast(t, e), content, world, (m) => realMats(m)[0]);
+  Object.assign(window, { __images: images, __content: content });
 
   // Ações: sempre pelas mesmas ferramentas da IA.
   async function run(tool: string, args: Record<string, unknown> = {}): Promise<ToolResult | null> {
@@ -757,6 +760,7 @@ export function startEditor() {
       o.castShadow = shading !== "wire" && shading !== "xray" && !o.userData.glow;
     });
     document.querySelectorAll<HTMLButtonElement>("[data-shading]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.shading === shading)));
+    if (shading === "material") uvPanel.sync();
   }
   // O material de verdade da peça, mesmo com outro modo de visualização ligado.
   function realMats(o: THREE.Mesh): THREE.MeshStandardMaterial[] {
@@ -834,6 +838,7 @@ export function startEditor() {
       body.innerHTML = (several() ? manyPanel() : "") + sceneInfo();
       wireMany();
       $("ptabs").innerHTML = "";
+      uvPanel.showSeams(null);
       return;
     }
     const k = kindOf(o);
@@ -878,7 +883,8 @@ export function startEditor() {
           `</div></div>`,
       );
     }
-    parts.push(imageHtml(o));
+    parts.push(imageHtml(o, (m) => realMats(m)[0]));
+    parts.push(uvPanel.html(o));
     parts.push(rigHtml(o, rigCtx));
 
     if (o instanceof THREE.Mesh) parts.push(cut.html());
@@ -897,6 +903,8 @@ export function startEditor() {
     renderPtabs();
     wireProps(o);
     images.wire(o, renderProps);
+    uvPanel.wire(o);
+    uvPanel.showSeams(editing ? o : null);
     if (isLight(o)) wireLightPanel(o, run);
     if (editing) edit.wirePanel(body);
     else wireMesh(o);
@@ -1864,6 +1872,8 @@ export function startEditor() {
     simplify_mesh: "simplificando",
     remove_hidden_faces: "otimizando",
     set_texture: "texturizando",
+    unwrap_uv: "abrindo a peça",
+    check_textures: "medindo as imagens",
     set_image: "pondo imagem em",
     add_decal: "colando",
     set_smart_material: "pintando",
@@ -1993,6 +2003,8 @@ export function startEditor() {
     simplify_mesh: "simplificou",
     remove_hidden_faces: "otimizou",
     set_texture: "texturizou",
+    unwrap_uv: "abriu a peça",
+    check_textures: "mediu as imagens",
     set_image: "pôs imagem em",
     add_decal: "colou o adesivo",
     set_smart_material: "aplicou material em",

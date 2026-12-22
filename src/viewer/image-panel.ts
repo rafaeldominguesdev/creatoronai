@@ -26,15 +26,13 @@ function firstMesh(o: THREE.Object3D): THREE.Mesh | null {
   return out;
 }
 
-const pictures = (o: THREE.Object3D): PictureSet | undefined => {
-  const m = firstMesh(o)?.material;
-  return (Array.isArray(m) ? m[0] : m)?.userData?.pictures as PictureSet | undefined;
-};
+type Look = (o: THREE.Mesh) => THREE.MeshStandardMaterial;
+const pictures = (o: THREE.Object3D, look: Look) => look(firstMesh(o)!)?.userData?.pictures as PictureSet | undefined;
 
-export function imageHtml(o: THREE.Object3D): string {
+export function imageHtml(o: THREE.Object3D, look: Look): string {
   if (!firstMesh(o)) return "";
-  const set = pictures(o);
-  const mat = firstMesh(o)!.material as THREE.MeshStandardMaterial;
+  const set = pictures(o, look);
+  const mat = look(firstMesh(o)!);
   const p = set?.place;
   const has = Boolean(set?.[uses.find((u) => u[0] === use)![2]]);
   let rows =
@@ -62,6 +60,8 @@ interface Ctx {
   host: HTMLElement;
   camera: () => THREE.Camera;
   content: THREE.Object3D;
+  // Material de verdade da peça, mesmo com outro modo de ver ligado.
+  look: Look;
 }
 
 export function createImages(ctx: Ctx) {
@@ -139,7 +139,7 @@ export function createImages(ctx: Ctx) {
       if (path) stick(path);
     });
     el("img-clear")?.addEventListener("click", () => void ctx.run("set_image", { name: o.name, path: "none", use: "all" }));
-    const set = pictures(o);
+    const set = pictures(o, ctx.look);
     // O encaixe é um só pra todas as imagens da peça.
     const any = uses.find(([, , slot]) => set?.[slot])?.[0];
     const send = (args: Record<string, unknown>) => void ctx.run("set_image", { name: o.name, use: any, ...args });
