@@ -210,3 +210,9 @@ export function thin(clip: THREE.AnimationClip, tolerance: number): number {
   for (const m of moving) writeKeys(clip, m.name, { times: ids.map((i) => times[i]), values: ids.map((i) => m.full.values[i]), curves: ids.map(() => "smooth") });
   return ids.length;
 }
+
+// Todos os instantes que têm quadro, de qualquer osso.
+export function keyTimes(clip: THREE.AnimationClip): number[] {
+  const times = clip.tracks.flatMap((t) => readKeys(clip, t).times).sort((a, b) => a - b);
+  return times.filter((t, i) => i === 0 || t - times[i - 1] > 1e-3);
+}

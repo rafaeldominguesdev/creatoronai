@@ -9,6 +9,8 @@ interface Ctx {
   run(tool: string, args: Record<string, unknown>): Promise<ToolResult | null>;
   toast(text: string, err?: boolean): void;
   play(clip: string): void;
+  animate(clip: string): void;
+  clips(): string[];
 }
 
 // Mesmos tipos da ferramenta add_ready_animation, com o nome que a pessoa lê.
@@ -70,7 +72,7 @@ export function rigHtml(o: THREE.Object3D, ctx: Ctx): string {
     `<div class="ready-list">${ready.map(([k, label]) => `<button class="btn" data-ready="${k}">${icon("play", 12)}${label}</button>`).join("")}</div>` +
     slider("p-speed", "Velocidade", move.speed, 0.25, 3) +
     slider("p-intensity", "Movimento", move.intensity, 0.2, 1.5) +
-    `</div>`;
+    `</div><div class="sec"><div class="sec-title">Do seu jeito</div><p class="note">Você põe o corpo em cada pose arrastando as mãos e os pés, e o app faz a passagem.</p><button class="btn wide-btn" id="p-animate">${icon("keyframe", 14)}Criar animação</button></div>`;
   return html ? `<div data-ptab="rig">${html}</div>` : "";
 }
 
@@ -80,6 +82,12 @@ export function wireRig(o: THREE.Object3D, ctx: Ctx) {
     if (await ctx.run("bind_skin", { target: o.name })) ctx.toast("Pele presa. Gire um osso ou toque uma animação pra ver dobrar.");
   });
   by("p-unskin")?.addEventListener("click", () => void ctx.run("unbind", { target: o.name }));
+  by("p-animate")?.addEventListener("click", async () => {
+    const taken = ctx.clips();
+    let name = "animacao";
+    for (let i = 2; taken.includes(name); i++) name = `animacao_${i}`;
+    if (await ctx.run("edit_animation", { name, op: "set_key", target: o.name, time: 0 })) ctx.animate(name);
+  });
   const bone = by("p-bone") as HTMLSelectElement | null;
   bone?.addEventListener("change", () => void (bone.value ? ctx.run("bind_to_bone", { target: o.name, bone: bone.value }) : ctx.run("unbind", { target: o.name })));
   for (const key of ["speed", "intensity"] as const) {

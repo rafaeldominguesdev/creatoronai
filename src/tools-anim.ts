@@ -35,7 +35,7 @@ export function defineAnimationTools(define: Define, keyframe: ZodRawShape) {
       goals: z
         .array(
           z.object({
-            limb: z.enum(limbNames).optional().describe("Membro do personagem. left é a esquerda dele (lado +X se ele olha pra +Z). head = olhar pro alvo"),
+            limb: z.enum(limbNames).optional().describe("Membro do personagem. left é a esquerda dele (lado +X se ele olha pra +Z). head = olhar pro alvo. body = o corpo todo: o quadril vai pro ponto (agachar, inclinar, pular); mande na mesma chamada os pés com o lugar onde estão, e eles ficam no chão"),
             bone: z.string().optional().describe("No lugar de limb: o osso da ponta (cauda, tentáculo, antena)"),
             chain: z.number().int().min(2).max(60).optional().describe("Com bone: quantos ossos dobram, contando o da ponta (padrão 3)"),
             at: z.union([vec3, z.string()]).describe("Ponto do mundo [x,y,z] em metros, ou o nome de um objeto (vale o meio dele)"),

@@ -42,6 +42,12 @@ const knee = /pessoa_calca: de \[[^\]]+\] a \[([^\]]+)\]/.exec(await must("descr
 assert.ok(knee[2] > 0.3, `joelho pra frente (${knee})`);
 await shoot("ik-agacha", { views: ["front", "right", "iso"], animation: "agacha", time: 1, height: 640 });
 
+// Corpo inteiro numa chamada só: o quadril desce e os pés ficam; no andar pronto, entra e sai suave.
+await must("pose_ik", { target: "pessoa", animation: "senta", time: 0.5, goals: [{ limb: "body", at: [0, 0.6, -0.15] }, { limb: "left_foot", at: rest.left_foot }, { limb: "right_foot", at: rest.right_foot }] });
+const sit = await rig("pessoa", "senta", 0.5);
+assert.ok(far(sit.body, [0, 0.6, -0.15]) < 0.002 && far(sit.left_foot, rest.left_foot) < 0.004, JSON.stringify(sit));
+assert.ok(far((await rig("pessoa", "senta", 0)).body, rest.body) < 0.002);
+
 // Outro corpo, girado e longe do centro.
 await stickman(must, "bob", "en", { drop: 0 }, [3, 0.2, 1], 90);
 const bob = await rig("bob");

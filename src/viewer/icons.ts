@@ -1,5 +1,7 @@
 // Ícones de traço no desenho do Lucide (24x24, currentColor).
 const paths: Record<string, string> = {
+  keyframe: '<path d="m12 3 9 9-9 9-9-9Z"/><path d="M12 9v6M9 12h6"/>',
+  face: '<circle cx="12" cy="12" r="9"/><path d="M8 14.500c1 1.500 2.400 2.200 4 2.200s3-.7 4-2.200M9 9.500v.5M15 9.500v.5"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
   library: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',

@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { swapSides } from "./mirror.js";
 import { animations, find, scene, skeletonFor, type Vec3 } from "./scene.js";
 import { shapeNames } from "./shapes.js";
-import { isDense, loops, metaOf, readKeys, rebake, sample, thin, trackName, trackParts, writeKeys, type Curve, type Keys, type Prop } from "./tracks.js";
+import { isDense, keyTimes, loops, metaOf, readKeys, rebake, sample, thin, trackName, trackParts, writeKeys, type Curve, type Keys, type Prop } from "./tracks.js";
 
 const deg = THREE.MathUtils.degToRad;
 const rad = THREE.MathUtils.radToDeg;
@@ -35,11 +35,6 @@ function newName(name: string | undefined, base: string): string {
   return name;
 }
 
-// Todos os instantes que têm quadro, de qualquer osso.
-export function keyTimes(clip: THREE.AnimationClip): number[] {
-  const times = clip.tracks.flatMap((t) => readKeys(clip, t).times).sort((a, b) => a - b);
-  return times.filter((t, i) => i === 0 || t - times[i - 1] > 1e-3);
-}
 
 // Valor de repouso de uma trilha, quando ainda não existe quadro nenhum.
 function restValue(node: string, prop: Prop, key?: string): number[] {
@@ -311,7 +306,7 @@ const listTimes = (clip: THREE.AnimationClip) => {
 };
 export function summary(clip: THREE.AnimationClip): string {
   const nodes = new Set(clip.tracks.map((t) => trackParts(t.name).node));
-  return `"${clip.name}": ${r(clip.duration, 3)}s, ${loops(clip) ? "repete" : "toca uma vez"}, ${nodes.size} ${nodes.size === 1 ? "osso ou peça" : "ossos ou peças"}, quadros em ${listTimes(clip)}.`;
+  return `"${clip.name}": ${r(clip.duration, 3)}s, ${metaOf(clip).loop ? "repete" : loops(clip) ? "ciclo fechado (op loop pra já chegar repetindo na engine)" : "toca uma vez"}, ${nodes.size} ${nodes.size === 1 ? "osso ou peça" : "ossos ou peças"}, quadros em ${listTimes(clip)}.`;
 }
 
 // Leitura pra IA: sem bones, o resumo; com eles, cada quadro com o valor e a curva.

@@ -5,7 +5,7 @@ import { aim, lookAt, placeOf, solveChain, solveTwoBone } from "./ik.js";
 import { animations, find, scene, skeletonFor, type Vec3 } from "./scene.js";
 import { isDense, loops, metaOf, readKeys, sample, trackName, trackParts, writeKeys, type Curve, type Keys } from "./tracks.js";
 
-export const limbNames = ["left_hand", "right_hand", "left_foot", "right_foot", "head"] as const;
+export const limbNames = ["left_hand", "right_hand", "left_foot", "right_foot", "head", "body"] as const;
 export type LimbName = (typeof limbNames)[number];
 export interface Goal {
   limb?: LimbName;
@@ -126,6 +126,9 @@ export function poseIk(opts: { target?: string; animation: string; time: number;
   });
   const label = (g: Goal) => g.limb ?? g.bone!;
   const held = new Map<number, THREE.Quaternion>();
+  // Corpo inteiro: só o quadril anda, e o lugar dele também vira quadro.
+  const hips = opts.goals.some((g) => g.limb === "body") ? rig!.bones[rig!.hips].name : null;
+  const bodyAt: THREE.Vector3[] = [];
 
   const solve = (time: number) => {
     const bones = posedBones(root, clip, time);
@@ -137,6 +140,12 @@ export function poseIk(opts: { target?: string; animation: string; time: number;
     const used = new Set<string>();
     opts.goals.forEach((g, i) => {
       const goal = places[i];
+      if (g.limb === "body") {
+        const b = get(hips!);
+        b.position.copy(b.parent ? b.parent.worldToLocal(goal.clone()) : goal);
+        b.updateMatrixWorld(true);
+        return;
+      }
       if (g.limb === "head") {
         const head = rig!.head ?? rig!.neck;
         if (head === undefined) throw new Error("Não achei a cabeça deste esqueleto. Diga o osso com bone e look true.");
@@ -190,6 +199,7 @@ export function poseIk(opts: { target?: string; animation: string; time: number;
       }
       gaps.set(label(g), Math.max(gaps.get(label(g)) ?? 0, gap));
     });
+    if (hips) bodyAt.push(get(hips).position.clone());
     return new Map([...used].map((n) => [n, bones.get(n)!.quaternion.clone()]));
   };
 
@@ -198,6 +208,10 @@ export function poseIk(opts: { target?: string; animation: string; time: number;
   const solved = times.map(solve);
   const names = [...new Set(solved.flatMap((m) => [...m.keys()]))];
   for (const n of names) layTurns(clip, n, find(n).quaternion, times, solved.map((m) => m.get(n)!), opts.blend);
+  if (hips) {
+    layMoves(clip, hips, find(hips).position, times, bodyAt, opts.blend);
+    names.push(hips);
+  }
   animations.set(clip.name, clip);
   for (const [who, gap] of gaps) if (gap > 0.005) notes.add(`${who} não alcança o alvo: faltaram ${(gap * 100).toFixed(1)} cm (esticou o que dava)`);
   return { clip, created: !old, notes: [...notes], bones: names };
@@ -206,22 +220,28 @@ export function poseIk(opts: { target?: string; animation: string; time: number;
 // Põe os giros novos na trilha de um osso. Trilha com quadro a cada instante (animação pronta) ganha
 // uma passagem suave antes e depois; trilha com poucos quadros só ganha o quadro novo.
 export function layTurns(clip: THREE.AnimationClip, bone: string, rest: THREE.Quaternion, times: number[], turns: THREE.Quaternion[], blend: number) {
-  const name = trackName(bone, "quaternion");
+  const q = (v: number[]) => new THREE.Quaternion().fromArray(v);
+  layKeys(clip, trackName(bone, "quaternion"), rest.toArray(), times, turns.map((t) => t.toArray()), blend, (from, to, w, old) => new THREE.Quaternion().slerp(q(to).multiply(q(from).invert()), w).multiply(q(old)).toArray());
+}
+export function layMoves(clip: THREE.AnimationClip, bone: string, rest: THREE.Vector3, times: number[], spots: THREE.Vector3[], blend: number) {
+  layKeys(clip, trackName(bone, "position"), rest.toArray(), times, spots.map((t) => t.toArray()), blend, (from, to, w, old) => old.map((v, c) => v + (to[c] - from[c]) * w));
+}
+
+// mix: o valor antigo num instante perto, levado na mesma direção da mudança, com peso w.
+function layKeys(clip: THREE.AnimationClip, name: string, rest: number[], times: number[], values: number[][], blend: number, mix: (from: number[], to: number[], w: number, old: number[]) => number[]) {
   const track = clip.tracks.find((t) => t.name === name);
   const old: Keys | null = track ? readKeys(clip, track) : null;
   const [t0, t1] = [times[0], times[times.length - 1]];
-  const still = turns.every((q) => q.angleTo(turns[0]) < 1e-4);
+  const still = values.every((v) => v.every((n, c) => Math.abs(n - values[0][c]) < 1e-4));
   const ids = still && times.length > 1 ? [0, times.length - 1] : times.map((_, i) => i);
   const next: Keys = { times: [], values: [], curves: [] };
   const add = (t: number, v: number[], c: Curve) => (next.times.push(t), next.values.push(v), next.curves.push(c));
   const inside = (t: number) => t > t0 - 1e-3 && t < t1 + 1e-3;
   if (!old || !track) {
-    if (t0 > 1e-3) add(0, rest.toArray(), "smooth");
+    if (t0 > 1e-3) add(0, rest, "smooth");
   } else if (isDense(old)) {
-    const change = [
-      [t0, turns[0]],
-      [t1, turns[turns.length - 1]],
-    ].map(([t, q]) => (q as THREE.Quaternion).clone().multiply(new THREE.Quaternion().fromArray(sample(track, t as number)).invert()));
+    const from = [sample(track, t0), sample(track, t1)];
+    const to = [values[0], values[values.length - 1]];
     const around = loops(clip) ? [0, clip.duration, -clip.duration] : [0];
     const soft = (d: number) => (d >= blend ? 0 : d <= 0 ? 1 : 1 - (d / blend) ** 2 * (3 - (2 * d) / blend));
     old.times.forEach((t, i) => {
@@ -232,13 +252,12 @@ export function layTurns(clip: THREE.AnimationClip, bone: string, rest: THREE.Qu
         const now = soft(before ? t0 - t - s : t + s - t1);
         if (now > w) [w, side] = [now, before ? 0 : 1];
       }
-      const q = new THREE.Quaternion().slerp(change[side], w).multiply(new THREE.Quaternion().fromArray(old.values[i]));
-      add(t, q.toArray(), old.curves[i]);
+      add(t, mix(from[side], to[side], w, old.values[i]), old.curves[i]);
     });
   } else old.times.forEach((t, i) => !inside(t) && add(t, old.values[i], old.curves[i]));
   const before = old?.times.reduce((b, t, i) => (t <= t0 ? i : b), -1) ?? -1;
   const curve: Curve = old ? (old.curves[Math.max(0, before)] ?? "smooth") : "smooth";
-  ids.forEach((i, k) => add(times[i], turns[i].toArray(), k < ids.length - 1 ? "linear" : curve));
+  ids.forEach((i, k) => add(times[i], values[i], k < ids.length - 1 ? "linear" : curve));
   writeKeys(clip, name, next);
 }
 
@@ -252,7 +271,9 @@ export function describeRig(target: string, animation?: string, time = 0): strin
   const bones = posedBones(root, clip, time);
   const at = (v: THREE.Vector3) => `[${v.toArray().map((n) => Number(n.toFixed(3))).join(", ")}]`;
   const lines = [`Esqueleto "${root}"${clip ? ` em "${clip.name}" ${time}s` : " em repouso"}. Frente: ${at(new THREE.Vector3(0, 0, 1).transformDirection(front))}. Posições no mundo:`];
+  lines.push(`- body: osso ${rig.bones[rig.hips].name} em ${at(placeOf(bones.get(rig.bones[rig.hips].name)!))}`);
   for (const name of limbNames) {
+    if (name === "body") continue;
     if (name === "head") {
       const h = rig.head ?? rig.neck;
       if (h !== undefined) lines.push(`- head: osso ${rig.bones[h].name} em ${at(placeOf(bones.get(rig.bones[h].name)!))}`);
