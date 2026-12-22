@@ -28,6 +28,9 @@ import { copyClips, piecesWith } from "./animedit.js";
 import { applyValues, attachShapes, carryShapes, loadShapes, moveMorphs, retargetClips, saveShapes, shapesOf, splitShaped, withShapes } from "./shapes.js";
 import { renameNode, trackParts } from "./tracks.js";
 import { carryWeights, dropWeights, ownWeights } from "./weights.js";
+import { sculpt, type SculptStroke } from "./sculpt.js";
+import { buildText, type TextSpec } from "./text3d.js";
+import { buildCurve, describeCurve, type CurveSpec } from "./curve.js";
 
 export type Vec3 = [number, number, number];
 export type Vec2 = [number, number];
@@ -42,7 +45,9 @@ export type ShapeSpec =
   | { type: "extrude"; points: Vec2[]; depth: number; bevel: number }
   | { type: "lathe"; points: Vec2[]; segments: number }
   | { type: "loft"; sections: [number, number, number][][] }
-  | { type: "plane"; width: number; depth: number; segments: number };
+  | { type: "plane"; width: number; depth: number; segments: number }
+  | CurveSpec
+  | TextSpec;
 
 export interface MaterialSpec {
   color: string;
@@ -107,6 +112,10 @@ export function buildGeometry(shape: ShapeSpec): THREE.BufferGeometry {
     }
     case "loft":
       return loft(shape.sections);
+    case "curve":
+      return buildCurve(shape);
+    case "text":
+      return buildText(shape);
   }
 }
 
@@ -262,6 +271,27 @@ export async function editMesh(name: string, run: (geo: THREE.BufferGeometry, me
   obj.userData.shape = "mesh";
   refreshDecals(obj);
   return obj;
+}
+
+// Escultura: a malha continua com os mesmos triângulos, na mesma ordem, e só os pontos andam.
+export function sculptMesh(name: string, strokes: SculptStroke[]) {
+  const obj = find(name);
+  if (!(obj instanceof THREE.Mesh)) throw new Error(`"${name}" não é uma peça: escolha uma peça de dentro do grupo`);
+  if (hasMods(obj)) throw new Error(`"${name}" tem modificadores. Aplique antes com apply_modifiers (na janela: aba Malha, Aplicar), porque o pincel precisa de uma malha que não mude`);
+  const crease = obj.userData.spec ? (obj.userData.crease ?? ops.creaseOf(obj.geometry)) : obj.userData.crease;
+  const r = sculpt(obj, strokes);
+  // Imagem de modelo importado tem lugar certo na peça; o resto refaz a projeção em metros.
+  if (!ownUV(obj)) ops.boxUV(r.geometry);
+  carryShapes(obj, obj.geometry, r.geometry);
+  carryWeights(obj.geometry, r.geometry);
+  obj.geometry.dispose();
+  obj.geometry = r.geometry;
+  if (obj.userData.spec) obj.userData.base = obj.userData.spec.type;
+  if (crease !== undefined) obj.userData.crease = crease;
+  delete obj.userData.spec;
+  obj.userData.shape = "mesh";
+  refreshDecals(obj);
+  return r;
 }
 
 // Faces planas grandes (furo numa parede) sobrevivem às edições que mantêm a ordem dos triângulos.
@@ -650,6 +680,16 @@ export function duplicateObject(opts: { name: string; newName: string; share?: b
       if (!opts.share) o.geometry = o.geometry.clone();
       o.material = (o.material as THREE.Material).clone();
     }
+  });
+  // Fila copiada junto com a curva segue a curva da cópia.
+  const twins = new Map<string, string>();
+  const originals: THREE.Object3D[] = [];
+  src.traverse((o) => originals.push(o));
+  let nth = 0;
+  copy.traverse((o) => twins.set(originals[nth++].uuid, o.uuid));
+  copy.traverse((o) => {
+    const along = o.userData.along as { curve: string } | undefined;
+    if (along) along.curve = twins.get(along.curve) ?? along.curve;
   });
   // Peças da cópia passam a seguir os ossos da cópia, se o esqueleto foi junto.
   copy.traverse((o) => {
@@ -1145,6 +1185,8 @@ export function compile(forExport = false, light = false, only?: Only): THREE.Sc
     out.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
+      // A Godot pede as coordenadas de textura em malha com expressões.
+      if (o.geometry.morphAttributes.position) return;
       if (!mats.some((m) => m.userData?.texture || m.userData?.smart || m.userData?.painted || m.userData?.pictures)) {
         // Cópia: a malha é a mesma da cena de origem, que precisa continuar com as coordenadas.
         const src = o.geometry;
@@ -1495,6 +1537,7 @@ function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): str
     const ok = scene.getObjectByName(obj.userData.skin.root) instanceof THREE.Bone;
     parts.push(`pele que dobra no esqueleto ${obj.userData.skin.root}${ok ? "" : " (que não existe mais)"}`);
   }
+  parts.push(...describeCurve(obj, scene));
   if (obj instanceof THREE.Mesh) {
     const m = obj.material as THREE.MeshStandardMaterial;
     parts.push(`cor #${m.color.getHexString()} metal ${fmt(m.metalness)} rugosidade ${fmt(m.roughness)}`);

@@ -21,6 +21,7 @@ import { applyTextures, textureKinds } from "./textures.js";
 import { createEditMode } from "./editmode.js";
 import { createCut } from "./cut.js";
 import { createTutorial } from "./tutorial.js";
+import { createSculptor } from "./sculptor.js";
 import { createPainter } from "./painter.js";
 import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.js";
 import { createImages, imageHtml } from "./image-panel.js";
@@ -31,6 +32,8 @@ import { modifiersHtml, wireModifiers } from "./modifiers-panel.js";
 import { createExportMenu } from "./export-menu.js";
 import { receivePictures } from "./pictures.js";
 import { fieldStep, isLength, openSettings, prefs, shown, startSettings, stored, unitTag, type Unit } from "./settings.js";
+import { textHtml, wireText } from "./text-panel.js";
+import { createCurveEdit } from "./curve-edit.js";
 import { smartKinds, smartPresets, type SmartSpec } from "../smart-presets.js";
 import type { Activity, ProjectInfo, ToolResult } from "./viewer.js";
 
@@ -95,7 +98,7 @@ function kindOf(o: THREE.Object3D): { label: string; icon: string } {
   if (isLight(o)) return lightInfo[o.userData.light.type as keyof typeof lightInfo];
   if (o instanceof THREE.Mesh) {
     const shape = o.userData.shape as string | undefined;
-    const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno", loft: "Pele", mesh: "Malha" };
+    const names: Record<string, string> = { box: "Caixa", sphere: "Esfera", cylinder: "Cilindro", cone: "Cone", torus: "Rosca", capsule: "Cápsula", extrude: "Contorno", lathe: "Torno", loft: "Pele", curve: "Curva", text: "Texto", mesh: "Malha" };
     return { label: shape ? names[shape] ?? shape : "Malha", icon: shapeIcon[shape ?? ""] ?? "box" };
   }
   return { label: "Grupo", icon: "group" };
@@ -191,6 +194,7 @@ export function startEditor() {
     xray: () => shading === "wire" || shading === "xray",
     changed: () => editChanged(),
     seam: (n, edges, mode) => uvPanel.seam(n, edges, mode),
+    redraw: () => renderProps(),
   });
   (window as unknown as { __editMode: unknown }).__editMode = edit;
 
@@ -214,6 +218,7 @@ export function startEditor() {
     toast: (t, e) => toast(t, e),
     changed: () => {
       if (painter.active) {
+        sculptor.stop();
         // Na pose parada, com as cores à mostra.
         stopForPaint();
         setShading("material");
@@ -221,6 +226,35 @@ export function startEditor() {
       select(current(), true);
     },
   });
+  const curve = createCurveEdit({
+    host: $("canvas-host"),
+    world,
+    content,
+    camera,
+    gizmo,
+    run: (t, a) => run(t, a),
+    toast: (t, e) => toast(t, e),
+    select: (n) => select(n),
+    refresh: () => select(current(), true),
+    translating: () => tool === "translate",
+  });
+  const sculptor = createSculptor({
+    host: $("canvas-host"),
+    canvas: renderer.domElement,
+    content,
+    camera,
+    selected: () => obj(selected),
+    run: (t, a) => run(t, a),
+    toast: (t, e) => toast(t, e),
+    changed: () => {
+      if (sculptor.active) {
+        painter.stop();
+        stopForPaint();
+      } else if (clips.length) setClip(clipSel.value);
+      select(current(), true);
+    },
+  });
+  const brushing = () => painter.active || sculptor.active;
   function stopForPaint() {
     cut.cancel();
     if (edit.active) edit.exit();
@@ -247,7 +281,7 @@ export function startEditor() {
   }
 
   function createdName(res: ToolResult | null): string | null {
-    const m = res?.content[0]?.text?.match(/^(?:Grupo |Osso |Criado )?"([^"]+)"/);
+    const m = res?.content[0]?.text?.match(/^(?:Grupo |Osso |Criado |Fila )?"([^"]+)"/);
     return m ? m[1] : null;
   }
 
@@ -288,20 +322,23 @@ export function startEditor() {
     if (o instanceof THREE.Mesh) ownMaterial(o);
     // Em foco a peça fica limpa, sem contorno nem setas; escolher algo de fora leva o foco pra lá.
     if (focus.active && selected && focus.name !== null && selected !== focus.name && !focus.contains(selected)) focus.enter(selected);
-    outline.selectedObjects = painter.active ? [] : several() && !focus.active ? targets() : o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
+    outline.selectedObjects = brushing() ? [] : several() && !focus.active ? targets() : o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
     // Sem malha nenhuma (só luz), o contorno sairia em volta das setas de mover.
     outline.selectedObjects = outline.selectedObjects.filter((x) => {
       let mesh = false;
       x.traverse((c) => (mesh ||= c instanceof THREE.Mesh));
       return mesh;
     });
+    curve.sync(o, !several() && !edit.active && !brushing() && !focus.active);
     // Peça presa em osso é movida pelo osso; a malha de pele não tem transformação própria.
     if (edit.active) editChanged();
-    else if (painter.active) gizmo.detach();
+    else if (brushing()) gizmo.detach();
     // Animando, o personagem é mexido pelas alças; as setas ficam pra osso e peça solta.
     else if (animPanel.active && (several() || (o && !(o instanceof THREE.Bone) && o.getObjectByProperty("isBone", true)))) gizmo.detach();
     else if (several() && tool !== "select" && !focus.active) attachAll();
-    else if (o && tool !== "select" && !isSkinned(o) && !focus.active) gizmo.attach(o);
+    else if (curve.takeGizmo()) {
+      // As setas ficaram no ponto escolhido da curva.
+    } else if (o && tool !== "select" && !isSkinned(o) && !focus.active) gizmo.attach(o);
     else gizmo.detach();
     if (!edit.active) $("vp-sel").textContent = several() ? manyLabel() : selected ?? "";
     if (!fromMain) window.creator.setSelection(current());
@@ -437,6 +474,7 @@ export function startEditor() {
     }
   }
   $("sel-paint").addEventListener("click", () => painter.start());
+  $("sel-sculpt").addEventListener("click", () => sculptor.start());
   $("sel-dup").addEventListener("click", () => void duplicate());
   $("sel-del").addEventListener("click", () => void remove());
   $("sel-360").addEventListener("click", () => toggleFocus());
@@ -459,11 +497,12 @@ export function startEditor() {
     const o = obj(selected);
     const any = several() || Boolean(o);
     $("tool-all").setAttribute("aria-pressed", String(all));
-    $("sel-bar").hidden = painter.active || cut.active || edit.active || focus.active || !content.children.length;
+    $("sel-bar").hidden = brushing() || cut.active || edit.active || focus.active || !content.children.length;
     $("sel-actions").hidden = !any;
     $("sel-name").hidden = !any;
     $("sel-name").textContent = several() ? manyLabel() : selected ?? "";
     $("sel-many").setAttribute("aria-pressed", String(adding));
+    $("sel-sculpt").hidden = !(o instanceof THREE.Mesh) || isSkinned(o);
     $("sel-many").hidden = all;
     $("sel-360").hidden = many.length > 0;
     $("sel-group").hidden = !several();
@@ -479,6 +518,7 @@ export function startEditor() {
   // Modo de edição: Tab entra e sai; a seleção de vértices, arestas e faces mora no editmode.ts.
   function toggleEdit() {
     painter.stop();
+    sculptor.stop();
     cut.cancel();
     if (edit.active) edit.exit();
     else if (edit.enter(obj(selected))) {
@@ -507,6 +547,7 @@ export function startEditor() {
       else void edit.dragEnd();
       return;
     }
+    if (curve.ownsGizmo()) return void (e.value ? curve.gizmoStart() : curve.gizmoEnd());
     if (e.value) {
       stopAnimation();
       if (gizmo.object === pivot) startDragAll();
@@ -517,7 +558,7 @@ export function startEditor() {
     if (o && animPanel.active && tool !== "select") return void animPanel.record(o, tool);
     if (o) void run("update_object", { name: o.name, position: vec(o.position), rotation: degs(o.rotation), scale: vec(o.scale) });
   });
-  gizmo.addEventListener("objectChange", () => (edit.ownsGizmo() ? edit.dragMove() : allDrag ? dragAll() : renderPropsValues()));
+  gizmo.addEventListener("objectChange", () => (edit.ownsGizmo() ? edit.dragMove() : curve.ownsGizmo() ? curve.gizmoMove() : allDrag ? dragAll() : renderPropsValues()));
 
   // Clique sem arrastar seleciona; clique no vazio desmarca.
   const ray = new THREE.Raycaster();
@@ -567,7 +608,7 @@ export function startEditor() {
     down = null;
     if (moved > 4) return;
     if (viewHelper.handleClick(e)) return;
-    if (edit.active) return edit.clickAt(e.clientX, e.clientY, e.shiftKey);
+    if (edit.active) return edit.clickAt(e.clientX, e.clientY, e.shiftKey, e.altKey);
     const rect = renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
@@ -579,6 +620,7 @@ export function startEditor() {
     }
     select(hit ? hit.object.name : null);
   });
+  renderer.domElement.addEventListener("dblclick", (e) => edit.active && edit.loopAt(e.clientX, e.clientY));
   // Câmera desliza até o enquadramento novo em vez de pular; mexer com o mouse cancela.
   const camGoal = { pos: new THREE.Vector3(), target: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0), active: false };
   function glideTo(build: (cam: THREE.PerspectiveCamera) => THREE.Vector3) {
@@ -662,6 +704,7 @@ export function startEditor() {
     applyShading();
     idle.changed();
     edit.sceneChanged();
+    sculptor.sceneChanged();
     bones?.removeFromParent();
     bones?.dispose();
     bones = boneHelper(content);
@@ -851,6 +894,8 @@ export function startEditor() {
     capsule: [["radius", "Raio", 0.01], ["length", "Comprimento", 0.01], ["segments", "Segmentos", 1]],
     extrude: [["depth", "Espessura", 0.005], ["bevel", "Chanfro", 0.001]],
     lathe: [["segments", "Segmentos", 1]],
+    text: [["size", "Altura da letra", 0.01], ["depth", "Espessura", 0.005], ["bevel", "Chanfro", 0.001], ["spacing", "Entre letras", 0.005], ["detail", "Curvas", 1]],
+    curve: [["radius", "Grossura", 0.005], ["sides", "Lados", 1], ["steps", "Divisões", 1], ["twist", "Torção", 5]],
   };
 
   // Várias peças: a cor muda em todas.
@@ -898,10 +943,11 @@ export function startEditor() {
       const rows = fields
         .map(([key, label, step]) => `<div class="prow"><span class="lbl">${label}${unitTag(`spec.${key}`)}</span><div class="single">${numField(`spec.${key}`, "", Number(spec[key]), step)}</div></div>`)
         .join("");
-      const pts = Array.isArray(spec.points) ? `<p class="note">Contorno com ${(spec.points as unknown[]).length} pontos. Peça ao Claude pra redesenhar.</p>` : "";
+      const pts = Array.isArray(spec.points) && spec.type !== "curve" ? `<p class="note">Contorno com ${(spec.points as unknown[]).length} pontos. Peça ao Claude pra redesenhar.</p>` : "";
       parts.push(`<div data-ptab="mesh"><div class="sec"><div class="sec-title">Forma</div>${rows}${pts}${flatBox(o)}</div></div>`);
     }
     if (o instanceof THREE.Mesh && !editing) parts.push(modifiersHtml(o));
+    if (!editing) parts.push(curve.html(o, esc), textHtml(o, esc));
     if (o instanceof THREE.Mesh && !editing) parts.push(meshSection(o, Boolean(spec)));
 
     if (o instanceof THREE.Mesh) {
@@ -954,6 +1000,8 @@ export function startEditor() {
       wireMesh(o);
       if (o instanceof THREE.Mesh) wireModifiers(o, { run, look: () => realMats(o)[0], unit: () => prefs.unit, redraw: renderProps });
     }
+    curve.wire(o);
+    wireText(o, run);
   }
 
   // Abas de propriedades: a escolha fica entre seleções, como no Blender.
@@ -1349,6 +1397,8 @@ export function startEditor() {
     { label: "Rosca", icon: "torus", shape: { type: "torus" }, lift: 0.15, rotation: [90, 0, 0] },
     { label: "Cápsula", icon: "capsule", shape: { type: "capsule" }, lift: 0.5 },
     { label: "Torno (vaso)", icon: "lathe", shape: { type: "lathe", points: [[0, 0], [0.3, 0.05], [0.35, 0.4], [0.18, 0.75], [0.22, 0.9]] }, lift: 0 },
+    { label: "Curva (cabo, trilho)", icon: "curve", shape: { type: "curve", points: [[-0.8, 0, 0], [-0.3, 0.5, 0], [0.3, 0.1, 0], [0.8, 0.6, 0]], radius: 0.05, sides: 12, ends: "round" }, lift: 0.1 },
+    { label: "Texto", icon: "text", shape: { type: "text", text: "Texto" }, lift: 0 },
   ];
 
   function selectedGroupOrBone(): THREE.Object3D | null {
@@ -1591,6 +1641,7 @@ export function startEditor() {
     ],
     mesh: [
       { label: "Modo de edição", key: "Tab", icon: "editMode", run: () => toggleEdit(), enabled: () => Boolean(meshSel()) && !isSkinned(meshSel()) },
+      { label: "Esculpir com pincel", icon: "sculptDraw", run: () => sculptor.start(), checked: () => sculptor.active, enabled: () => Boolean(meshSel()) && !isSkinned(meshSel()) },
       { sep: true },
       { label: "Subdividir e arredondar", icon: "subdivide", run: meshOp("subdivide", { levels: 1, smooth: true }), enabled: () => Boolean(meshSel()) },
       { label: "Subdividir sem arredondar", icon: "subdivide", run: meshOp("subdivide", { levels: 1, smooth: false }), enabled: () => Boolean(meshSel()) },
@@ -1846,7 +1897,7 @@ export function startEditor() {
     mixer.update(0);
     playing = play;
     // O pincel trabalha na pose parada, a mesma em que a peça foi montada.
-    if (painter.active) mixer.stopAllAction();
+    if (brushing()) mixer.stopAllAction();
     animPanel.render();
     renderPlay();
   }
@@ -1969,7 +2020,8 @@ export function startEditor() {
     import_model: "trazendo o modelo",
     select_object: "mostrando",
     extrude_faces: "extrudando",
-    deform_mesh: "esculpindo",
+    deform_mesh: "deformando",
+    sculpt_strokes: "esculpindo",
     subdivide: "subdividindo",
     add_detail: "pondo relevo em",
     smooth_mesh: "alisando",
@@ -1988,6 +2040,7 @@ export function startEditor() {
     set_smart_material: "pintando",
     add_prefab: "montando",
     scatter: "espalhando",
+    repeat_on_curve: "pondo em fila",
     add_light: "iluminando com",
     update_light: "ajustando a luz",
     set_ambient: "mudando a claridade",
@@ -2111,7 +2164,8 @@ export function startEditor() {
     get_selection: "viu a seleção",
     select_object: "selecionou",
     extrude_faces: "extrudou",
-    deform_mesh: "esculpiu",
+    deform_mesh: "deformou",
+    sculpt_strokes: "esculpiu",
     subdivide: "subdividiu",
     add_detail: "pôs relevo em",
     smooth_mesh: "alisou",
@@ -2132,6 +2186,7 @@ export function startEditor() {
     set_smart_material: "aplicou material em",
     add_prefab: "montou",
     scatter: "espalhou",
+    repeat_on_curve: "pôs em fila",
     add_light: "criou a luz",
     update_light: "mudou a luz",
     set_ambient: "mudou a claridade do ambiente",
@@ -2245,6 +2300,7 @@ export function startEditor() {
       const k = e.key.toLowerCase();
       return void projectCmd(k === "s" ? (e.shiftKey ? "save-as" : "save") : k === "o" ? "open" : "new");
     }
+    if (edit.active && !typing && edit.key(e)) return e.preventDefault();
     if (edit.active && !typing && mod && !e.shiftKey) {
       const k = e.key.toLowerCase();
       if (k === "b" || (k === "r" && e.ctrlKey)) {
@@ -2269,8 +2325,11 @@ export function startEditor() {
       e.preventDefault();
       return toggleFocus();
     }
+    if (sculptor.key(e.key)) return e.preventDefault();
+    if (!e.shiftKey && curve.key(e.key.toLowerCase())) return e.preventDefault();
     if (e.key === "Escape") {
       if (painter.active) return painter.stop();
+      if (sculptor.active) return sculptor.stop();
       if (tutorial.active) return tutorial.close();
       if (cut.active) return cut.cancel();
       if (focus.active) return focus.exit();
@@ -2375,6 +2434,7 @@ export function startEditor() {
     tutorial.update();
     orbit.update();
     lightIcons.frame();
+    curve.frame();
     edit.frame();
     if (!idle.needed(playing || gizmo.dragging || viewHelper.animating)) return;
     // Uma vez por quadro basta: cada passada do desenho recalculava a posição de todas as peças.

@@ -35,7 +35,11 @@ mkdirSync("out", { recursive: true });
 writeFileSync("out/ui-imagem.png", png(128, 64, (u, v) => (Math.hypot(u - 0.5, v - 0.5) < 0.45 ? [220, 60, 40, 255] : [0, 0, 0, 0])));
 
 // Espera todas antes de reclamar, pra nenhuma janela ficar aberta sozinha.
-const halves = await Promise.allSettled(["test/ui-steps.js", "test/ui-scene-steps.js", "test/ui-image-steps.js", "test/ui-anim-steps.js"].map(steps));
+// UI_ONLY=parte-do-nome roda um arquivo só.
+const files = ["test/ui-steps.js", "test/ui-scene-steps.js", "test/ui-modeling-steps.js", "test/ui-image-steps.js", "test/ui-anim-steps.js"].filter((f) => f.includes(process.env.UI_ONLY ?? ""));
+// Duas janelas por vez: com mais que isso os passos que esperam um tempo fixo se atrasam.
+const halves: PromiseSettledResult<Awaited<ReturnType<typeof steps>>>[] = [];
+for (let i = 0; i < files.length; i += 2) halves.push(...(await Promise.allSettled(files.slice(i, i + 2).map(steps))));
 for (const h of halves) if (h.status === "rejected") throw h.reason;
 const result = halves.flatMap((h) => (h.status === "fulfilled" ? h.value : []));
 let failed = 0;

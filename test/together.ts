@@ -92,5 +92,29 @@ await must("import_model", { path: resolve("out/ana.fbx"), name: "volta" });
 assert.match(await must("describe_scene"), /walk/);
 await app.shoot("volta-fbx", { views: ["front"], target: "volta", animation: await clip("walk"), time: 0.25, width: 500, height: 600 });
 
+// Curva, texto, fila e escultura com o resto.
+await must("new_project");
+await must("add_shape", { name: "cabo", shape: { type: "curve", points: [[0, 0, 0], [1, 1, 0], [2, 0, 0]], radius: 0.05 } });
+await must("add_shape", { name: "placa", shape: { type: "text", text: "Ação", size: 0.5, depth: 0.1 }, position: [0, 2, 0] });
+await must("add_shape", { name: "poste", shape: { type: "box", width: 0.1, height: 0.6, depth: 0.1 }, position: [0, 0, 2] });
+await must("set_modifiers", { name: "poste", modifiers: [{ type: "bevel", width: 0.02 }] });
+await must("repeat_on_curve", { name: "poste", curve: "cabo", count: 5 });
+await must("set_modifiers", { name: "placa", modifiers: [{ type: "bend", angle: 40 }] });
+await must("unwrap_uv", { name: "placa", method: "box" });
+await must("set_image", { name: "placa", path: resolve("out/juntos.png") });
+await must("set_collision", { names: ["cabo", "placa"] });
+await app.shoot("juntos-fina", { views: ["iso"], width: 700, height: 500 });
+await must("export_glb", { path: resolve("out/juntos-fina.glb") });
+await validate("out/juntos-fina.glb");
+await must("export_model", { path: resolve("out/juntos-fina.stl") });
+await must("add_shape", { name: "barro", shape: { type: "sphere", radius: 0.5, segments: 48 }, position: [0, 0.5, 4] });
+const stroke = { name: "barro", brush: "inflate", size: 0.3, strength: 1, points: [[0.5, 0.5, 4], [0.45, 0.7, 4]] };
+await must("set_modifiers", { name: "barro", modifiers: [{ type: "taper" }] });
+await app.mustFail("sculpt_strokes", { strokes: [stroke] }, "tem modificadores");
+await must("apply_modifiers", { name: "barro" });
+await must("shape_key", { name: "barro", op: "add", key: "incha", value: 0, moves: [{ center: [0.5, 0.5, 4], radius: 0.4, offset: [0.2, 0, 0] }] });
+await must("sculpt_strokes", { strokes: [stroke] });
+assert.match(await must("describe_scene", { target: "barro" }), /incha/);
+
 await client.close();
 console.log("ok: funções juntas na mesma peça");

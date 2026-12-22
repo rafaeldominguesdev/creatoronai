@@ -585,3 +585,24 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .export-opt > span { display: grid; gap: 1px; }
 .export-opt small { overflow: hidden; text-overflow: ellipsis; }
 .export-opt.off { opacity: 0.55; }
+
+/* Faca do modo de edição */
+.cut-bar button[aria-pressed="true"] { border-color: var(--accent-line); }
+.knife-line { position: absolute; left: 0; top: 0; z-index: 4; height: 0; border-top: 2px solid var(--accent); transform-origin: 0 0; pointer-events: none; }
+.knife-line[hidden] { display: none; }
+
+/* Pontos da curva */
+.curve-dots { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.curve-dot { position: absolute; left: 0; top: 0; width: 13px; height: 13px; padding: 0; border: 2px solid var(--bg-1); border-radius: 50%; background: var(--text); pointer-events: auto; cursor: grab; }
+.curve-dot:hover, .curve-dot.on { background: var(--accent); }
+.curve-dot.on { box-shadow: 0 0 0 2px var(--accent-line); }
+.curve-dot.arm { width: 9px; height: 9px; border-width: 1px; border-radius: 2px; }
+.text-area { width: 100%; box-sizing: border-box; resize: vertical; margin-bottom: 8px; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--bg-2); color: var(--text); font: 12.5px/1.4 inherit; font-family: inherit; user-select: text; }
+.text-area:focus { outline: none; border-color: var(--accent); }
+.curve-ops { display: flex; gap: 6px; margin-top: 8px; }
+.curve-ops .btn { flex: 1; justify-content: center; border-color: var(--line-strong); background: var(--bg-2); }
+.check + .op { margin-top: 8px; }
+.sculpt-label { padding: 0 4px 0 6px; color: var(--text-2); }
+.sel-bar button:disabled { opacity: 0.4; }
+#sculpt-bar input[type="range"] { width: 84px; }
+#sculpt-bar .paint-size + .paint-size { margin-left: 12px; }

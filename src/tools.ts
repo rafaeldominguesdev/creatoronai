@@ -45,19 +45,23 @@ import {
   find,
   simplifyMesh,
   smoothMesh,
+  sculptMesh,
   subdivideMesh,
   triangles,
 } from "./scene.js";
 import { EXTENSION, countPieces, openProject, projectStatus, resetProject, saveProject } from "./project.js";
 import { addPrefab, prefabKinds, prefabLabels } from "./prefabs.js";
 import { NIGHT, addLight, describeAmbient, setAmbient, updateLight } from "./lights.js";
+import { followCurves, repeatAlong } from "./along.js";
 import { scatter, type ScatterRecipe } from "./scatter.js";
 import { editTopology, meshTopology } from "./scene.js";
 import * as topo from "./topology.js";
+import * as fine from "./meshedit.js";
 import { addReadyAnimation, readyKinds, readyLabels, type ReadyKind } from "./animations.js";
 import { smartKinds, smartPresets } from "./smart-presets.js";
 import { makeSymmetric, mirrorCopy } from "./mirror.js";
 import { addStroke, strokesOf } from "./paint.js";
+import { brushes } from "./sculpt.js";
 import { combine } from "./boolean.js";
 import { importModel } from "./importer.js";
 import { applyAll, modifierList, setModifiers } from "./modifier-tools.js";
@@ -155,6 +159,30 @@ const shape = z.discriminatedUnion("type", [
       .max(400)
       .describe("Cortes em ordem, de uma ponta à outra. Cada corte é um anel de pontos [x,y,z]; todos com a mesma quantidade de pontos, começando do mesmo lado"),
   }),
+  z.object({
+    type: z.literal("curve"),
+    points: z.array(vec3).min(2).max(500).describe("Pontos [x,y,z] por onde a curva passa, em ordem. Em bezier: ponto, alça, alça, ponto..."),
+    mode: z.enum(["smooth", "bezier", "straight"]).default("smooth").describe("smooth passa macio por todos os pontos; bezier usa alças; straight liga com retas"),
+    radius: z.number().positive().default(0.05).describe("Raio da grossura; com profile, só o taper vale"),
+    taper: z.array(z.number().min(0)).min(1).nullish().describe("Grossura ao longo da curva, 1 = normal: um número por ponto, ou menos números esticados no comprimento ([1,0] = chifre que afina até a ponta)"),
+    closed: z.boolean().default(false).describe("Liga o fim no começo"),
+    profile: z.array(vec2).min(3).max(200).nullish().describe("Corte desenhado [x,y] em metros, em pé (y pra cima, x pra direita de quem anda na curva): trilho, moldura, calha. Sem ele, o corte é redondo"),
+    sides: z.number().int().min(3).max(64).default(10).describe("Lados do corte redondo"),
+    steps: z.number().int().min(1).max(64).default(10).describe("Divisões por trecho; onde a curva é reta elas somem sozinhas"),
+    ends: z.enum(["flat", "round", "open"]).default("flat").describe("Pontas: tampa reta, arredondada ou aberta (cano)"),
+    twist: z.number().default(0).describe("Graus de torção do começo ao fim"),
+  }),
+  z.object({
+    type: z.literal("text"),
+    text: z.string().min(1).describe("O que está escrito, com acentos; \\n quebra a linha"),
+    size: z.number().positive().default(0.3).describe("Altura da letra maiúscula em metros"),
+    depth: z.number().positive().default(0.06).describe("Espessura"),
+    bevel: z.number().min(0).default(0).describe("Chanfro da borda em metros (até uns 4% de size)"),
+    weight: z.enum(["regular", "bold"]).default("bold"),
+    align: z.enum(["left", "center", "right"]).default("center"),
+    spacing: z.number().default(0).describe("Espaço a mais entre as letras, em metros"),
+    detail: z.number().int().min(1).max(12).default(3).describe("Pedaços por curva da letra: mais = mais liso e mais pesado"),
+  }),
 ]);
 
 const color6 = z.string().regex(/^#[0-9a-fA-F]{6}$/, "cor em hex, ex.: #d9a27c");
@@ -170,6 +198,8 @@ const shapeNames: Record<string, string> = {
   lathe: "torno",
   loft: "pele",
   plane: "plano",
+  curve: "curva",
+  text: "texto",
 };
 
 export interface RenderRequest {
@@ -261,9 +291,9 @@ export function createToolbox(hooks: Hooks): Toolbox {
     .describe("Seu nome, só se várias IAs estão modelando juntas (ex.: 'Claude 2'). Cada nome ganha a sua seta na janela.");
 
   function summarize(name: string, args: any, out?: unknown): string {
-    const created = typeof out === "string" ? /^(?:Grupo |Osso |Criado )?"([^"]+)"/.exec(out)?.[1] : undefined;
-    const named = name.startsWith("add_") || ["duplicate_object", "scatter", "import_model"].includes(name) || (name === "mirror" && args?.mode !== "symmetric");
-    const target = (named ? created : undefined) ?? args?.name ?? (name === "scatter" ? args?.replace ?? "" : args?.target) ?? args?.newName ?? args?.path ?? (name === "set_collision" ? args?.names?.join(", ") : name === "check_weight" ? "a cena" : "");
+    const created = typeof out === "string" ? /^(?:Grupo |Osso |Criado |Fila )?"([^"]+)"/.exec(out)?.[1] : undefined;
+    const named = name.startsWith("add_") || ["duplicate_object", "scatter", "import_model", "repeat_on_curve"].includes(name) || (name === "mirror" && args?.mode !== "symmetric");
+    const target = (named ? created : undefined) ?? args?.name ?? args?.strokes?.[0]?.name ?? (name === "scatter" ? args?.replace ?? "" : args?.target) ?? args?.newName ?? args?.path ?? (name === "set_collision" ? args?.names?.join(", ") : name === "check_weight" ? "a cena" : "");
     return target ? `${name} ${target}` : name;
   }
 
@@ -280,6 +310,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     const point = entry.kind === "change" ? checkpoint(summarize(name, args)) : null;
     try {
       const out = await entry.run(args);
+      if (entry.kind === "change") followCurves();
       if (entry.kind !== "read") hooks.changed(source);
       hooks.activity({ source, agent: args.agent, tool: name, summary: summarize(name, args, out), ok: true, at: Date.now() });
       return { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
@@ -308,6 +339,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "change",
     "Cria um objeto 3D. Tipos: box, sphere, cylinder, cone, torus, capsule, " +
       "extrude (contorno 2D com espessura, bom pra lâminas e placas), lathe (perfil girado, bom pra cabos, vasos, garrafas), loft (pele contínua por cima de vários cortes, bom pra forma orgânica e realista: cabeça, pescoço, membro, chifre, casco) " +
+      "curve (tubo que passa por uma lista de pontos, com grossura que varia, pra cabo, cipó, trilho, chifre, moldura) " +
+      "text (letras com espessura e acento, viradas pra +Z, base em y=0: placa, título, número de porta) " +
       "e plane (chão deitado com divisões, bom pra terreno e piso). " +
       "Pra peça inclinada ou ligando dois pontos (corda, viga, galho, lenha), use from e to em vez de calcular ângulo. " +
       "Sem name, ganha um nome livre tipo 'caixa.001'.",
@@ -594,6 +627,44 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
   );
 
+  define(
+    "sculpt_strokes",
+    "change",
+    "Esculpe a malha com pincel, como quem trabalha argila: rosto, músculo, pedra, dobra de pano, raiz. Só os pontos andam; o número de triângulos não muda, então subdivida antes o que for receber detalhe. " +
+      "brush: draw puxa pra fora na direção da superfície; inflate engorda cada ponto pra onde ele olha; smooth alisa; flatten aplaina; crease faz um sulco fino (invert faz uma crista); grab agarra o que está em volta do primeiro ponto e leva até o último. " +
+      "Cada traço é uma linha de pontos no mundo, em metros, grudados na superfície mais próxima; size é o raio. invert troca o sentido (draw e inflate afundam). mirror repete do outro lado do eixo da peça. " +
+      "Os traços são feitos na ordem. Trabalhe do grande pro pequeno e confira com render_view.",
+    {
+      strokes: z
+        .array(
+          z.object({
+            name: z.string().describe("Peça a esculpir"),
+            brush: z.enum(brushes).default("draw"),
+            points: z.array(vec3).min(1).max(5000).describe("Pontos do traço no mundo, em metros. No grab: de onde pega e até onde leva"),
+            size: z.number().positive().max(50).describe("Raio do pincel em metros"),
+            strength: z.number().min(0.01).max(1).default(0.5).describe("Força; no grab não muda nada"),
+            invert: z.boolean().optional(),
+            mirror: z.enum(["x", "y", "z"]).nullish().describe("Eixo da peça pra repetir igual do outro lado"),
+          }),
+        )
+        .min(1)
+        .max(200),
+    },
+    ({ strokes }) => {
+      const names = [...new Set(strokes.map((s) => s.name))];
+      const notes: string[] = [];
+      for (const n of names) {
+        const mine = strokes.filter((s) => s.name === n);
+        if (mine.some((s) => s.brush === "grab" && s.points.length < 2)) throw new Error("grab precisa de pelo menos 2 pontos: de onde pega e até onde leva");
+        const r = sculptMesh(n, mine);
+        notes.push(`"${n}" esculpida: ${r.moved.toLocaleString("pt-BR")} pontos mexidos.`);
+        if (r.missed.length) notes.push(`Não mexeram em nada os traços ${r.missed.map((i) => i + 1).join(", ")} de "${n}".`);
+        if (r.coarse) notes.push(`A malha de "${n}" é grossa pra este pincel (menos de 8 pontos por traço): subdivida antes ou use size maior.`);
+      }
+      return notes.join(" ");
+    },
+  );
+
   define("clear_paint", "change", "Tira toda a pintura feita com paint_strokes de uma peça, ou de todas as peças de um grupo.", { name: z.string() }, ({ name }) => {
     let n = 0;
     find(name).traverse((o) => {
@@ -607,9 +678,10 @@ export function createToolbox(hooks: Hooks): Toolbox {
 
   // Modo de edição: vértices (v), arestas (a-b) e faces (f) numerados, no espaço da peça.
   const fmt3 = (x: number, y: number, z: number) => `(${[x, y, z].map((n) => Math.round(n * 1000) / 1000).join(", ")})`;
-  const describeSelection = (t: topo.Topology, sel: topo.Selection) => {
-    if (sel.faces?.length) return `faces [${sel.faces.slice(0, 60).join(", ")}${sel.faces.length > 60 ? ", ..." : ""}]`;
-    if (sel.vertices?.length) return `vértices [${sel.vertices.slice(0, 60).join(", ")}${sel.vertices.length > 60 ? ", ..." : ""}]`;
+  const describeSelection = (t: topo.Topology, sel: topo.Selection, most = 60) => {
+    if (sel.faces?.length) return `faces [${sel.faces.slice(0, most).join(", ")}${sel.faces.length > most ? ", ..." : ""}]`;
+    if (sel.edges?.length) return `arestas [${sel.edges.slice(0, most).map(([a, b]) => `${a}-${b}`).join(", ")}${sel.edges.length > most ? ", ..." : ""}]`;
+    if (sel.vertices?.length) return `vértices [${sel.vertices.slice(0, most).join(", ")}${sel.vertices.length > most ? ", ..." : ""}]`;
     return "nada";
   };
 
@@ -627,9 +699,18 @@ export function createToolbox(hooks: Hooks): Toolbox {
       min: vec3.optional(),
       max: vec3.optional(),
       limit: z.number().int().min(1).max(2000).default(400),
+      expand: z.enum(fine.expandKinds).optional().describe("Em vez de listar a malha, responde só os números da seleção aumentada a partir de vertices, edges ou faces: loop, ring, face_loop, grow ou shrink"),
+      vertices: z.array(z.number().int()).optional(),
+      edges: z.array(z.tuple([z.number().int(), z.number().int()])).optional(),
+      faces: z.array(z.number().int()).optional(),
     },
-    ({ name, direction, angle, min, max, limit }) => {
+    ({ name, direction, angle, min, max, limit, expand, vertices, edges: from, faces: seed }) => {
       const { topology: t, mesh } = meshTopology(name);
+      if (expand) {
+        const sel = { vertices, edges: from as [number, number][] | undefined, faces: seed };
+        topo.checkSelection(t, sel);
+        return `"${name}", ${expand}: ${describeSelection(t, fine.expand(t, sel, expand), limit)}.`;
+      }
       const mods = activeMods(modsOf(mesh)).length;
       const dir = direction ? new THREE.Vector3(...direction).normalize() : null;
       const cos = Math.cos(THREE.MathUtils.degToRad(angle));
@@ -681,11 +762,17 @@ export function createToolbox(hooks: Hooks): Toolbox {
       "- loop_cut: corta o anel de quadrados que passa pela aresta (edges com 1 aresta), cuts = quantos cortes; com 1 corte, position (0 a 1) diz onde, medido a partir do primeiro vértice da aresta\n" +
       "- subdivide: divide só as faces escolhidas\n" +
       "- delete, merge (junta vértices no centro), fill (3 ou 4 vértices viram face), flip (vira a face)\n" +
+      "- knife: faca. Com point e normal, corta por um plano que atravessa a peça toda (ou só as faces escolhidas). Com line (dois pontos) e eye (de onde se olha), corta só por onde a linha passa, na frente; through true corta também atrás\n" +
+      "- connect: liga 2 vértices com uma aresta (na mesma face, ou em linha reta por cima das faces entre eles)\n" +
+      "- slide: as edges deslizam por cima das faces vizinhas; amount de -1 a 1 (o sinal escolhe o lado; 1 encosta na aresta de lá)\n" +
+      "- dissolve: some com arestas, vértices ou divisões entre faces, sem abrir buraco (delete abre)\n" +
+      "- bridge: ponte de faces entre 2 contornos: duas faces (abre um túnel entre elas) ou as edges de duas bordas abertas\n" +
       "- mirror: fica o lado keep ('+' ou '-') do eixo axis e copia pro outro, soldando no meio (simetria). Não precisa de seleção.\n" +
+      "expand aumenta a seleção antes da operação: loop (a linha de arestas inteira), ring (as arestas paralelas em volta), face_loop (a tira de faces que cruza a aresta), grow e shrink (um passo a mais ou a menos). Ex.: chanfrar a volta toda: op bevel, edges [[a,b]], expand loop.\n" +
       "A resposta traz o que fica selecionado depois (ex.: a tampa da extrusão), pra encadear. Os números mudam depois de operações que criam ou apagam geometria: use os da resposta ou rode get_mesh de novo.",
     {
       name: z.string(),
-      op: z.enum(["move", "rotate", "scale", "extrude", "inset", "bevel", "loop_cut", "subdivide", "delete", "merge", "fill", "flip", "mirror"]),
+      op: z.enum(["move", "rotate", "scale", "extrude", "inset", "bevel", "loop_cut", "subdivide", "delete", "merge", "fill", "flip", "knife", "connect", "slide", "dissolve", "bridge", "mirror"]),
       vertices: z.array(z.number().int()).optional(),
       edges: z.array(z.tuple([z.number().int(), z.number().int()])).optional(),
       faces: z.array(z.number().int()).optional(),
@@ -694,7 +781,13 @@ export function createToolbox(hooks: Hooks): Toolbox {
       factor: vec3.optional(),
       falloff: z.number().min(0).default(0),
       distance: z.number().optional(),
-      amount: z.number().min(0.01).max(0.99).optional(),
+      amount: z.number().min(-1).max(1).optional(),
+      expand: z.enum(fine.expandKinds).optional(),
+      point: vec3.optional().describe("knife: um ponto do plano, no espaço da peça"),
+      normal: vec3.optional().describe("knife: pra onde o plano olha, ex.: [0,1,0] corta deitado"),
+      line: z.tuple([vec3, vec3]).optional(),
+      eye: vec3.optional(),
+      through: z.boolean().default(false),
       width: z.number().positive().optional(),
       cuts: z.number().int().min(1).max(32).default(1),
       individual: z.boolean().default(false),
@@ -704,8 +797,9 @@ export function createToolbox(hooks: Hooks): Toolbox {
       keep: z.enum(["+", "-"]).default("+"),
     },
     async (a) => {
-      const sel: topo.Selection = { vertices: a.vertices, edges: a.edges as [number, number][] | undefined, faces: a.faces };
+      let sel: topo.Selection = { vertices: a.vertices, edges: a.edges as [number, number][] | undefined, faces: a.faces };
       const out = await editTopology(a.name, sel, (t) => {
+        if (a.expand) sel = fine.expand(t, sel, a.expand);
         switch (a.op) {
           case "move": {
             if (!a.offset) throw new Error("move precisa de offset");
@@ -727,6 +821,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
           case "extrude":
             return topo.extrude(t, sel, a.distance ?? 0.1, 1, a.individual, a.along_normals);
           case "inset":
+            if (a.amount !== undefined && !(a.amount >= 0.01 && a.amount <= 0.99)) throw new Error("No inset, amount vai de 0.01 a 0.99");
             return topo.inset(t, sel, a.amount ?? 0.25, a.individual);
           case "bevel":
             return topo.bevel(t, sel, a.width ?? 0.05);
@@ -745,6 +840,24 @@ export function createToolbox(hooks: Hooks): Toolbox {
             return topo.fill(t, sel);
           case "flip":
             return topo.flip(t, sel);
+          case "knife": {
+            const v = (p: number[]) => new THREE.Vector3(...(p as [number, number, number]));
+            if (a.line) {
+              if (!a.eye) throw new Error("Com line, mande eye: o ponto de onde se olha, fora da peça");
+              return fine.knife(t, sel, null, { a: v(a.line[0]), b: v(a.line[1]), eye: v(a.eye), through: a.through });
+            }
+            if (!a.point || !a.normal) throw new Error("knife precisa de point e normal (corte por um plano), ou de line e eye (corte por uma linha)");
+            return fine.knife(t, sel, { point: v(a.point), normal: v(a.normal) });
+          }
+          case "connect":
+            return fine.connect(t, sel);
+          case "slide":
+            if (!a.amount) throw new Error("slide precisa de amount, de -1 a 1");
+            return fine.slide(t, sel, a.amount);
+          case "dissolve":
+            return fine.dissolve(t, sel);
+          case "bridge":
+            return fine.bridge(t, sel);
           case "mirror":
             return topo.mirror(t, a.axis, a.keep);
         }
@@ -837,6 +950,30 @@ export function createToolbox(hooks: Hooks): Toolbox {
       if (night === undefined && level === undefined) throw new Error("Diga night (true ou false) ou level (0 a 1)");
       setAmbient(level ?? (night ? NIGHT : 1));
       return describeAmbient() || "Ambiente de dia, o normal.";
+    },
+  );
+
+  define(
+    "repeat_on_curve",
+    "change",
+    "Repete um objeto ao longo de uma curva (add_shape type curve): postes e tábuas de cerca, corrente, dormentes de trilho, lâmpadas num fio. " +
+      "Faz um grupo com a fila; o original vira o primeiro e as cópias dividem a mesma malha. Se a curva ou o original mudar, a fila se refaz sozinha. " +
+      "Pra mudar a fila, chame de novo com o nome do grupo e só o que muda. A curva pode ser apagada depois.",
+    {
+      name: z.string().describe("Objeto ou grupo a repetir (o giro dele é trocado pelo da curva), ou uma fila já feita"),
+      curve: z.string().optional().describe("Nome da curva a seguir"),
+      count: z.number().int().min(1).max(2000).optional().describe("Quantas peças (com between, quantos vãos)"),
+      spacing: z.number().positive().optional().describe("Ou a distância entre elas em metros, ajustada pra fechar certinho no fim"),
+      axis: z.enum(["x", "y", "z"]).optional().describe("Lado da peça que aponta pra frente da curva (padrão z; com between, o mais comprido)"),
+      between: z.boolean().optional().describe("Uma peça em cada vão, esticada de um ponto ao outro: a tábua entre dois postes"),
+      upright: z.boolean().optional().describe("true (padrão) fica em pé mesmo em curva inclinada; false acompanha a inclinação (corrente, dormente)"),
+      turn: z.number().optional().describe("Graus que cada peça gira a mais que a anterior (elo de corrente: 90 com upright false)"),
+      offset: vec2.optional().describe("Desvio da curva em metros [pra direita, pra cima]"),
+      newName: z.string().optional().describe("Nome do grupo novo"),
+    },
+    ({ name, curve, count, spacing, axis, between, upright, turn, offset, newName }) => {
+      const r = repeatAlong({ name, curve, count, spacing, axis, between, upright, turn, offset, newName });
+      return `Fila "${r.name}" com ${r.count} peça(s) ${r.again ? "refeita" : `ao longo de "${curve}"`}.`;
     },
   );
 

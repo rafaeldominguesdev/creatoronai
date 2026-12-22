@@ -4,6 +4,8 @@ import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js
 import { centerVerts, faceRings, topology, type Topology } from "../topology.js";
 import type { ToolResult } from "./viewer.js";
 import { icon } from "./icons.js";
+import { createEditTools } from "./edit-tools.js";
+import { softWeights } from "../meshedit.js";
 import { shown, stored, unitTag } from "./settings.js";
 import { showSource } from "./modifiers-panel.js";
 
@@ -35,6 +37,7 @@ export interface EditCtx {
   xray(): boolean;
   changed(): void;
   seam(name: string, edges: [number, number][], mode: "add" | "remove"): Promise<void>;
+  redraw(): void;
 }
 
 const ACCENT = new THREE.Color("#ff5b1f");
@@ -346,7 +349,13 @@ export function createEditMode(ctx: EditCtx) {
     return best;
   }
 
-  function clickAt(x: number, y: number, shift: boolean) {
+  // Dois cliques ou Option+clique: a linha de arestas inteira (no modo face, a volta de faces).
+  function loopAt(x: number, y: number) {
+    tools.more(kind === "face" ? "face_loop" : "loop", x, y);
+  }
+
+  function clickAt(x: number, y: number, shift: boolean, alt = false) {
+    if (alt) return loopAt(x, y);
     const hit = pick(x, y);
     if (hit === null) {
       if (!shift) clearSel();
@@ -400,6 +409,7 @@ export function createEditMode(ctx: EditCtx) {
     if (!active) return;
     if (ownsGizmo()) ctx.gizmo.detach();
     active = false;
+    tools.exit();
     restore?.();
     restore = null;
     ctx.orbit.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
@@ -446,12 +456,13 @@ export function createEditMode(ctx: EditCtx) {
     overlay.matrix.copy(m.matrixWorld);
     const see = ctx.xray();
     for (const mat of [pointMat, dotMat, lineMat, fillMat]) mat.depthTest = !see;
+    tools.frame();
   }
 
   // Gizmo: preso num ponto vazio no centro da seleção, virado como a peça.
   const pivot = new THREE.Object3D();
   world.add(pivot);
-  let drag: { start: THREE.Matrix4; meshW: THREE.Matrix4; meshInv: THREE.Matrix4; orig: Float32Array; raw: Float32Array; verts: number[]; center: THREE.Vector3 } | null = null;
+  let drag: { start: THREE.Matrix4; meshW: THREE.Matrix4; meshInv: THREE.Matrix4; orig: Float32Array; raw: Float32Array; verts: number[]; weights: Map<number, number>; center: THREE.Vector3 } | null = null;
   const ownsGizmo = () => ctx.gizmo.object === pivot;
 
   function localCenter(vs: Iterable<number>) {
@@ -519,13 +530,15 @@ export function createEditMode(ctx: EditCtx) {
     m.updateWorldMatrix(true, false);
     pivot.updateMatrixWorld(true);
     const vs = selectedVerts();
+    const weights = softWeights(wpos, vs, tools.softRadius);
     drag = {
       start: pivot.matrixWorld.clone(),
       meshW: m.matrixWorld.clone(),
       meshInv: m.matrixWorld.clone().invert(),
       orig: wpos.slice(),
       raw: (m.geometry.getAttribute("position").array as Float32Array).slice(),
-      verts: [...vs],
+      verts: [...weights.keys()],
+      weights,
       center: localCenter(vs),
     };
   }
@@ -533,7 +546,8 @@ export function createEditMode(ctx: EditCtx) {
   function dragMove() {
     if (!drag) return;
     const l = dragLocal();
-    applyPositions((_, p) => p.applyMatrix4(l));
+    const q = new THREE.Vector3();
+    applyPositions((v, p) => p.lerp(q.copy(p).applyMatrix4(l), drag!.weights.get(v)!));
   }
 
   const r4 = (n: number) => Math.round(n * 1e4) / 1e4;
@@ -558,6 +572,12 @@ export function createEditMode(ctx: EditCtx) {
       const f = scl.toArray().map(r4);
       if (f.some((a) => Math.abs(a - 1) > 1e-4)) args = { op: "scale", factor: f };
     }
+    if (args && tools.softRadius) args.falloff = tools.softRadius;
+    await commitDrag(args);
+  }
+
+  async function commitDrag(args: Record<string, unknown> | null) {
+    if (!drag) return;
     const undo = drag;
     drag = null;
     const ok = args ? await runEdit({ ...selArgs(), ...args }) : false;
@@ -715,6 +735,41 @@ export function createEditMode(ctx: EditCtx) {
     },
   };
 
+  const tools = createEditTools({
+    dom,
+    camera,
+    world,
+    mesh,
+    topo: () => topo,
+    selection: () => ({ vertices: kind === "vert" ? [...sel.verts] : [], edges: kind === "edge" ? [...sel.edges].map(unkey) : [], faces: kind === "face" ? [...sel.faces] : [] }),
+    setSelection(s) {
+      clearSel();
+      if (s.edges && kind === "edge") for (const [a, b] of s.edges) sel.edges.add(ekey(a, b));
+      else if (s.faces) setFromFaces(s.faces);
+      else setFromVerts(new Set([...(s.vertices ?? []), ...(s.edges ?? []).flat()]), true);
+      selectionChanged();
+    },
+    pickEdge: (x, y) => {
+      const k = pick(x, y, "edge");
+      return typeof k === "string" ? unkey(k) : null;
+    },
+    center: () => {
+      const vs = selectedVerts();
+      return vs.size ? localCenter(vs) : null;
+    },
+    run: (args) => runEdit(args),
+    preview(moves) {
+      if (!drag) dragStart();
+      if (!drag) return;
+      drag.verts = [...moves.keys()];
+      applyPositions((v, p) => p.copy(moves.get(v)!));
+    },
+    commit: (args) => commitDrag(args && { ...selArgs(), ...args }),
+    refresh: () => ctx.redraw(),
+    toast: (t, e) => ctx.toast(t, e),
+    translating: () => ctx.tool() === "translate",
+  });
+
   function menuItems(leave: () => void): MenuItem[] {
     const edgeSel = () => kind === "edge" && sel.edges.size > 0;
     return [
@@ -732,6 +787,8 @@ export function createEditMode(ctx: EditCtx) {
       { label: "Espelhar em X", icon: "mirror", run: () => void ops.mirror("x") },
       { label: "Espelhar em Y", icon: "mirror", run: () => void ops.mirror("y") },
       { label: "Espelhar em Z", icon: "mirror", run: () => void ops.mirror("z") },
+      { sep: true },
+      ...tools.menu(),
       { sep: true },
       { label: "Selecionar tudo ou nada", key: "A", run: () => selectAll() },
       { label: "Sair do modo de edição", key: "Tab", icon: "editMode", run: leave },
@@ -764,17 +821,18 @@ export function createEditMode(ctx: EditCtx) {
       opRow(lenField("e-width", "edit.width", "Largura", params.width, 0.01, 0), "e-bevel", "bevel", "Chanfrar", "⌃B") +
       opRow(field("e-cuts", "Cortes", params.cuts, 1, 1, "32"), "e-loopcut", "loopCut", "Corte em loop", "⌃R") +
       `<div class="ebtns">${btn("e-subdivide", "subdivide", "Subdividir")}${btn("e-merge", "merge", "Juntar", "M")}${btn("e-fill", "fill", "Preencher", "F")}${btn("e-flip", "flip", "Virar", "⇧N")}${btn("e-delete", "trash", "Apagar", "X", "danger")}</div>` +
-      `</div><div class="sec"><div class="sec-title">Costuras</div><div class="ebtns">${btn("e-seam", "cut", "Marcar costura")}${btn("e-unseam", "x", "Tirar costura")}</div>` +
+      `</div>${tools.html()}<div class="sec"><div class="sec-title">Costuras</div><div class="ebtns">${btn("e-seam", "cut", "Marcar costura")}${btn("e-unseam", "x", "Tirar costura")}</div>` +
       `<p class="note">Escolha arestas: a peça é cortada nelas pra abrir no plano e receber imagem. Ficam em laranja; o desenho aberto está na aba Material.</p>` +
       `</div><div class="sec"><div class="sec-title">Espelhar</div>` +
       `<div class="op"><div class="fields"><label>Fica o lado<select id="e-keep"><option value="+" ${params.keep === "+" ? "selected" : ""}>positivo (+)</option><option value="-" ${params.keep === "-" ? "selected" : ""}>negativo (−)</option></select></label></div>` +
       `<div class="ebtns mirror">${btn("e-mx", "mirror", "X")}${btn("e-my", "mirror", "Y")}${btn("e-mz", "mirror", "Z")}</div></div>` +
-      `<p class="note">Tab ou Esc sai. 1, 2 e 3 trocam vértice, aresta e face; A seleciona tudo. Corte em loop precisa de uma aresta selecionada (ou use ⌃R com o mouse em cima dela).</p>` +
+      `<p class="note">Tab ou Esc sai. 1, 2 e 3 trocam vértice, aresta e face; A seleciona tudo; dois cliques numa aresta pegam a linha inteira. Corte em loop precisa de uma aresta selecionada (ou use ⌃R com o mouse em cima dela).</p>` +
       `</div></div>`
     );
   }
 
   function wirePanel(root: HTMLElement) {
+    tools.wire(root);
     root.querySelectorAll<HTMLButtonElement>(".emodes [data-emode]").forEach((b) => b.addEventListener("click", () => setKind(b.dataset.emode as EditKind)));
     const num = (id: string, key: "distance" | "amount" | "width" | "cuts", lo: number, hi: number, int = false) => {
       const el = root.querySelector<HTMLInputElement>(`#${id}`);
@@ -836,6 +894,8 @@ export function createEditMode(ctx: EditCtx) {
     sceneChanged,
     frame,
     clickAt,
+    loopAt,
+    key: (e: KeyboardEvent) => tools.key(e),
     pointerDown,
     boxSelect,
     selectAll,
