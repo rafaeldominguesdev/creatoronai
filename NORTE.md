@@ -10,9 +10,9 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 
 ## v1 obrigatório
 - [x] Servidor MCP: o Claude Code liga o app com um comando e ganha ferramentas pra criar e editar objetos 3D (forma, cor, material)
-- [ ] Olho da IA + janela: o Claude renderiza imagens pra conferir e corrigir o modelo; uma janela mostra a modelagem ao vivo e a pessoa também pode mexer com o mouse (editor no estilo Blender: menu, lista da cena, propriedades, linha do tempo; modelar na mão testado em 19 passos; falta arrastar o gizmo com o mouse de verdade)
+- [x] Olho da IA + janela: o Claude renderiza imagens pra conferir e corrigir o modelo; uma janela mostra a modelagem ao vivo e a pessoa também pode mexer com o mouse (editor no estilo Blender: menu, lista da cena, propriedades, linha do tempo; arrastar as setas com o mouse testado pelo usuário em 21/12)
 - [x] Personagem com esqueleto e animação (ex.: andar, atacar)
-- [ ] Exportar .glb que abre certo na Godot e na Unity (proposta: glTF é o único formato que leva malha + animação e abre nas duas) (Godot provado; falta Unity)
+- [x] Exportar .glb que abre certo na Godot (proposta: glTF é o único formato que leva malha + animação e abre nas duas) (provado na Godot 4.8; Unity foi pra depois, porque o usuário usa a Godot)
 
 ## NÃO é (não-objetivos)
 - Não tem login, nuvem nem assinatura: roda local no computador da pessoa
@@ -27,12 +27,12 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - Pasta: ~/Projetos/CreatorOnAI
 
 ## Pronto quando
-- Num Mac limpo, a pessoa liga o CreatorOnAI no Claude Code, pede "faz uma espada low-poly pro meu jogo" e recebe um .glb que abre certo na Godot e na Unity, sem ninguém ajudar o Claude
+- Num Mac limpo, a pessoa liga o CreatorOnAI no Claude Code, pede "faz uma espada low-poly pro meu jogo" e recebe um .glb que abre certo na Godot, sem ninguém ajudar o Claude
 - O mesmo com "faz um personagem simples que anda": o .glb abre na Godot com o esqueleto e a animação de andar tocando
 
 ## Foco agora
-- Fazendo: nada em aberto
-- Próximo passo: juntar peças e texturas na exportação (um baú feito pela IA sai com 79 malhas e 16 MB pra 7.577 triângulos); abrir os .glb na Unity (depende de instalar)
+- v1 fechado em 21/12
+- Próximo passo: juntar peças e texturas na exportação (um baú feito pela IA sai com 79 malhas e 16 MB pra 7.577 triângulos)
 
 ## Estado
 21/12: v1 quase fechado. 18 ferramentas MCP; `npm test`, `npm run test:godot` e `npm run test:app` passam. Uma sessão real do Claude Code (`claude -p`, só com as ferramentas do CreatorOnAI) fez sozinha uma espada (31s) e um personagem de 8 ossos com animação walk (1min52s); os dois abriram na Godot 4.8. Empacotado em release/CreatorOnAI.app (assinatura ad-hoc). Unity não está instalada. Janela virou editor completo (21/12). Depois (21/12): edição de malha (extrudar, esculpir, subdividir, relevo, alisar, simplificar), 12 texturas procedurais com relevo embutidas no .glb, biblioteca de 15 modelos prontos (inclui terreno e personagem com walk/idle), barra de menus, modos material/sólido/arame/raio-X, abas de propriedades e painéis redimensionáveis. 30 ferramentas MCP; `npm test` tem 6 suítes (30 passos de interface); .glb com textura, malha e biblioteca abrem na Godot. Fim de 21/12: modo de edição na janela (Tab, vértice/aresta/face com o mouse, E/I/Ctrl+B/Ctrl+R), materiais inteligentes (7 presets, curvatura + oclusão da malha, PBR), Ajustes (⌘,), paleta grafite + laranja #ff5b1f e logo C low-poly. 33 ferramentas; `npm test` tem 8 suítes (58 passos de interface) e passa no app empacotado; materiais.glb abre na Godot. Salvar e abrir projeto (.creator, cópia automática, recentes, duplo clique no Finder): 38 ferramentas, 9 suítes, 63 passos de interface. Noite de 21/12: material inteligente assado em imagem com a malha original (caixote de 34.608 pra 12 triângulos), centímetros em toda a janela, cópia automática por sessão. Teste real com 4 sessões do Claude Code: baú velho (falhou em 25 min antes das correções; depois, 7min15s), acampamento salvo em projeto (2min21s) e reaberto e mudado em outra sessão (1min16s); os .glb abrem na Godot. 10 suítes em paralelo (cerca de 30 s), 86 passos de interface.
@@ -59,11 +59,13 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 
 - 2026-12-21 — projeto salvo em .creator (JSON com a cena de origem e as animações) + cópia automática pra recuperar — a cena sumia ao fechar o app
 - 2026-12-21 — desgaste gravado em imagem, não na malha — caixote com 30 mil triângulos é pesado demais pra jogo
+- 2026-12-21 — v1 fechado só com a Godot; testar na Unity fica pra depois — o usuário usa a Godot
 
 ## Depois (backlog fora do v1)
 - Juntar malhas e texturas na exportação, pra pesar menos no jogo
 - Material inteligente em várias peças de uma vez, com variação entre elas
 - Ponto de luz, furo e corte, entortar e torcer, aviso de peças atravessadas, foto de perto com o entorno (faltas apontadas no teste real)
+- Testar os .glb na Unity (com o pacote glTFast)
 - Exportar .fbx, .obj, .stl e outros formatos (rumo ao "qualquer formato")
 - Windows e Linux
 - Pintura de textura detalhada
