@@ -54,8 +54,8 @@ await must("combine", { name: "rampa", with: "degrau" });
 await check("rampa", 1 - 0.5 * 0.4, "rampa");
 
 // Cano oco com a mesma altura do furo, e dado com bolinhas.
-await must("add_shape", { name: "cano", shape: { type: "cylinder", radiusTop: 0.5, radiusBottom: 0.5, height: 2, segments: 32 }, position: [0, 1, 3], rotation: [0, 0, 40], color: "#7f8a94", metalness: 0.7, roughness: 0.4 });
-await must("add_shape", { name: "miolo", shape: { type: "cylinder", radiusTop: 0.4, radiusBottom: 0.4, height: 2, segments: 32 }, position: [0, 1, 3], rotation: [0, 0, 40] });
+await must("add_shape", { name: "cano", shape: { type: "cylinder", radiusTop: 0.5, radiusBottom: 0.5, height: 2, segments: 32 }, position: [0, 1, 3], rotation: [0, 0, -40], color: "#7f8a94", metalness: 0.7, roughness: 0.4 });
+await must("add_shape", { name: "miolo", shape: { type: "cylinder", radiusTop: 0.4, radiusBottom: 0.4, height: 2, segments: 32 }, position: [0, 1, 3], rotation: [0, 0, -40] });
 await must("combine", { name: "cano", with: "miolo" });
 await check("cano", (poly(32, 0.5) - poly(32, 0.4)) * 2, "cano");
 assert.equal(await faces("cano"), 66, "32 por fora, 32 por dentro e 2 anéis");
