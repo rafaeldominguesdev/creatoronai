@@ -1,3 +1,4 @@
+import pkg from "../package.json" with { type: "json" };
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z, type ZodRawShape } from "zod";
 import {
@@ -222,7 +223,7 @@ export interface Toolbox {
 
 export function createToolbox(hooks: Hooks): Toolbox {
   const server = new McpServer(
-    { name: "creatoronai", version: "0.2.0" },
+    { name: "creatoronai", version: pkg.version },
     {
       instructions:
         "Modelador 3D. Unidades em metros, Y pra cima, a frente olha pra +Z. " +

@@ -9,12 +9,22 @@
     "start": "electron dist/main.js",
     "dev": "npm run build && electron dist/main.js",
     "test:godot": "sh test/godot.sh",
-    "package": "npm run build && electron-packager . CreatorOnAI --platform=darwin --arch=arm64 --out=release --overwrite --icon=build/icon.icns --app-bundle-id=dev.creatoronai.app --extend-info=build/documento.plist --prune=false --ignore='^/(\\.claude|imagens|exemplos|node_modules|src|test|out|release|tsconfig.*|scripts|build/icon.iconset|\\.mcp\\.json|NORTE\\.md|README\\.en\\.md)' && codesign --force --deep -s - release/CreatorOnAI-darwin-arm64/CreatorOnAI.app",
+    "package": "npm run build && electron-packager . CreatorOnAI --platform=darwin --arch=arm64 --out=release --overwrite --icon=build/icon.icns --app-copyright='Copyright (c) 2026 Rafael Domingues. Licença MIT.' --app-bundle-id=dev.creatoronai.app --extend-info=build/documento.plist --prune=false --ignore='^/(\\.claude|\\.github|imagens|exemplos|node_modules|src|test|out|release|tsconfig.*|scripts|build/icon.iconset|\\.mcp\\.json|NORTE\\.md|README\\.en\\.md|CONTRIBUTING\\.md|SECURITY\\.md|CHANGELOG\\.md)' && codesign --force --deep -s - release/CreatorOnAI-darwin-arm64/CreatorOnAI.app",
     "test:app": "CREATORONAI_BIN=release/CreatorOnAI-darwin-arm64/CreatorOnAI.app/Contents/MacOS/CreatorOnAI node test/run.mjs",
     "icon": "electron scripts/make-icon.mjs"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "3d",
+    "modeler",
+    "mcp",
+    "claude-code",
+    "gamedev",
+    "godot",
+    "gltf",
+    "threejs",
+    "electron"
+  ],
+  "author": "Rafael Domingues",
   "license": "MIT",
   "type": "module",
   "dependencies": {
@@ -34,5 +44,15 @@
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"
   },
-  "productName": "CreatorOnAI"
+  "productName": "CreatorOnAI",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rafaeldominguesdev/creatoronai.git"
+  },
+  "homepage": "https://github.com/rafaeldominguesdev/creatoronai#readme",
+  "bugs": "https://github.com/rafaeldominguesdev/creatoronai/issues",
+  "engines": {
+    "node": ">=22"
+  }
 }
