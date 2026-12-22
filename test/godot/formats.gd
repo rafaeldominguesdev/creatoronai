@@ -82,6 +82,9 @@ func measure(path: String) -> Dictionary:
 	for p in find_all(root, "AnimationPlayer", []):
 		for name in p.get_animation_list():
 			var length: float = p.get_animation(name).length
+			# O que a animação anterior mexeu não pode sobrar nesta.
+			for s in skels:
+				s.reset_bone_poses()
 			p.play(name)
 			var poses := []
 			for part in [0.0, 0.3, 0.6]:
@@ -158,7 +161,12 @@ func _init():
 		for i in 3:
 			worst = maxf(worst, far(a.anims[k][1][i], b.anims[k][1][i]))
 	if worst > 0.006:
-		print("  ossos se afastam ", worst, " m nas animações")
+		for k in a.anims:
+			for i in 3:
+				for n in a.anims[k][1][i]:
+					var d: float = a.anims[k][1][i][n].distance_to(b.anims[k][1][i].get(n, Vector3.INF))
+					if d > 0.006:
+						print("  ", k, " momento ", i, ", osso ", n, ": ", snappedf(d * 1000.0, 0.1), " mm")
 		ok = false
 	print("  ", a.tris, " triângulos, ", a.boxes.size(), " malhas, ", a.mats.size(), " materiais, ", a.lights.size(), " luzes, ", a.rest.size(), " ossos, ", a.anims.size(), " animações, maior diferença de pose ", snappedf(worst * 1000.0, 0.01), " mm")
 	print("OK fbx igual ao glb " if ok else "FALHA fbx ", base)

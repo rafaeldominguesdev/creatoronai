@@ -153,7 +153,6 @@ const euler = (q: THREE.Quaternion): [number, number, number] => {
   turn.setFromQuaternion(q, "ZYX");
   return [turn.x * DEG, turn.y * DEG, turn.z * DEG];
 };
-const quat = (e: number[], out: THREE.Quaternion) => out.setFromEuler(turn.set(e[0] / DEG, e[1] / DEG, e[2] / DEG, "ZYX"));
 
 // O mesmo giro tem dois jeitos de escrever e voltas inteiras de sobra: fica o mais perto do anterior.
 function near(e: [number, number, number], last: number[]): [number, number, number] {
@@ -164,33 +163,43 @@ function near(e: [number, number, number], last: number[]): [number, number, num
   return far(two) < far(one) - 1e-6 ? two : one;
 }
 
-// O .glb gira pelo caminho mais curto e o .fbx liga os ângulos em linha reta: onde os dois se afastam, entra mais um quadro.
-function rotationKeys(c: Channel): { times: number[]; values: number[][] } {
-  const at = (k: number) => new THREE.Quaternion().fromArray(c.values, k * 4).normalize();
-  const times: number[] = [c.times[0]];
-  const values: number[][] = [euler(at(0))];
-  const [mid, test] = [new THREE.Quaternion(), new THREE.Quaternion()];
-  for (let k = 1; k < c.times.length; k++) {
-    const [a, b, t0, t1] = [at(k - 1), at(k), c.times[k - 1], c.times[k]];
-    const fill = (u0: number, u1: number, depth: number) => {
-      const from = values[values.length - 1];
-      const to = near(euler(mid.slerpQuaternions(a, b, u1)), from);
-      if (!c.step && depth < 7) {
-        let worst = 0;
-        for (const f of [0.25, 0.5, 0.75]) {
-          quat(from.map((v, i) => v + (to[i] - v) * f), test);
-          worst = Math.max(worst, test.angleTo(mid.slerpQuaternions(a, b, u0 + (u1 - u0) * f)));
-        }
-        if (worst * DEG > 0.05) {
-          fill(u0, (u0 + u1) / 2, depth + 1);
-          fill((u0 + u1) / 2, u1, depth + 1);
-          return;
-        }
-      }
-      times.push(t0 + (t1 - t0) * u1);
-      values.push(to);
-    };
-    fill(0, 1, 0);
+// Os quadros de origem mais todos os de 1/30 de segundo, como o .glb chega na Godot: com poucos quadros,
+// a limpeza que ela faz ao importar come parte do movimento. De quebra, os ângulos seguem o mesmo caminho do .glb.
+const FPS = 30;
+function keyTimes(c: Channel): number[] {
+  const { times, values } = c;
+  const [first, last] = [times[0], times[times.length - 1]];
+  const size = values.length / times.length;
+  if (values.every((v, i) => Math.abs(v - values[i % size]) < 1e-6)) return times.length > 1 ? [first, last] : [first];
+  const all = Array.from(times);
+  if (!c.step) for (let f = Math.ceil(first * FPS); f / FPS < last; f++) all.push(f / FPS);
+  all.sort((x, y) => x - y);
+  return all.filter((t, i) => i === 0 || t - all[i - 1] > 1e-4);
+}
+
+function sampler(c: Channel): (t: number) => number[] {
+  const size = c.path === "rotation" ? 4 : 3;
+  const [a, b] = [new THREE.Quaternion(), new THREE.Quaternion()];
+  let k = 0;
+  return (t) => {
+    if (c.times[k] > t) k = 0;
+    while (k + 1 < c.times.length && c.times[k + 1] <= t) k++;
+    const next = Math.min(k + 1, c.times.length - 1);
+    const f = c.step || next === k ? 0 : Math.max(0, (t - c.times[k]) / (c.times[next] - c.times[k]));
+    if (size === 4) return a.fromArray(c.values, k * 4).normalize().slerp(b.fromArray(c.values, next * 4).normalize(), f).toArray();
+    return [0, 1, 2].map((i) => c.values[k * 3 + i] + (c.values[next * 3 + i] - c.values[k * 3 + i]) * f);
+  };
+}
+
+function channelKeys(c: Channel): { times: number[]; values: number[][] } {
+  const at = sampler(c);
+  const times = keyTimes(c);
+  if (c.path !== "rotation") return { times, values: times.map(at) };
+  const q = new THREE.Quaternion();
+  const values: number[][] = [];
+  for (const t of times) {
+    const e = euler(q.fromArray(at(t)));
+    values.push(values.length ? near(e, values[values.length - 1]) : e);
   }
   return { times, values };
 }
@@ -508,7 +517,7 @@ export async function writeFbx(model: Model, pics: MaterialPics[], base: string)
     for (const c of a.channels) {
       const target = nodeIds.get(c.node);
       if (target === undefined || !c.times.length) continue;
-      const keys = c.path === "rotation" ? rotationKeys(c) : { times: Array.from(c.times), values: Array.from(c.times, (_, k) => Array.from(c.values.subarray(k * 3, k * 3 + 3))) };
+      const keys = channelKeys(c);
       const [short, long] = { translation: ["T", "Lcl Translation"], rotation: ["R", "Lcl Rotation"], scale: ["S", "Lcl Scaling"] }[c.path];
       const node = next();
       objects.push(rec("AnimationCurveNode", [L(node), tag(short, "AnimCurveNode"), S("")], [props70(...["X", "Y", "Z"].map((x, k) => P.number(`d|${x}`, keys.values[0][k], "A")))]));
