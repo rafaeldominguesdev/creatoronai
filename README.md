@@ -10,11 +10,11 @@ Você pede "faz uma espada low-poly pro meu jogo". O Claude monta as peças, tir
 
 **Electron** &nbsp; · &nbsp; **three.js** &nbsp; · &nbsp; **TypeScript** &nbsp; · &nbsp; **MCP** &nbsp; · &nbsp; **glTF / .glb** &nbsp; · &nbsp; **macOS**
 
-[O projeto](#sobre-o-projeto) · [Como executar](#como-executar) · [Ferramentas](#ferramentas-que-o-claude-ganha) · [Atalhos](#atalhos) · [Testes](#testes)
+[O projeto](#sobre-o-projeto) · [Exemplo](#exemplo-espada-de-gelo) · [Como executar](#como-executar) · [Ferramentas](#ferramentas-que-o-claude-ganha) · [Atalhos](#atalhos) · [Testes](#testes)
 
-<img src="imagens/editor-vila.png" alt="Janela do CreatorOnAI com uma vila montada pela IA: terreno, casa, árvores, cerca, baú, tocha e personagem, com a lista da cena e as propriedades ao lado" width="100%">
+<img src="imagens/editor-espada.png" alt="Janela do CreatorOnAI com a espada de gelo aberta: guarda com duas cabeças de dragão, lâmina com runas, lista da cena e propriedades ao lado" width="100%">
 
-<sub>Vila montada pelo Claude com a biblioteca de modelos prontos, em dezembro de 2026.</sub>
+<sub>Espada de gelo modelada pelo Claude dentro do app, em dezembro de 2026.</sub>
 
 </div>
 
@@ -26,9 +26,27 @@ A IA tem 100% do controle. A janela não tem nenhum botão exclusivo da pessoa: 
 
 O app não depende do Blender nem de outro programa instalado. Não tem login, nuvem nem assinatura: roda no seu computador.
 
-## O que ele faz
+## Exemplo: espada de gelo
 
-<p align="center"><img src="imagens/cena-completa.png" alt="Floresta espalhada pelo app em volta de uma clareira, com personagem, tocha acesa e parede com porta e janela" width="760"></p>
+O pedido foi "faz uma espada de gelo, com detalhes 3D no estilo Game of Thrones", e depois "dragões mais realistas nas laterais, em alta qualidade". O desenho é original e tudo foi feito com as ferramentas do app, sem modelo pronto.
+
+<table>
+  <tr>
+    <td width="34%" rowspan="2"><img src="imagens/espada-inteira.png" alt="Espada de gelo inteira, de frente: lâmina de aço dentro do gelo, runas acesas, dragões na guarda e cristal na ponta do cabo" width="100%"></td>
+    <td width="66%"><img src="imagens/espada-guarda.png" alt="Guarda da espada com duas cabeças de dragão, cristais, pingentes de gelo e uma joia azul no centro" width="100%"></td>
+  </tr>
+  <tr>
+    <td width="66%"><img src="imagens/espada-dragao.png" alt="Cabeça de dragão de perto: escamas em relevo, olho de réptil, chifres com anéis, dentes e crista" width="100%"></td>
+  </tr>
+</table>
+
+| Versão | Triângulos | Malhas | Arquivo |
+| :--- | ---: | ---: | :--- |
+| Completa | 225.564 | 278 | [espada-de-gelo.glb](exemplos/espada-de-gelo.glb) (11 MB) |
+| Leve, pro jogo | 31.807 | 17 | [espada-de-gelo-leve.glb](exemplos/espada-de-gelo-leve.glb) (0,8 MB) |
+| Leve, pra editar no app | 31.807 | | [espada-de-gelo-leve.creator](exemplos/espada-de-gelo-leve.creator) (5,4 MB) |
+
+## O que ele faz
 
 | Recurso | O que você encontra |
 | :--- | :--- |
@@ -48,6 +66,14 @@ O app não depende do Blender nem de outro programa instalado. Não tem login, n
 
 <table>
   <tr>
+    <td width="50%"><img src="imagens/editor-cena.png" alt="Janela com uma clareira na floresta: árvores espalhadas, personagem, tocha acesa e parede com porta e janela furadas" width="100%"></td>
+    <td width="50%"><img src="imagens/editor-pessoa.png" alt="Personagem correndo na linha do tempo, com a aba Esqueleto e as animações prontas" width="100%"></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Cenário com árvores espalhadas, luz e parede furada</strong></td>
+    <td align="center"><strong>Personagem com pele que dobra e animações prontas</strong></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="imagens/duas-ias.png" alt="Duas IAs montando uma espada e um escudo, cada uma com a sua seta laranja e o nome" width="100%"></td>
     <td width="50%"><img src="imagens/texturas.png" alt="Doze peças com as texturas geradas pelo app: madeira, tábuas, pedra, tijolo, metal, grama, terra, areia, tecido, azulejo e xadrez" width="100%"></td>
   </tr>
@@ -57,11 +83,11 @@ O app não depende do Blender nem de outro programa instalado. Não tem login, n
   </tr>
   <tr>
     <td width="50%"><img src="imagens/biblioteca.png" alt="Os modelos prontos da biblioteca lado a lado: árvores, casa, cerca, baú, barril, espada, escudo e personagens" width="100%"></td>
-    <td width="50%"><img src="imagens/chanfro.png" alt="Caixa com todas as arestas chanfradas pelo modo de edição" width="100%"></td>
+    <td width="50%"><img src="imagens/editor-pintar.png" alt="Escudo azul de metal gasto com um anel amarelo e uma estrela branca pintados com o pincel do app" width="100%"></td>
   </tr>
   <tr>
     <td align="center"><strong>Biblioteca de modelos prontos</strong></td>
-    <td align="center"><strong>Chanfro em todas as arestas</strong></td>
+    <td align="center"><strong>Pintar com o mouse</strong></td>
   </tr>
 </table>
 
@@ -166,4 +192,4 @@ Os `.glb` passam pelo validador oficial do glTF. `CREATORONAI_HEADLESS=1` roda s
 
 ## Estado
 
-Funciona no Mac. Uma sessão real do Claude Code fez sozinha uma espada e um personagem andando, e os dois abriram na Godot. Ainda falta testar os arquivos na Unity e salvar e abrir projetos. A ideia original e as decisões ficam no [NORTE.md](NORTE.md).
+Funciona no Mac. Uma sessão real do Claude Code fez sozinha uma espada e um personagem andando, e os dois abriram na Godot. Ainda falta testar os arquivos na Unity. A ideia original e as decisões ficam no [NORTE.md](NORTE.md).
