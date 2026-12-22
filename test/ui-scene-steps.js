@@ -256,7 +256,7 @@
   $('#outliner [data-name="heroi"]').click();
   await wait(100);
   $('[data-ptabbtn="rig"]')?.click();
-  check("personagem tem a lista de animações prontas", document.querySelectorAll("#props [data-ready]").length === 8 && $('[data-ready="run"]').offsetParent);
+  check("personagem tem a lista de animações prontas", document.querySelectorAll("#props [data-ready]").length === 14 && $('[data-ready="run"]').offsetParent);
   $('[data-ready="run"]').click();
   await wait(600);
   check("clicar em Correr cria e toca", $("#tl-clip").value === "run" && $("#tl-play").getAttribute("aria-label") === "Pausar", $("#tl-clip").value);
