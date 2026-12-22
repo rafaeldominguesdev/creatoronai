@@ -35,6 +35,7 @@ import {
   addDetail,
   deformMesh,
   extrudeFaces,
+  find,
   simplifyMesh,
   smoothMesh,
   subdivideMesh,
@@ -42,6 +43,7 @@ import {
 } from "./scene.js";
 import { EXTENSION, countPieces, openProject, projectStatus, resetProject, saveProject } from "./project.js";
 import { addPrefab, prefabKinds, prefabLabels } from "./prefabs.js";
+import { scatter, type ScatterRecipe } from "./scatter.js";
 import { editTopology, meshTopology } from "./scene.js";
 import * as topo from "./topology.js";
 import { smartKinds, smartPresets } from "./smart-presets.js";
@@ -685,6 +687,60 @@ export function createToolbox(hooks: Hooks): Toolbox {
       if (args.face_to) faceTo(name, args.face_to as string | [number, number, number]);
       if (args.rest_on) restOn(name, args.rest_on);
       return `Criado "${name}" (${prefabLabels[args.kind]}).\n${describeChange(name)}`;
+    },
+  );
+
+  define(
+    "scatter",
+    "change",
+    "Espalha modelos pelo cenário: 30 árvores e 20 pedras em cima do terreno, por exemplo. Cada item apoia no relevo de verdade, " +
+      "não atravessa outro item nem nasce dentro do que já está na cena (casa, muro, outra leva). Tudo entra num grupo novo. " +
+      "Se não couber a quantidade pedida, põe o que coube e diz quantos. Diga em target qual é a superfície: sem ele, vale o chão plano em y=0. " +
+      "Pra trocar o resultado, chame com replace (nome do grupo) e outra seed: só replace e seed repetem o mesmo pedido, e o que mais você mandar muda. " +
+      "Os itens são peças normais: dá pra mover, apagar e editar cada um. Cópia de modelo com animação (baú, personagem) vem sem a animação.",
+    {
+      items: z
+        .array(z.object({ what: z.string().describe("Modelo da biblioteca (tree, pine, rock, bush, mushroom, house, crate...) ou o nome de um objeto que já está na cena"), count: z.number().int().min(1).max(500) }))
+        .min(1)
+        .max(12)
+        .optional()
+        .describe("O que espalhar e quantos de cada. Obrigatório, menos com replace"),
+      name: z.string().optional().describe("Nome do grupo, ex.: floresta"),
+      target: z.string().optional().describe("Peça ou grupo que serve de superfície (terreno, ilha, mesa); sem ele, o chão em y=0"),
+      center: vec2.optional().describe("Centro da área [x, z] no mundo (padrão: o meio da superfície)"),
+      radius: z.number().positive().optional().describe("Área redonda: raio em metros"),
+      size: vec2.optional().describe("Área retangular: [largura em X, fundo em Z]. Sem radius nem size, a superfície inteira"),
+      spacing: z.number().min(0).optional().describe("Espaço livre mínimo entre um item e outro, de borda a borda, em metros (padrão 0: podem quase encostar, e pedra cabe embaixo da copa da árvore)"),
+      size_variation: z.number().min(0).max(0.9).optional().describe("Quanto o tamanho varia: 0.2 = de 20% menor a 20% maior (padrão 0.2)"),
+      turn: z.number().min(0).max(360).optional().describe("Quanto o giro varia, em graus (padrão 360: cada um pra um lado; 0 = todos iguais)"),
+      max_slope: z.number().min(0).max(89).optional().describe("Inclinação máxima do terreno onde nasce algo, em graus (padrão 35)"),
+      align: z.boolean().optional().describe("Inclinar junto com o relevo. Sem ele, pedra, arbusto e cogumelo acompanham o chão e o resto fica de pé"),
+      clear: z
+        .array(z.union([z.object({ around: z.string().describe("Nome do objeto"), margin: z.number().min(0).default(1) }), z.object({ center: vec2, radius: z.number().positive() })]))
+        .optional()
+        .describe("Áreas pra deixar livres: em volta de um objeto (around e margin em metros) ou um círculo (center [x,z] e radius)"),
+      seed: z.number().int().optional().describe("Outra semente, outra distribuição (padrão 1)"),
+      replace: z.string().optional().describe("Grupo de um scatter anterior pra trocar por este"),
+    },
+    async ({ replace, name, seed, agent: _agent, ...asked }: any) => {
+      let old: (ScatterRecipe & { seed: number }) | undefined;
+      if (replace) {
+        old = find(replace).userData.scatter;
+        if (!old) throw new Error(`"${replace}" não foi feito com scatter`);
+        deleteObject(replace);
+      }
+      // Área nova no lugar da antiga, senão o raio de antes venceria a largura de agora.
+      if (asked.radius && asked.size) throw new Error("Escolha uma área só: radius ou size");
+      const { seed: oldSeed, ...base } = old ?? ({ spacing: 0, size_variation: 0.2, turn: 360, max_slope: 35 } as ScatterRecipe & { seed: number });
+      if (asked.radius) delete base.size;
+      if (asked.size) delete base.radius;
+      const recipe: ScatterRecipe = { ...base, ...Object.fromEntries(Object.entries(asked).filter(([, v]) => v !== undefined)) };
+      if (!recipe.items?.length) throw new Error("Diga o que espalhar em items, ex.: [{ what: 'tree', count: 30 }]");
+      const r = await scatter(name ?? replace ?? freeName("espalhados"), recipe, seed ?? (old ? oldSeed + 1 : 1));
+      const total = r.placed.reduce((n, p) => n + p.got, 0);
+      const missing = r.placed.some((p) => p.got < p.wanted);
+      const tip = missing ? ` Não coube tudo: ${r.why.slope > r.why.busy ? "o relevo é inclinado demais em boa parte da área (max_slope)" : "a área está cheia (aumente a área ou diminua spacing)"}.` : "";
+      return `"${r.name}" criado com ${total} ${total === 1 ? "item" : "itens"}: ${r.placed.map((p) => (p.got < p.wanted ? `${p.got} de ${p.wanted} ${p.label}` : `${p.got} ${p.label}`)).join(", ")}.${tip}\n${describeChange(r.name)}`;
     },
   );
 

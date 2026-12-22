@@ -25,12 +25,15 @@ export function startRenderMode() {
       const root = loader.parse(scene as any);
       applyTextures(root);
       // Mapa de relevo precisa de tangentes; calculadas aqui, a Godot e a Unity mostram o mesmo relevo.
+      const ready = new Set<THREE.BufferGeometry>();
       root.traverse((o) => {
-        if (!(o instanceof THREE.Mesh)) return;
+        // Malha dividida por várias cópias só precisa ser preparada uma vez.
+        if (!(o instanceof THREE.Mesh) || ready.has(o.geometry)) return;
         const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.MeshStandardMaterial[];
         // Peça com UV própria: junta os vértices repetidos, que só pesam no arquivo (os triângulos não mudam).
         if (mats.some((m) => m.userData?.smart)) o.geometry = mergeVertices(o.geometry, 1e-6);
         const geo = o.geometry as THREE.BufferGeometry;
+        ready.add(geo);
         if (!mats.some((m) => m.normalMap) || !geo.getAttribute("uv") || !geo.getAttribute("normal")) return;
         if (!geo.index) geo.setIndex(Array.from({ length: geo.getAttribute("position").count }, (_, i) => i));
         geo.computeTangents();

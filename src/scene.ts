@@ -534,7 +534,7 @@ export function deleteObject(name: string): number {
   return count;
 }
 
-export function duplicateObject(opts: { name: string; newName: string } & Transform): THREE.Object3D {
+export function duplicateObject(opts: { name: string; newName: string; share?: boolean } & Transform): THREE.Object3D {
   const src = find(opts.name);
   assertFreeName(opts.newName);
   const copy = src.clone(true);
@@ -551,7 +551,8 @@ export function duplicateObject(opts: { name: string; newName: string } & Transf
       o.name = next;
     } else if (o === copy) renamed.set(opts.name, opts.newName);
     if (o instanceof THREE.Mesh) {
-      o.geometry = o.geometry.clone();
+      // share: a cópia usa a mesma malha. É seguro porque editar uma peça sempre cria uma malha nova pra ela.
+      if (!opts.share) o.geometry = o.geometry.clone();
       o.material = (o.material as THREE.Material).clone();
     }
   });
@@ -874,14 +875,17 @@ export function compile(forExport = false, light = false): THREE.Scene {
   }
   if (forExport) {
     for (const skeleton of skeletons.values()) mergeSkinned(out, skeleton);
+    shareMaterials(out);
     // Sem textura, as coordenadas de textura só pesam no arquivo.
+    const bare = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
     out.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;
       const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.Material[];
       if (!mats.some((m) => m.userData?.texture || m.userData?.smart)) {
         // Cópia: a malha é a mesma da cena de origem, que precisa continuar com as coordenadas.
-        o.geometry = o.geometry.clone();
-        o.geometry.deleteAttribute("uv");
+        const src = o.geometry;
+        if (!bare.has(src)) bare.set(src, src.clone().deleteAttribute("uv"));
+        o.geometry = bare.get(src)!;
       }
     });
   }
@@ -891,6 +895,24 @@ export function compile(forExport = false, light = false): THREE.Scene {
   }
   out.animations = [...animations.values()];
   return out;
+}
+
+// Cópias que dividem a malha dividem também o material igual: no arquivo, sai uma malha só pra todas.
+function shareMaterials(out: THREE.Object3D) {
+  const users = new Map<THREE.BufferGeometry, THREE.Mesh[]>();
+  out.traverse((o) => {
+    if (o instanceof THREE.Mesh && !Array.isArray(o.material) && !o.material.userData?.smart) users.set(o.geometry, [...(users.get(o.geometry) ?? []), o]);
+  });
+  const same = new Map<string, THREE.Material>();
+  for (const list of users.values()) {
+    if (list.length < 2) continue;
+    for (const mesh of list) {
+      const { uuid: _, ...look } = (mesh.material as THREE.Material).toJSON() as unknown as Record<string, unknown>;
+      const key = JSON.stringify(look);
+      if (!same.has(key)) same.set(key, mesh.material as THREE.Material);
+      mesh.material = same.get(key)!;
+    }
+  }
 }
 
 // Medidas numa pose da animação: o que a foto não mostra (pé no chão, peça atravessando outra).
