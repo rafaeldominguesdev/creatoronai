@@ -6,6 +6,8 @@
 
 **Um modelador 3D que o Claude Code usa sozinho, do começo ao fim.**
 
+**Português** · [English](README.en.md)
+
 Você pede "faz uma espada low-poly pro meu jogo". O Claude monta as peças, tira fotos pra conferir, corrige o que ficou errado e entrega um `.glb` que abre na Godot e na Unity. Enquanto isso, uma janela no estilo do Blender mostra tudo ao vivo, e você também pode modelar junto, na mão.
 
 **Electron** &nbsp; · &nbsp; **three.js** &nbsp; · &nbsp; **TypeScript** &nbsp; · &nbsp; **MCP** &nbsp; · &nbsp; **glTF / .glb** &nbsp; · &nbsp; **macOS**
