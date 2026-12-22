@@ -16,11 +16,36 @@ function parts(geo: THREE.BufferGeometry) {
 }
 
 const original = THREE.BufferGeometry.prototype.toJSON;
+const plain = THREE.BufferAttribute.prototype.toJSON;
+
+// Os números ficam em lista compacta (4 bytes cada) em vez de lista comum: menos memória e viagem mais rápida até a janela.
+function compact(geo: THREE.BufferGeometry): any {
+  THREE.BufferAttribute.prototype.toJSON = function (this: THREE.BufferAttribute) {
+    return { itemSize: this.itemSize, type: this.array.constructor.name, array: this.array.slice(), normalized: this.normalized };
+  } as unknown as typeof plain;
+  try {
+    const json = original.call(geo) as any;
+    if (json.data?.index && geo.index) json.data.index = { type: geo.index.array.constructor.name, array: geo.index.array.slice() };
+    return json;
+  } finally {
+    THREE.BufferAttribute.prototype.toJSON = plain;
+  }
+}
+
+// Pro arquivo .creator, que é texto: as listas compactas viram listas comuns.
+export function plainGeometries<T>(data: T): T {
+  const list = (data as any)?.geometries as any[] | undefined;
+  if (!list) return data;
+  const open = (a: any) => (a && ArrayBuffer.isView(a.array) ? { ...a, array: Array.from(a.array as Float32Array) } : a);
+  const all = (o: any) => o && Object.fromEntries(Object.entries(o).map(([k, a]) => [k, Array.isArray(a) ? a.map(open) : open(a)]));
+  const geometries = list.map((g) => (g.data ? { ...g, data: { ...g.data, attributes: all(g.data.attributes), ...(g.data.index ? { index: open(g.data.index) } : {}), ...(g.data.morphAttributes ? { morphAttributes: all(g.data.morphAttributes) } : {}) } } : g));
+  return { ...data, geometries };
+}
 THREE.BufferGeometry.prototype.toJSON = function (this: THREE.BufferGeometry) {
   const now = parts(this);
   const hit = cache.get(this);
   if (hit && hit.json.uuid === this.uuid && hit.attrs.length === now.attrs.length && hit.attrs.every((a, i) => a === now.attrs[i] && hit.versions[i] === now.versions[i])) return hit.json;
-  const json = original.call(this) as any;
+  const json = compact(this);
   cache.set(this, { ...now, json });
   return json;
 } as typeof original;

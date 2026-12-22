@@ -10,6 +10,37 @@ class SceneLoader extends THREE.ObjectLoader {
   geometry(uuid: string) {
     return this.last[uuid];
   }
+  private looks = new Map<string, THREE.Material>();
+  // Materiais de aparência igual viram um só, que continua o mesmo de uma cena pra outra:
+  // refazer e trocar milhares deles custava mais que o resto da cena.
+  parseMaterials(json: any, ...rest: any[]): any {
+    const fresh: any[] = [];
+    const same = new Map<string, string[]>();
+    for (const m of (json ?? []) as any[]) {
+      const own = m.userData;
+      if (m.type !== "MeshStandardMaterial" || own?.smart || own?.painted || own?.pictures) {
+        fresh.push(m);
+        continue;
+      }
+      const { uuid, ...look } = m;
+      const text = JSON.stringify(look);
+      const ids = same.get(text);
+      if (ids) ids.push(uuid);
+      else {
+        same.set(text, [uuid]);
+        if (!this.looks.has(text)) fresh.push(m);
+      }
+    }
+    const map = (super.parseMaterials as any)(fresh, ...rest) as Record<string, any>;
+    const looks = new Map<string, THREE.Material>();
+    for (const [text, ids] of same) {
+      const material = this.looks.get(text) ?? map[ids[0]];
+      looks.set(text, material);
+      for (const id of ids) map[id] = material;
+    }
+    this.looks = looks;
+    return map;
+  }
   parseGeometries(json: any, ...rest: any[]): any {
     const list = (json ?? []) as { uuid: string; known?: boolean }[];
     const map = (super.parseGeometries as any)(list.filter((g) => !g.known), ...rest) as Record<string, any>;

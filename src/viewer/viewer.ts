@@ -24,12 +24,12 @@ declare global {
       onStatus(fn: (s: { standalone: boolean; client: string | null; connectCmd: string }) => void): void;
       onSelect(fn: (name: string | null) => void): void;
       rendered(id: number, result: string[] | { error: string }): void;
-      onExport(fn: (req: { id: number; scene: unknown; light?: boolean }) => void): void;
+      onExport(fn: (req: { id: number; scene: unknown; light?: boolean; textures?: "png" | "webp"; textureSize?: number }) => void): void;
       exported(id: number, result: ArrayBuffer | { error: string }): void;
       invoke(tool: string, args: Record<string, unknown>): Promise<ToolResult>;
       onSelectAll(fn: () => void): void;
       setSelection(name: string | null): void;
-      exportDialog(light?: boolean): Promise<ToolResult | null>;
+      exportDialog(light?: boolean, extra?: { textures?: string; texture_size?: number }): Promise<ToolResult | null>;
       chooseModel(): Promise<string | null>;
       filePath(file: File): string;
       onImport(fn: () => void): void;

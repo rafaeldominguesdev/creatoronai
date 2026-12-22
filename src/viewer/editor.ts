@@ -7,6 +7,8 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { OutlinePass } from "three/examples/jsm/postprocessing/OutlinePass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { createFocus } from "./focus.js";
+import { createGamePanel } from "./game-panel.js";
+import { createIdle } from "./idle.js";
 import { createLightIcons, isLight, lightInfo, lightPanel, nightBox, wireLightPanel } from "./lights-view.js";
 import { createScatterPanel } from "./scatter-panel.js";
 import { personForm, wirePerson } from "./person-form.js";
@@ -103,6 +105,7 @@ export function startEditor() {
   host.appendChild(renderer.domElement);
   const stage = makeStage(renderer);
   const { world, content, grid } = stage;
+  world.matrixWorldAutoUpdate = false;
 
   // Fundo em degradê, mais claro em cima, como um estúdio.
   const bg = document.createElement("canvas");
@@ -137,6 +140,8 @@ export function startEditor() {
   composer.addPass(outline);
   composer.addPass(new OutputPass());
 
+  const idle = createIdle(renderer, camera, host);
+  (window as unknown as { __idle: unknown }).__idle = idle;
   const viewHelper = new ViewHelper(camera, renderer.domElement);
   viewHelper.center = orbit.target;
   renderer.autoClear = false;
@@ -268,6 +273,7 @@ export function startEditor() {
     selected = name && !many.length && obj(name) ? name : null;
     if (edit.active && selected !== edit.name) edit.exit();
     const o = obj(selected);
+    if (o instanceof THREE.Mesh) ownMaterial(o);
     // Em foco a peça fica limpa, sem contorno nem setas; escolher algo de fora leva o foco pra lá.
     if (focus.active && selected && focus.name !== null && selected !== focus.name && !focus.contains(selected)) focus.enter(selected);
     outline.selectedObjects = painter.active ? [] : several() && !focus.active ? targets() : o && !edit.active && !(focus.active && selected === focus.name) ? [o] : [];
@@ -638,6 +644,7 @@ export function startEditor() {
     applyTextures(content);
     stage.setAmbient((content.userData.ambient as number | undefined) ?? 1);
     applyShading();
+    idle.changed();
     edit.sceneChanged();
     bones?.removeFromParent();
     bones?.dispose();
@@ -664,6 +671,7 @@ export function startEditor() {
     renderHistory();
     renderCount();
     scatterPanel.render();
+    game.sceneChanged();
   });
 
   window.creator.onSelect((name) => select(name, true));
@@ -758,6 +766,15 @@ export function startEditor() {
       o.castShadow = shading !== "wire" && shading !== "xray" && !o.userData.glow;
     });
     document.querySelectorAll<HTMLButtonElement>("[data-shading]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.shading === shading)));
+  }
+  // Peças iguais dividem o material; a escolhida ganha o seu, pra mostrar a cor enquanto a pessoa arrasta sem pintar as outras.
+  function ownMaterial(o: THREE.Mesh) {
+    const { smart, painted, pictures } = realMats(o)[0].userData;
+    if (Array.isArray(o.material) || o.userData.ownMaterial || smart || painted || pictures) return;
+    const mine = (realMaterial.get(o) as THREE.Material).clone();
+    if (o.material === realMaterial.get(o)) o.material = mine;
+    realMaterial.set(o, mine);
+    o.userData.ownMaterial = true;
   }
   // O material de verdade da peça, mesmo com outro modo de visualização ligado.
   function realMats(o: THREE.Mesh): THREE.MeshStandardMaterial[] {
@@ -884,6 +901,7 @@ export function startEditor() {
 
     if (o instanceof THREE.Mesh) parts.push(cut.html());
     parts.push(mirrorHtml(o));
+    parts.push(game.html(o));
     const currentParent = (o.userData.source?.parent as string | undefined) ?? (o.parent === content ? "" : o.parent?.name ?? "");
     const parents = listNames((x) => !(x instanceof THREE.Mesh) || x === o.parent, o);
     parts.push(
@@ -1234,6 +1252,7 @@ export function startEditor() {
     parent.addEventListener("change", () => void run("update_object", { name: o.name, parent: parent.value }));
 
     wireMirror(o, run, select, toast);
+    game.wire(o);
     if (o instanceof THREE.Mesh) cut.wire(o.name);
     $("p-dup").addEventListener("click", duplicate);
     $("p-del").addEventListener("click", remove);
@@ -1437,6 +1456,18 @@ export function startEditor() {
   }
   const scatterPanel = createScatterPanel({ content, library, run, created: createdName, selected: () => obj(selected), select, look: (n) => focusOn(n), toast });
   $("lib-scatter").addEventListener("click", () => scatterPanel.open());
+  const game = createGamePanel({
+    content,
+    world,
+    run,
+    selected: () => obj(selected),
+    select,
+    look: (n) => focusOn(n),
+    toast,
+    redraw: () => idle.changed(),
+    opening: () => scatterPanel.close(),
+  });
+  $("btn-weight").addEventListener("click", () => (game.isOpen ? game.close() : game.open()));
   const importer = createImport({
     run,
     toast,
@@ -1489,6 +1520,7 @@ export function startEditor() {
       { label: "Trazer modelo…", key: "⌘I", icon: "upload", run: () => void importer.choose() },
       { label: "Exportar .glb…", key: "⌘E", icon: "download", run: () => void exportFile() },
       { label: "Exportar leve pro jogo…", icon: "download", run: () => void exportFile(true) },
+      { label: "Exportar leve, com imagem comprimida…", icon: "download", run: () => void exportFile(true, { textures: "webp" }) },
       { sep: true },
       { label: "Ajustes…", key: "⌘,", run: openSettings },
       ];
@@ -1532,6 +1564,7 @@ export function startEditor() {
       { label: "Relevo de pedra", icon: "wave", run: meshOp("add_detail", { amount: 0.04, frequency: 3, octaves: 5, seed: 1 }), enabled: () => Boolean(meshSel()) },
       { label: "Alisar", icon: "smooth", run: meshOp("smooth_mesh", { iterations: 3, strength: 0.5 }), enabled: () => Boolean(meshSel()) },
       { label: "Otimizar: tirar o que não aparece", icon: "simplify", run: () => void optimize() },
+      { label: "O que está pesado?", icon: "weight", run: () => game.open() },
       { label: "Simplificar pela metade", icon: "simplify", run: meshOp("simplify_mesh", { ratio: 0.5 }), enabled: () => Boolean(meshSel()) },
     ],
     view: [
@@ -1548,6 +1581,8 @@ export function startEditor() {
       { label: "Raio-X", icon: "xray", run: () => setShading("xray"), checked: () => shading === "xray" },
       { sep: true },
       { label: "Ossos", key: "B", icon: "bone", run: () => toggleBones(), checked: () => showBones },
+      { label: "Formas de colisão", run: () => game.toggleCollision(), checked: () => game.collision },
+      { label: "Como fica de longe", run: () => game.setFar(game.far ? 0 : 2), checked: () => game.far > 0 },
       { label: "Chão", icon: "grid", run: () => $("tool-grid").click(), checked: () => grid.visible },
       { label: "Noite", icon: "sun", run: () => setNight(!isNight()), checked: isNight },
     ],
@@ -1690,8 +1725,8 @@ export function startEditor() {
   $("empty-recover").addEventListener("click", () => void projectCmd("recover"));
   void window.creator.project("status");
 
-  async function exportFile(light = false) {
-    const res = await window.creator.exportDialog(light);
+  async function exportFile(light = false, extra?: { textures?: string; texture_size?: number }) {
+    const res = await window.creator.exportDialog(light, extra);
     if (!res) return;
     if (res.isError) toast(res.content[0]?.text ?? "Erro ao exportar", true);
     else toast(res.content[0]?.text ?? "Exportado");
@@ -1865,6 +1900,9 @@ export function startEditor() {
     smooth_mesh: "alisando",
     simplify_mesh: "simplificando",
     remove_hidden_faces: "otimizando",
+    check_weight: "pesando",
+    set_lod: "fazendo versões de longe de",
+    set_collision: "pondo colisão em",
     set_texture: "texturizando",
     set_smart_material: "pintando",
     add_prefab: "montando",
@@ -1994,6 +2032,9 @@ export function startEditor() {
     set_modifiers: "mudou os modificadores de",
     apply_modifiers: "aplicou os modificadores de",
     remove_hidden_faces: "otimizou",
+    check_weight: "pesou",
+    set_lod: "fez versões de longe de",
+    set_collision: "pôs colisão em",
     set_texture: "texturizou",
     set_smart_material: "aplicou material em",
     add_prefab: "montou",
@@ -2141,6 +2182,7 @@ export function startEditor() {
       if (focus.active) return focus.exit();
       closeMenu();
       if (scatterPanel.isOpen) return scatterPanel.close();
+      if (game.isOpen) return game.close();
       $("conn-pop").hidden = true;
       adding = false;
       return select(null);
@@ -2239,6 +2281,9 @@ export function startEditor() {
     orbit.update();
     lightIcons.frame();
     edit.frame();
+    if (!idle.needed(playing || gizmo.dragging || viewHelper.animating)) return;
+    // Uma vez por quadro basta: cada passada do desenho recalculava a posição de todas as peças.
+    world.updateMatrixWorld();
     renderer.clear();
     composer.render();
     viewHelper.render(renderer);

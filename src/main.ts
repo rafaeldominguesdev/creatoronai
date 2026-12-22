@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import { basename, dirname, join } from "node:path";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { appendFileSync, existsSync, fstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
+import { simplifyReady } from "./simplify.js";
+import { godotScene } from "./godot-scene.js";
+import { createToolbox, type Activity, type ExportExtra, type RenderRequest } from "./tools.js";
 import { countMeshes, exportSnapshot, find, historyState, lightStats, scene, snapshot, writeGlb } from "./scene.js";
 import { onlyNew } from "./geomcache.js";
 import { EXTENSION, countPieces, markDirty, onProjectStatus, projectData, projectStatus, writeRecovery } from "./project.js";
@@ -231,13 +233,30 @@ function openViewer() {
 
 let renderSeq = 0;
 
+// Malhas que a janela das fotos já tem. Se ela perder alguma, a cena vai inteira de novo.
+let sentToRenderer = new Map<string, unknown>();
 async function render(req: RenderRequest): Promise<string[]> {
+  try {
+    return await renderOnce(req);
+  } catch (err) {
+    if (!sentToRenderer.size) throw err;
+    sentToRenderer = new Map();
+    if (!/não chegou na janela/.test(String(err))) throw err;
+    return renderOnce(req);
+  }
+}
+
+async function renderOnce(req: RenderRequest): Promise<string[]> {
   if (req.target) find(req.target);
-  if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
+  if (!renderer || renderer.isDestroyed()) {
+    renderer = makeWindow("render", false);
+    sentToRenderer = new Map();
+  }
   await ready(renderer);
   const id = ++renderSeq;
   // Montar a cena trava o processo: vem antes do relógio, senão o prazo estoura sem a foto nem ter começado.
-  const data = snapshot();
+  const { data, sent } = onlyNew(snapshot(), sentToRenderer);
+  sentToRenderer = sent;
   const result = new Promise<string[]>((res, rej) => {
     const timer = setTimeout(() => rej(new Error("A foto passou de 60 segundos. Tente com target (uma peça ou grupo) e menos vistas, ou simplifique as malhas pesadas (describe_scene mostra os triângulos).")), 60000);
     ipcMain.once(`rendered:${id}`, (_e, pngs: string[] | { error: string }) => {
@@ -251,9 +270,10 @@ async function render(req: RenderRequest): Promise<string[]> {
 }
 
 // O .glb é montado na janela escondida, que desenha as texturas; aqui só grava o arquivo.
-async function exportGlb(path: string, light = false) {
+async function exportGlb(path: string, light = false, extra: ExportExtra = {}) {
   if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
   await ready(renderer);
+  await simplifyReady;
   const id = ++renderSeq;
   const compiled = exportSnapshot(light);
   const data = new Promise<ArrayBuffer>((res, rej) => {
@@ -265,10 +285,16 @@ async function exportGlb(path: string, light = false) {
       else rej(new Error(out.error));
     });
   });
-  renderer.webContents.send("export", { id, scene: compiled, light });
+  renderer.webContents.send("export", { id, scene: compiled, light, ...extra });
   const out = await data;
   if (light) lightStats.after = countMeshes(out);
-  return writeGlb(path, out);
+  const done = await writeGlb(path, out);
+  // Com níveis de longe, vai junto a cena da Godot que liga cada um na distância certa.
+  const scene = godotScene(out, basename(done.path));
+  if (!scene) return done;
+  const file = done.path.replace(/\.glb$/i, "") + ".tscn";
+  await writeFile(file, scene);
+  return { ...done, scene: file };
 }
 
 const toolbox = createToolbox({
@@ -399,7 +425,7 @@ async function projectCommand(cmd: string, arg?: string) {
 }
 ipcMain.handle("project", (_e, cmd: string, arg?: string) => projectCommand(cmd, arg));
 
-async function exportDialog(light = false) {
+async function exportDialog(light = false, extra: { textures?: string; texture_size?: number } = {}) {
   const win = parentWin();
   const opts = {
     title: "Exportar pra Godot e Unity",
@@ -408,9 +434,9 @@ async function exportDialog(light = false) {
   };
   const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
   if (res.canceled || !res.filePath) return null;
-  return toolbox.invoke("export_glb", { path: res.filePath, light }, "voce");
+  return toolbox.invoke("export_glb", { path: res.filePath, light, ...(extra.textures ? { textures: extra.textures } : {}), ...(extra.texture_size ? { texture_size: extra.texture_size } : {}) }, "voce");
 }
-ipcMain.handle("export-dialog", (_e, light?: boolean) => exportDialog(light === true));
+ipcMain.handle("export-dialog", (_e, light?: boolean, extra?: { textures?: string; texture_size?: number }) => exportDialog(light === true, extra));
 
 ipcMain.handle("choose-model", async () => {
   const win = parentWin();

@@ -32,6 +32,7 @@ const paths: Record<string, string> = {
   extrudeUp: '<path d="M4 20h16M7 20v-6h10v6"/><path d="M12 11V3M9 6l3-3 3 3"/>',
   wave: '<path d="M2 12c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/><path d="M2 18c2-3 4-3 6 0s4 3 6 0 4-3 6 0" opacity=".5"/>',
   smooth: '<path d="M3 17c3-8 6-10 9-10s6 2 9 10"/>',
+  weight: '<path d="M6 9h12l2.5 11h-17L6 9Z"/><circle cx="12" cy="6" r="2.6"/>',
   simplify: '<path d="M3 17 9 7l4 6 3-4 5 8Z"/>',
   pointer: '<path d="M4.04 4.69a.5.5 0 0 1 .65-.65l16 6.5a.5.5 0 0 1-.06.95l-6.13 1.58a2 2 0 0 0-1.43 1.43l-1.58 6.13a.5.5 0 0 1-.95.06z"/>',
   brush: '<path d="M9.5 14.5 19 5a2.1 2.1 0 0 0-3-3L6.5 11.5"/><path d="M7 13a4 4 0 0 0-4 4c0 1.500-1 2-1 2 1 1.500 3 2 4.500 2A4 4 0 0 0 10.500 17"/>',
