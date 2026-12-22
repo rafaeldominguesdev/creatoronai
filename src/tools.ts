@@ -26,6 +26,7 @@ import {
   describeScene,
   dropCheckpoint,
   duplicateObject,
+  copiedClips,
   repeatObject,
   restOn,
   faceTo,
@@ -59,6 +60,7 @@ import { makeSymmetric, mirrorCopy } from "./mirror.js";
 import { addStroke, strokesOf } from "./paint.js";
 import { combine } from "./boolean.js";
 import { importModel } from "./importer.js";
+import { defineAnimationTools } from "./tools-anim.js";
 import * as THREE from "three";
 
 // Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
@@ -229,6 +231,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
         "Modelador 3D. Unidades em metros, Y pra cima, a frente olha pra +Z. " +
         "Monte objetos com add_shape (formas prontas, extrude pra contornos, lathe pra peças giradas, loft pra forma orgânica) e agrupe com add_group. " +
         "Pra animar: crie ossos com add_bone (cada osso na junta, ex.: ombro), prenda as peças com bind_to_bone (peça rígida) ou bind_skin (pele que dobra) e crie add_animation com quadros-chave por osso, ou use add_ready_animation (andar, correr, pular, atacar...) num personagem com braços e pernas. " +
+        "Mão, pé ou cauda num lugar exato: pose_ik (veja antes o alcance com get_rig). Mexer numa animação pronta: edit_animation. Rosto: shape_key e as formas prontas da Pessoa. " +
         "Luzes: add_light, e set_ambient com night pra ver de noite. Muitas árvores ou pedras de uma vez: scatter. " +
         "Sempre confira com render_view (fotos) e describe_scene (medidas). " +
         "Uma pessoa pode estar modelando junto pela janela: releia a cena antes de mudar algo e use get_selection pra saber o que ela selecionou. " +
@@ -966,8 +969,9 @@ export function createToolbox(hooks: Hooks): Toolbox {
       }
       const newName = args.newName ?? freeName(args.name.replace(/\.\d{3}$/, ""));
       duplicateObject({ ...args, newName });
+      const moves = copiedClips.list.length ? ` As animações vieram junto: ${copiedClips.list.join(", ")}.` : "";
       if (args.rest_on) restOn(newName, args.rest_on);
-      return `"${newName}" criado a partir de "${args.name}".\n${describeChange(newName)}`;
+      return `"${newName}" criado a partir de "${args.name}".${moves}\n${describeChange(newName)}`;
     },
   );
 
@@ -977,7 +981,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "Espelha, com a malha refeita de verdade (faces pra fora, escala positiva). Dois usos: " +
       "mode 'copy' cria a cópia espelhada de um objeto, grupo ou osso do outro lado de um plano (braço esquerdo vira braço direito). " +
       "Nomes trocam de lado sozinhos (_esq/_dir, _e/_d, _l/_r, left/right, esquerda/direita); sem lado no nome, a cópia ganha _espelhado. " +
-      "Ossos e peças presas vão junto: osso copiado leva as peças dele, e peça presa num osso de lado prende no osso do outro lado (criado se faltar). Animação não é espelhada. " +
+      "Ossos e peças presas vão junto: osso copiado leva as peças dele, e peça presa num osso de lado prende no osso do outro lado (criado se faltar). A animação deles vai junto, espelhada. " +
       "mode 'symmetric' deixa uma peça igual dos dois lados: o lado keep manda, o outro é refeito e soldado no meio. " +
       "axis: x = esquerda e direita, y = cima e baixo, z = frente e trás.",
     {
@@ -1209,6 +1213,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     rotation: vec3.optional().describe("Rotação local do osso em graus (absoluta, não somada à de repouso)"),
     position: vec3.optional().describe("Posição local do osso"),
     scale: vec3.optional(),
+    shapes: z.record(z.string(), z.number().min(0).max(1)).optional().describe("Expressões e formas da peça ou do personagem inteiro, ex.: {\"sorrir\": 1}"),
   });
 
   define(
@@ -1254,6 +1259,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
     deleteAnimation(name);
     return `Animação "${name}" apagada.`;
   });
+
+  defineAnimationTools(define, keyframe.shape);
 
   define("undo", "history", "Desfaz a última mudança na cena, seja sua ou da pessoa na janela.", {}, () => `Desfeito: ${undo()}\n\n${describeScene()}`);
 

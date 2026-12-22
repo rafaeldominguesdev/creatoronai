@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { animations, buildGeometry, editMesh, facet, find, freeName, scene, type ShapeSpec, type Vec2, type Vec3 } from "./scene.js";
 import * as ops from "./meshops.js";
 import * as topo from "./topology.js";
+import { copyClips } from "./animedit.js";
+import { mirrorShapes } from "./shapes.js";
 import { mirrorStrokes, moveStrokes, strokesOf } from "./paint.js";
 
 // Espelhar sem escala negativa: a posição e o giro são refletidos, e quem vira do outro lado é a malha.
@@ -110,6 +112,7 @@ function mirrorMesh(mesh: THREE.Mesh, m: THREE.Matrix4, signs: THREE.Vector3 | n
   const geo = mirrorGeometry(mesh.geometry, m);
   mesh.geometry = geo;
   if (strokesOf(mesh).length) mesh.userData.paint = moveStrokes(strokesOf(mesh), m);
+  mirrorShapes(mesh, m, swapSides);
   mesh.material = (mesh.material as THREE.Material).clone();
   let spec = mesh.userData.spec as ShapeSpec | undefined;
   if (!spec) return;
@@ -312,13 +315,15 @@ export function mirrorCopy(opts: { name: string; axis: Axis; at?: number; newNam
   }
   for (const [from, copy] of pairs) if (from.userData.bone) copy.userData.bone = otherBone(from.userData.bone);
   // Pele que dobra: a cópia segue o esqueleto copiado junto.
-  for (const [from, copy] of pairs) if (from.userData.skin) copy.userData.skin = { ...from.userData.skin, root: renamed.get(from.userData.skin.root) ?? from.userData.skin.root };
+  for (const [from, copy] of pairs) if (from.userData.skin) copy.userData.skin = { ...from.userData.skin, root: renamed.get(from.userData.skin.root) ?? from.userData.skin.root, ...(from.userData.skin.bones ? { bones: from.userData.skin.bones.map((b: string) => renamed.get(b) ?? b) } : {}) };
 
   if (outside.length) notes.push(`Peças presas nesses ossos também foram espelhadas: ${outside.map((o) => renamed.get(o.name)).join(", ")}`);
   if (made.length) notes.push(`Ossos criados do outro lado: ${made.join(", ")}`);
-  const bones = [...tree].filter((o) => o instanceof THREE.Bone).map((o) => o.name);
-  const moving = [...animations.values()].filter((c) => c.tracks.some((t) => [...bones, ...made.map((n) => [...renamed].find(([, v]) => v === n)![0])].includes(t.name.split(".")[0])));
-  if (moving.length) notes.push(`A animação não é espelhada: em ${moving.map((c) => `"${c.name}"`).join(", ")} os ossos novos ficam parados. Refaça a animação incluindo eles`);
+  root.updateMatrixWorld(true);
+  // Osso do outro lado que já existia continua com a animação dele.
+  const fresh = new Set([...pairs.map(([, c]) => c.name), ...made]);
+  const clips = copyClips(new Map([...renamed].filter(([, to]) => fresh.has(to))), opts.name, rootName, { axis: AXES.indexOf(axis), frame: frame.getWorldQuaternion(new THREE.Quaternion()).invert() });
+  if (clips.length) notes.push(`A animação veio junto, espelhada: ${clips.join(", ")}`);
   return { name: rootName, at, where, notes };
 }
 

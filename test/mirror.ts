@@ -82,7 +82,7 @@ await must("add_animation", { name: "acena", duration: 1, tracks: [{ bone: "arm_
 out = await must("mirror", { name: "arm_l" });
 assert.match(out, /^"arm_r" criado/);
 assert.match(out, /manga_r, mao_r/);
-assert.match(out, /animação não é espelhada/);
+assert.match(out, /animação veio junto, espelhada/);
 get = await load();
 const inside = (n: string) => new THREE.Matrix4().copy(get("boneco").matrixWorld).invert().multiply(get(n).matrixWorld);
 for (const [l, r] of [["arm_l", "arm_r"], ["hand_l", "hand_r"]]) {
