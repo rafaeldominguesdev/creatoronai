@@ -62,14 +62,14 @@ await app.mustFail("recover_last_scene", {}, "Não há cena");
 
 // Fecha sem salvar: a cópia automática guarda a cena e a próxima sessão recupera.
 await app.must("add_shape", { name: "nao_salvo", shape: { type: "cone", radius: 0.3, height: 0.6 } });
-await new Promise((r) => setTimeout(r, 2600));
+await new Promise((r) => setTimeout(r, process.env.CI ? 9000 : 2600));
 await app.client.close();
 
 app = await connect();
 // Outra sessão aberta ao mesmo tempo, com a própria cena, não apaga a cópia da que fechou nem a de ninguém.
 const other = await connect();
 await other.must("add_shape", { name: "da_outra", shape: { type: "box" } });
-await new Promise((r) => setTimeout(r, 2600));
+await new Promise((r) => setTimeout(r, process.env.CI ? 9000 : 2600));
 assert.match(await app.must("recover_last_scene"), /Cena recuperada \(\d+ peças\)/);
 assert.match(await app.must("describe_scene"), /nao_salvo/);
 assert.match(await app.must("get_project"), /"Sem título" \(sem arquivo\), com alterações não salvas/);

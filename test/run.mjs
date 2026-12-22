@@ -1,4 +1,4 @@
-// Roda os conjuntos de teste em paralelo, quatro por vez. Cada um abre o próprio app, com pasta de dados própria.
+// Roda os conjuntos de teste em paralelo, quatro por vez (dois no GitHub). Cada um abre o próprio app, com pasta de dados própria.
 import { spawn } from "node:child_process";
 
 const suites = ["ui", "smart", "project", "prefabs", "scatter", "lights", "character", "skin", "ready", "person", "e2e", "mesh", "editmode", "textures", "usage", "mirror", "combine", "leve", "import", "paint", "modifiers"];
@@ -23,7 +23,7 @@ function run(name) {
 
 const queue = [...suites];
 await Promise.all(
-  Array.from({ length: 4 }, async () => {
+  Array.from({ length: process.env.CI ? 2 : 4 }, async () => {
     for (let s = queue.shift(); s; s = queue.shift()) await run(s);
   }),
 );

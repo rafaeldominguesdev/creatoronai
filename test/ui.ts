@@ -1,21 +1,25 @@
 // Abre o app sem IA, roda os passos dentro da janela e confere cada um. As duas metades rodam ao mesmo tempo.
 import { spawn } from "node:child_process";
 import { resolve, join } from "node:path";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 const bin = process.env.CREATORONAI_BIN;
+// Máquina lenta (a do GitHub): as esperas do roteiro esticam.
+const slow = process.env.CI ? 3 : 1;
 
 async function steps(file: string): Promise<{ ok: boolean; name: string; detail: string }[]> {
   // Pasta de dados própria: os ajustes que o teste muda não vazam pro app de quem roda.
   const userData = mkdtempSync(join(tmpdir(), "creatoronai-ui-"));
+  const script = join(userData, "roteiro.js");
+  writeFileSync(script, readFileSync(resolve(file), "utf8").replace("setTimeout(r, ms)", `setTimeout(r, ms * ${slow})`));
   const child = spawn(bin ?? "node_modules/.bin/electron", bin ? [] : ["dist/main.js"], {
     stdio: ["ignore", "ignore", "pipe"],
-    env: { ...process.env, CREATORONAI_UI_SCRIPT: resolve(file), CREATORONAI_VIEWER_HIDDEN: "1", CREATORONAI_USER_DATA: userData },
+    env: { ...process.env, CREATORONAI_UI_SCRIPT: script, CREATORONAI_VIEWER_HIDDEN: "1", CREATORONAI_USER_DATA: userData },
   });
   let err = "";
   child.stderr.on("data", (d) => (err += d));
-  const timer = setTimeout(() => child.kill(), 90000);
+  const timer = setTimeout(() => child.kill(), 90000 * slow);
   await new Promise((r) => child.on("exit", r));
   clearTimeout(timer);
   rmSync(userData, { recursive: true, force: true });
