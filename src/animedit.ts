@@ -181,11 +181,18 @@ export function editAnimation(a: EditArgs): string {
       let tip = "";
       if (loop && a.blend > 0 && !clip.tracks.every((t) => close(sample(t, 0), sample(t, clip.duration)))) {
         // Pra repetir sem pulo, o fim volta pra pose do começo.
+        const back = clip.duration - Math.min(a.blend, clip.duration / 2);
         for (const t of [...clip.tracks]) {
           const k = readKeys(clip, t);
           const first = sample(t, 0);
-          const ids = k.times.flatMap((x, i) => (x <= Math.max(clip.duration - a.blend, 0) + 1e-3 || (i === 0) ? [i] : []));
-          const n = pick(k, ids);
+          const n = pick(k, k.times.flatMap((x, i) => (x <= back + 1e-3 || i === 0 ? [i] : [])));
+          // Poucos quadros: a última pose não some, chega um pouco antes e daí volta.
+          if (!isDense(k) && k.times.length > n.times.length) {
+            const at = n.times.at(-1)! >= back - 1e-3 ? n.times.length - 1 : n.times.length;
+            n.times[at] = back;
+            n.values[at] = k.values.at(-1)!;
+            n.curves[at] = "smooth";
+          }
           n.times.push(clip.duration);
           n.values.push(first);
           n.curves.push("smooth");

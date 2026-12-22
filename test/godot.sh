@@ -24,5 +24,13 @@ case "$names" in
     echo "$skin" | grep -E "^(OK|FALHA|  |SCRIPT ERROR)"
     ;;
 esac
+# Animação: esqueleto, expressões mexendo a malha e repetição escolhida no app.
+if [ -f "$root/out/formas.glb" ]; then
+  cp "$root/out/formas.glb" "$dest/"
+  [ -f "$root/out/volta.glb" ] && cp "$root/out/volta.glb" "$dest/"
+  godot --headless --import >/dev/null 2>&1
+  anim=$(godot --headless --script res://anim.gd 2>&1) || code=1
+  echo "$anim" | grep -E "^(OK|FALHA|  |SCRIPT ERROR)"
+fi
 clean
 if [ $code -ne 0 ] || echo "$out" | grep -q "^FALHA"; then exit 1; fi

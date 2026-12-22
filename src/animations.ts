@@ -2,7 +2,8 @@
 // (frente +Z), com os pés guiados por alvos no chão, e só no fim vira giro de cada osso.
 import * as THREE from "three";
 import { readRig, roleNames, type LimbRole, type Rig, type Side } from "./humanoid.js";
-import { animations } from "./scene.js";
+import { addBlink } from "./faces.js";
+import { animations, scene } from "./scene.js";
 
 export const readyKinds = ["idle", "walk", "run", "jump", "attack", "hurt", "fall", "wave"] as const;
 export type ReadyKind = (typeof readyKinds)[number];
@@ -572,7 +573,9 @@ export function addReadyAnimation(opts: { root: string; kind: ReadyKind; name?: 
     name = `${(rig.root.parent?.name || rig.root.name).replace(/[^A-Za-z0-9_-]/g, "_")}_${opts.kind}`;
   }
   const replaced = animations.has(name);
-  animations.set(name, new THREE.AnimationClip(name, duration, tracks));
+  const clip = new THREE.AnimationClip(name, duration, tracks);
+  if (opts.kind === "idle" && rig.root.parent && rig.root.parent !== scene) addBlink(clip, rig.root.parent);
+  animations.set(name, clip);
   const scale = rig.root.parent ? rig.root.parent.getWorldScale(new THREE.Vector3()).y : 1;
   return { name, replaced, duration, missing, loop, ...(p.gait ? { travel: (p.gait.stride * solver.leg * scale) / duration } : {}) };
 }
