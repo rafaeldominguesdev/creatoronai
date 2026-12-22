@@ -45,6 +45,7 @@ import { addPrefab, prefabKinds, prefabLabels } from "./prefabs.js";
 import { editTopology, meshTopology } from "./scene.js";
 import * as topo from "./topology.js";
 import { smartKinds, smartPresets } from "./smart-presets.js";
+import { makeSymmetric, mirrorCopy } from "./mirror.js";
 import * as THREE from "three";
 
 // Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
@@ -229,7 +230,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
 
   function summarize(name: string, args: any, out?: unknown): string {
     const created = typeof out === "string" ? /^(?:Grupo |Osso |Criado )?"([^"]+)"/.exec(out)?.[1] : undefined;
-    const target = (name.startsWith("add_") || name === "duplicate_object" ? created : undefined) ?? args?.name ?? args?.target ?? args?.newName ?? args?.path ?? "";
+    const target = (name.startsWith("add_") || name === "duplicate_object" || (name === "mirror" && args?.mode !== "symmetric") ? created : undefined) ?? args?.name ?? args?.target ?? args?.newName ?? args?.path ?? "";
     return target ? `${name} ${target}` : name;
   }
 
@@ -757,6 +758,37 @@ export function createToolbox(hooks: Hooks): Toolbox {
       duplicateObject({ ...args, newName });
       if (args.rest_on) restOn(newName, args.rest_on);
       return `"${newName}" criado a partir de "${args.name}".\n${describeChange(newName)}`;
+    },
+  );
+
+  define(
+    "mirror",
+    "change",
+    "Espelha, com a malha refeita de verdade (faces pra fora, escala positiva). Dois usos: " +
+      "mode 'copy' cria a cópia espelhada de um objeto, grupo ou osso do outro lado de um plano (braço esquerdo vira braço direito). " +
+      "Nomes trocam de lado sozinhos (_esq/_dir, _e/_d, _l/_r, left/right, esquerda/direita); sem lado no nome, a cópia ganha _espelhado. " +
+      "Ossos e peças presas vão junto: osso copiado leva as peças dele, e peça presa num osso de lado prende no osso do outro lado (criado se faltar). Animação não é espelhada. " +
+      "mode 'symmetric' deixa uma peça igual dos dois lados: o lado keep manda, o outro é refeito e soldado no meio. " +
+      "axis: x = esquerda e direita, y = cima e baixo, z = frente e trás.",
+    {
+      name: z.string(),
+      mode: z.enum(["copy", "symmetric"]).default("copy"),
+      axis: z.enum(["x", "y", "z"]).default("x"),
+      at: z
+        .number()
+        .optional()
+        .describe("Onde fica o plano no eixo, em metros. Em copy, no espaço do grupo pai (padrão 0, o centro do grupo ou da cena; objeto que já está no meio ganha a cópia ao lado, e em y a cópia fica em cima). Em symmetric, no espaço da peça (padrão: o meio dela)"),
+      keep: z.enum(["+", "-"]).default("+").describe("Só em symmetric: lado que manda. Em x, + é a direita da foto de frente; em y, cima; em z, frente"),
+      newName: z.string().optional().describe("Só em copy: nome da cópia"),
+    },
+    async ({ name, mode, axis, at, keep, newName }) => {
+      if (mode === "symmetric") {
+        const r = await makeSymmetric({ name, axis, keep, at });
+        return `"${name}" ficou igual dos dois lados.${r.info}\n${describeChange(name)}`;
+      }
+      const r = mirrorCopy({ name, axis, at, newName });
+      const notes = r.notes.map((n) => `${n}.\n`).join("");
+      return `"${r.name}" criado: "${name}" espelhado em ${axis} = ${Math.round(r.at * 1000) / 1000}${r.where}.\n${notes}${describeChange(r.name)}`;
     },
   );
 

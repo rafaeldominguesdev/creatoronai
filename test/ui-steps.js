@@ -572,5 +572,22 @@
   await window.creator.invoke("undo", {});
   await wait(300);
 
+  // Espelhar pelo painel: a cópia sai do outro lado e a peça fica igual dos dois lados.
+  await window.creator.invoke("new_project", { discard: true });
+  await window.creator.invoke("add_shape", { name: "asa_esq", shape: { type: "box" }, position: [2, 0.5, 0] });
+  await wait(300);
+  document.querySelector('#outliner [data-name="asa_esq"]').click();
+  await wait(100);
+  $("#mir-copy").click();
+  await wait(400);
+  check("Copiar espelhado cria a asa do outro lado", /asa_dir \(box\) pos \[-2, 0\.5, 0\]/.test(await describe()) && $('.row.sel[data-name="asa_dir"]'));
+  await window.creator.invoke("extrude_faces", { name: "asa_dir", direction: [1, 0, 0], distance: 0.5 });
+  await wait(300);
+  $("#mir-keep").value = "+";
+  $("#mir-keep").dispatchEvent(new Event("change", { bubbles: true }));
+  $("#mir-same").click();
+  await wait(400);
+  check("Deixar igual dos dois lados", /asa_dir .*tamanho \[2, 1, 1\]/.test(await describe()), await describe());
+
   return checks;
 })();

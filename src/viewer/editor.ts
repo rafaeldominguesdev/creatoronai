@@ -11,6 +11,7 @@ import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
 import { applyTextures, textureKinds } from "./textures.js";
 import { createEditMode } from "./editmode.js";
+import { mirrorCopy, mirrorHtml, mirrorSame, wireMirror } from "./mirror-panel.js";
 import { fieldStep, isLength, openSettings, prefs, shown, startSettings, stored, unitTag, type Unit } from "./settings.js";
 import { smartKinds, smartPresets, type SmartSpec } from "../smart-presets.js";
 import type { Activity, ProjectInfo, ToolResult } from "./viewer.js";
@@ -668,6 +669,7 @@ export function startEditor() {
       }
     }
 
+    parts.push(mirrorHtml(o));
     const currentParent = (o.userData.source?.parent as string | undefined) ?? (o.parent === content ? "" : o.parent?.name ?? "");
     const parents = listNames((x) => !(x instanceof THREE.Mesh) || x === o.parent, o);
     parts.push(
@@ -1006,6 +1008,7 @@ export function startEditor() {
     const parent = $<HTMLSelectElement>("p-parent");
     parent.addEventListener("change", () => void run("update_object", { name: o.name, parent: parent.value }));
 
+    wireMirror(o, run, select, toast);
     $("p-dup").addEventListener("click", duplicate);
     $("p-del").addEventListener("click", remove);
   }
@@ -1232,6 +1235,11 @@ export function startEditor() {
       { label: "Mover", key: "G", icon: "move", run: () => setTool("translate"), checked: () => tool === "translate" },
       { label: "Girar", key: "R", icon: "rotate", run: () => setTool("rotate"), checked: () => tool === "rotate" },
       { label: "Escalar", key: "S", icon: "scale", run: () => setTool("scale"), checked: () => tool === "scale" },
+      { sep: true },
+      { label: "Copiar espelhado pro lado", icon: "mirror", run: () => void mirrorCopy(selected!, "x", run, select, toast), enabled: () => Boolean(obj(selected)) },
+      { label: "Copiar espelhado pra trás", icon: "mirror", run: () => void mirrorCopy(selected!, "z", run, select, toast), enabled: () => Boolean(obj(selected)) },
+      { label: "Copiar espelhado pra cima", icon: "mirror", run: () => void mirrorCopy(selected!, "y", run, select, toast), enabled: () => Boolean(obj(selected)) },
+      { label: "Deixar igual dos dois lados", icon: "mirror", run: () => void mirrorSame(selected!, "x", "+", run, toast), enabled: () => Boolean(meshSel()) },
       { sep: true },
       { label: "Enquadrar", key: "F", icon: "focus", run: () => focusOn(selected) },
       { label: "Modo foco (360°)", key: "/", icon: "turntable", run: toggleFocus, checked: () => focus.active },
@@ -1539,6 +1547,7 @@ export function startEditor() {
     update_object: "ajustando",
     update_shape: "mudando medidas de",
     duplicate_object: "duplicando",
+    mirror: "espelhando",
     transform_all: "mexendo na cena inteira",
     duplicate_all: "copiando tudo",
     delete_object: "apagando",
@@ -1644,6 +1653,7 @@ export function startEditor() {
     update_object: "mudou",
     update_shape: "mudou medidas de",
     duplicate_object: "duplicou",
+    mirror: "espelhou",
     transform_all: "mexeu na cena inteira",
     save_project: "salvou o projeto",
     open_project: "abriu o projeto",

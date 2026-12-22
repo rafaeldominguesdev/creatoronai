@@ -48,12 +48,14 @@ export function boxUV(geo: THREE.BufferGeometry) {
 }
 
 // Fecha a edição: facetado (cada face com a sua normal) ou liso, e refaz as coordenadas de textura.
-export function finalize(geo: THREE.BufferGeometry, flat: boolean): THREE.BufferGeometry {
+// crease = ângulo em graus a partir do qual a quina fica viva mesmo na peça lisa.
+export function finalize(geo: THREE.BufferGeometry, flat: boolean, crease = 180): THREE.BufferGeometry {
   let out = geo;
   out.deleteAttribute("normal");
   out.deleteAttribute("uv");
   if (flat && out.index) out = out.toNonIndexed();
-  out.computeVertexNormals();
+  if (!flat && crease < 180) out = creased(out, crease);
+  else out.computeVertexNormals();
   boxUV(out);
   out.computeBoundingBox();
   out.computeBoundingSphere();
@@ -313,4 +315,94 @@ export async function simplify(src: THREE.BufferGeometry, ratio: number): Promis
   if (remove <= 0) return geo;
   const out = await new SimplifyModifier().modify(geo, remove);
   return welded(out);
+}
+
+// Normais com quina viva: num vértice, só se misturam as faces que fazem menos que "angle" graus entre si.
+// Os triângulos continuam na mesma ordem.
+export function creased(src: THREE.BufferGeometry, angle: number): THREE.BufferGeometry {
+  const geo = welded(src);
+  const pos = geo.getAttribute("position");
+  const idx = geo.index!;
+  const cos = Math.cos(THREE.MathUtils.degToRad(angle));
+  const n = idx.count;
+  const normal = new Float64Array(n);
+  const weight = new Float64Array(n);
+  const around: number[][] = Array.from({ length: pos.count }, () => []);
+  const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const e = [new THREE.Vector3(), new THREE.Vector3()];
+  for (let t = 0; t < n; t += 3) {
+    for (let c = 0; c < 3; c++) v[c].fromBufferAttribute(pos, idx.getX(t + c));
+    e[0].subVectors(v[1], v[0]).cross(e[1].subVectors(v[2], v[0])).normalize().toArray(normal, t);
+    for (let c = 0; c < 3; c++) {
+      weight[t + c] = e[0].subVectors(v[(c + 1) % 3], v[c]).angleTo(e[1].subVectors(v[(c + 2) % 3], v[c])) || 0;
+      around[idx.getX(t + c)].push(t + c);
+    }
+  }
+  const [outPos, outNormal, index]: number[][] = [[], [], []];
+  const made = new Map<string, number>();
+  for (let i = 0; i < n; i++) {
+    const t = i - (i % 3);
+    let [x, y, z] = [0, 0, 0];
+    for (const j of around[idx.getX(i)]) {
+      const u = j - (j % 3);
+      if (u !== t && normal[t] * normal[u] + normal[t + 1] * normal[u + 1] + normal[t + 2] * normal[u + 2] < cos) continue;
+      x += normal[u] * weight[j];
+      y += normal[u + 1] * weight[j];
+      z += normal[u + 2] * weight[j];
+    }
+    const len = Math.hypot(x, y, z);
+    if (len > 0) [x, y, z] = [x / len, y / len, z / len];
+    else [x, y, z] = [normal[t], normal[t + 1], normal[t + 2]];
+    const key = `${idx.getX(i)},${Math.round(x * 1e4)},${Math.round(y * 1e4)},${Math.round(z * 1e4)}`;
+    let id = made.get(key);
+    if (id === undefined) {
+      made.set(key, (id = outPos.length / 3));
+      outPos.push(pos.getX(idx.getX(i)), pos.getY(idx.getX(i)), pos.getZ(idx.getX(i)));
+      outNormal.push(x, y, z);
+    }
+    index.push(id);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.Float32BufferAttribute(outPos, 3));
+  out.setAttribute("normal", new THREE.Float32BufferAttribute(outNormal, 3));
+  return out.setIndex(index);
+}
+
+// Descobre pelas normais a partir de que ângulo a peça tem quina viva (180 = lisa por inteiro).
+export function creaseOf(geo: THREE.BufferGeometry): number {
+  const pos = geo.getAttribute("position");
+  const nor = geo.getAttribute("normal");
+  const n = geo.index ? geo.index.count : pos.count;
+  const raw = (i: number) => (geo.index ? geo.index.getX(i) : i);
+  const ids = new Map<string, number>();
+  const id = (i: number) => {
+    const k = [pos.getX(i), pos.getY(i), pos.getZ(i)].map((c) => Math.round(c * 1e5)).join();
+    let v = ids.get(k);
+    if (v === undefined) ids.set(k, (v = ids.size));
+    return v;
+  };
+  const sides = new Map<string, { face: THREE.Vector3; a: THREE.Vector3; b: THREE.Vector3 }>();
+  const at = (i: number) => new THREE.Vector3().fromBufferAttribute(pos, raw(i));
+  const nAt = (i: number) => new THREE.Vector3().fromBufferAttribute(nor, raw(i));
+  let soft = 0;
+  let hard = 180;
+  for (let t = 0; t < n; t += 3) {
+    const v = [0, 1, 2].map((c) => id(raw(t + c)));
+    if (v[0] === v[1] || v[1] === v[2] || v[0] === v[2]) continue;
+    const face = at(t + 1).sub(at(t)).cross(at(t + 2).sub(at(t))).normalize();
+    for (let c = 0; c < 3; c++) {
+      const [i, j] = [c, (c + 1) % 3];
+      const other = sides.get(`${v[j]}_${v[i]}`);
+      if (!other) {
+        sides.set(`${v[i]}_${v[j]}`, { face, a: nAt(t + i), b: nAt(t + j) });
+        continue;
+      }
+      const angle = THREE.MathUtils.radToDeg(face.angleTo(other.face));
+      if (angle < 1) continue;
+      if (other.a.dot(nAt(t + j)) > 0.999 && other.b.dot(nAt(t + i)) > 0.999) soft = Math.max(soft, angle);
+      else hard = Math.min(hard, angle);
+    }
+  }
+  if (hard === 180) return 180;
+  return soft < hard ? Math.max((soft + hard) / 2, Math.min(35, hard - 0.5)) : soft + 0.5;
 }

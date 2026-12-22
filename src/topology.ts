@@ -565,28 +565,65 @@ export function loopCut(t: Topology, edge: [number, number], cuts = 1, position 
 }
 
 // Espelhar: fica a metade do lado escolhido e ela é copiada pro outro, soldando no meio (simetria de personagem).
-export function mirror(t: Topology, axis: "x" | "y" | "z", keep: "+" | "-" = "+"): EditResult {
+export function mirror(t: Topology, axis: "x" | "y" | "z", keep: "+" | "-" = "+", at = 0): EditResult {
   const ax = { x: 0, y: 1, z: 2 }[axis];
   const sign = keep === "+" ? 1 : -1;
-  const eps = 1e-4;
   const pos = t.pos.slice();
-  for (let i = 0; i < pos.length / 3; i++) if (Math.abs(pos[i * 3 + ax]) < eps) pos[i * 3 + ax] = 0;
-  const tris: number[] = [];
-  for (let tri = 0; tri < t.tris.length / 3; tri++) {
-    const vs = [t.tris[tri * 3], t.tris[tri * 3 + 1], t.tris[tri * 3 + 2]];
-    const c = vs.reduce((s, v) => s + pos[v * 3 + ax], 0) / 3;
-    if (c * sign >= -eps) tris.push(...vs);
+  const nv = pos.length / 3;
+  let [lo, hi] = [Infinity, -Infinity];
+  for (let i = 0; i < nv; i++) {
+    lo = Math.min(lo, pos[i * 3 + ax]);
+    hi = Math.max(hi, pos[i * 3 + ax]);
   }
-  if (!tris.length) throw new Error(`Não sobra nada do lado ${keep}${axis}`);
-  const n = pos.length / 3;
+  const eps = Math.min(1e-4, (hi - lo) * 1e-3);
+  // Lado de cada vértice: 1 fica, -1 sai, 0 está no plano.
+  const side: number[] = [];
+  for (let i = 0; i < nv; i++) {
+    const d = (pos[i * 3 + ax] - at) * sign;
+    side.push(Math.abs(d) <= eps ? 0 : Math.sign(d));
+    if (!side[i]) pos[i * 3 + ax] = at;
+  }
+  const cuts = new Map<string, number>();
+  const cut = (a: number, b: number) => {
+    const k = ekey(a, b);
+    let id = cuts.get(k);
+    if (id === undefined) {
+      const [p, q] = a < b ? [a, b] : [b, a];
+      const f = (at - pos[p * 3 + ax]) / (pos[q * 3 + ax] - pos[p * 3 + ax]);
+      id = pos.length / 3;
+      for (let c = 0; c < 3; c++) pos.push(c === ax ? at : pos[p * 3 + c] + (pos[q * 3 + c] - pos[p * 3 + c]) * f);
+      side.push(0);
+      cuts.set(k, id);
+    }
+    return id;
+  };
+  const tris: number[] = [];
+  const clip = (l: number[]) => {
+    const ring: number[] = [];
+    l.forEach((v, i) => {
+      const w = l[(i + 1) % l.length];
+      if (side[v] >= 0) ring.push(v);
+      if (side[v] * side[w] < 0) ring.push(cut(v, w));
+    });
+    for (let i = 1; i < ring.length - 1; i++) tris.push(ring[0], ring[i], ring[i + 1]);
+  };
+  for (let f = 0; f < t.faces.length; f++) {
+    const l = t.loops[f];
+    // Face em cima do plano ficaria presa dentro da peça.
+    if (!l.some((v) => side[v] > 0)) continue;
+    const own = t.faces[f].map((tri) => t.tris.slice(tri * 3, tri * 3 + 3));
+    if (l.every((v) => side[v] >= 0)) tris.push(...own.flat());
+    else clip(l);
+  }
+  if (!tris.length) throw new Error("Não sobra nada desse lado da peça. Escolha o outro lado");
   const copy = new Map<number, number>();
   const mirrored = (v: number) => {
-    if (pos[v * 3 + ax] === 0) return v;
+    if (side[v] === 0) return v;
     let id = copy.get(v);
     if (id === undefined) {
       id = pos.length / 3;
       const p = [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]];
-      p[ax] = -p[ax];
+      p[ax] = 2 * at - p[ax];
       pos.push(...p);
       copy.set(v, id);
     }
@@ -594,7 +631,6 @@ export function mirror(t: Topology, axis: "x" | "y" | "z", keep: "+" | "-" = "+"
   };
   const half = tris.length;
   for (let i = 0; i < half; i += 3) tris.push(mirrored(tris[i]), mirrored(tris[i + 2]), mirrored(tris[i + 1]));
-  void n;
   return { mesh: compact(pos, tris).mesh, info: `Espelhado no eixo ${axis.toUpperCase()}` };
 }
 

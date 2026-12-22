@@ -45,7 +45,7 @@ export const scene = new THREE.Scene();
 const deg = THREE.MathUtils.degToRad;
 const rad = THREE.MathUtils.radToDeg;
 
-function buildGeometry(shape: ShapeSpec): THREE.BufferGeometry {
+export function buildGeometry(shape: ShapeSpec): THREE.BufferGeometry {
   switch (shape.type) {
     case "box":
       return new THREE.BoxGeometry(shape.width, shape.height, shape.depth);
@@ -174,7 +174,7 @@ function setOpacity(mat: THREE.MeshStandardMaterial, opacity: number) {
 }
 
 // glTF não guarda "flat shading"; o jeito de o visual facetado chegar na engine é separar os vértices por face.
-function facet(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+export function facet(geo: THREE.BufferGeometry): THREE.BufferGeometry {
   const flat = geo.index ? geo.toNonIndexed() : geo;
   flat.computeVertexNormals();
   return flat;
@@ -221,10 +221,10 @@ export async function updateShape(name: string, changes: Record<string, unknown>
 }
 
 // Edição de malha: a peça deixa de ser forma paramétrica e passa a guardar a geometria editada.
-async function editMesh(name: string, run: (geo: THREE.BufferGeometry, mesh: THREE.Mesh) => THREE.BufferGeometry | Promise<THREE.BufferGeometry>): Promise<THREE.Mesh> {
+export async function editMesh(name: string, run: (geo: THREE.BufferGeometry, mesh: THREE.Mesh) => THREE.BufferGeometry | Promise<THREE.BufferGeometry>): Promise<THREE.Mesh> {
   const obj = find(name);
   if (!(obj instanceof THREE.Mesh)) throw new Error(`"${name}" não é uma peça com malha`);
-  const next = ops.finalize(await run(obj.geometry, obj), Boolean(obj.userData.flat));
+  const next = ops.finalize(await run(obj.geometry, obj), Boolean(obj.userData.flat), obj.userData.crease);
   obj.geometry.dispose();
   obj.geometry = next;
   if (obj.userData.spec) obj.userData.base = obj.userData.spec.type;
