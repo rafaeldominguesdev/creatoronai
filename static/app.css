@@ -454,7 +454,7 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .wp-notes b { grid-row: span 2; align-self: center; font-size: 22px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .wp-notes small { color: var(--text-3); }
 .wp-list { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; margin: 8px 0 0; color: var(--text-2); }
-.wp-list dd { margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.wp-list dd { margin: 0; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
 .wp-heavy button { position: relative; display: flex; width: 100%; justify-content: space-between; gap: 8px; padding: 5px 8px; margin-bottom: 2px; border: 0; border-radius: var(--r-1); background: var(--bg-2); color: var(--text-2); overflow: hidden; }
 .wp-heavy button:hover { color: var(--text); background: var(--bg-3); }
 .wp-heavy i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent-line); }

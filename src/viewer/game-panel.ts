@@ -186,7 +186,7 @@ export function createGamePanel(h: GameHooks) {
         ? ""
         : `<div class="prow"><span class="lbl">De longe</span><select class="sel" id="g-lod">${Array.from({ length: MAX_LEVELS + 1 }, (_, i) => `<option value="${i}" ${i === lod ? "selected" : ""}>${i ? `${i} ${i === 1 ? "versão mais leve" : "versões mais leves"}` : "Sempre igual"}</option>`).join("")}</select></div>`) +
       `<label class="check"><input type="checkbox" id="g-show" ${showCollision ? "checked" : ""}> Mostrar a colisão na tela</label>` +
-      (lod ? `<div class="prow"><span class="lbl">Ver como fica</span><select class="sel" id="g-far">${Array.from({ length: lod + 1 }, (_, i) => `<option value="${i}" ${i === far ? "selected" : ""}>${i ? `De longe, versão ${i}` : "De perto"}</option>`).join("")}</select></div>` : "") +
+      (lod ? `<div class="prow"><span class="lbl">Na tela</span><select class="sel" id="g-far">${Array.from({ length: lod + 1 }, (_, i) => `<option value="${i}" ${i === far ? "selected" : ""}>${i ? `De longe, versão ${i}` : "De perto"}</option>`).join("")}</select></div>` : "") +
       `<p class="note">Colisão é a parede invisível que segura o jogador. Versão de longe deixa o jogo mais rápido.</p></div></div>`
     );
   }

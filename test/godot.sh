@@ -2,14 +2,16 @@
 # Importa .glb numa Godot de verdade. Sem argumentos, usa os gerados pelo `npm test`.
 # Uso: sh test/godot.sh [arquivo.glb ...]
 root="$(cd "$(dirname "$0")/.." && pwd)"
-[ $# -eq 0 ] && set -- "$root/out/espada.glb" "$root/out/boneco.glb" "$root/out/materiais.glb" "$root/out/luzes.glb" "$root/out/pessoa.glb"
+[ $# -eq 0 ] && set -- "$root/out/espada.glb" "$root/out/boneco.glb" "$root/out/materiais.glb" "$root/out/luzes.glb" "$root/out/pessoa.glb" "$root/out/jogo.glb"
 dest="$root/test/godot"
 # A Godot extrai as texturas de cada .glb como .png ou .jpg ao importar; tudo isso é descartável.
-clean() { rm -f "$dest"/*.glb "$dest"/*.glb.import "$dest"/*.png "$dest"/*.png.import "$dest"/*.jpg "$dest"/*.jpg.import; }
+clean() { rm -f "$dest"/*.tscn "$dest"/*.webp "$dest"/*.webp.import "$dest"/*.glb "$dest"/*.glb.import "$dest"/*.png "$dest"/*.png.import "$dest"/*.jpg "$dest"/*.jpg.import; }
 clean
 names=""
 for f in "$@"; do
   cp "$f" "$dest/" || exit 1
+  # Modelo com versões de longe vem com um .tscn ao lado.
+  [ -f "${f%.glb}.tscn" ] && cp "${f%.glb}.tscn" "$dest/"
   names="$names $(basename "$f")"
 done
 cd "$dest" || exit 1
@@ -22,6 +24,14 @@ case "$names" in
   *pessoa.glb*)
     skin=$(godot --headless --script res://skin.gd -- pessoa.glb 2>&1) || code=1
     echo "$skin" | grep -E "^(OK|FALHA|  |SCRIPT ERROR)"
+    ;;
+esac
+# Versões de longe ligadas, colisão que segura de verdade e imagem comprimida.
+case "$names" in
+  *jogo.glb*)
+    game=$(godot --headless --script res://game.gd 2>&1) || code=1
+    echo "$game" | grep -E "^(OK|FALHA|  |SCRIPT ERROR)"
+    echo "$game" | grep -qE "^(FALHA|SCRIPT ERROR)" && code=1
     ;;
 esac
 clean
