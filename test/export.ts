@@ -109,7 +109,7 @@ assert.match(said, /Exportado: .*cena\.fbx .* triângulos/);
 const fbx = new FBXLoader().parse(await read("cena.fbx"), "") as THREE.Group;
 assert.equal(fbx.userData.unitScaleFactor, 100, "uma unidade é um metro");
 same(reference, trianglesOf(fbx), "fbx");
-assert.ok(!warnings.some((w) => /Invalid|Unknown|unknown|unsupported/.test(w)), warnings.join("\n"));
+assert.ok(!warnings.some((w) => /Invalid|unsupported/.test(w)), warnings.join("\n"));
 const mesh = (name: string) => {
   const o = fbx.getObjectByName(name.replace(/\s/g, "_"));
   assert.ok(o instanceof THREE.Mesh, `falta ${name} no fbx`);

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { MaterialPics, Pic } from "./images.js";
+import { toSrgb, type MaterialPics, type Pic } from "./images.js";
 import { bakedUV, dedupe, type Channel, type Model } from "./model.js";
 import type { OutFile } from "./simple.js";
 
@@ -34,7 +34,7 @@ const P = {
   time: (n: string, v: number) => rec("P", [S(n), S("KTime"), S("Time"), S(""), L(v)]),
   text: (n: string, v: string) => rec("P", [S(n), S("KString"), S(""), S(""), S(v)]),
   float: (n: string, v: number) => rec("P", [S(n), S("Float"), S(""), S("A"), ["F", v]]),
-  rgba: (n: string, v: number[]) => rec("P", [S(n), S("ColorAndAlpha"), S(""), S("A"), ...[v[0], v[1], v[2], 1].map(D)]),
+  rgba: (n: string, v: number[]) => rec("P", [S(n), S("ColorAndAlpha"), S(""), S("A"), ...[v[0], v[1], v[2], v[3] ?? 1].map(D)]),
 };
 const props70 = (...list: Rec[]) => rec("Properties70", [], list);
 
@@ -181,7 +181,7 @@ function rotationKeys(c: Channel): { times: number[]; values: number[][] } {
           quat(from.map((v, i) => v + (to[i] - v) * f), test);
           worst = Math.max(worst, test.angleTo(mid.slerpQuaternions(a, b, u0 + (u1 - u0) * f)));
         }
-        if (worst * DEG > 0.2) {
+        if (worst * DEG > 0.05) {
           fill(u0, (u0 + u1) / 2, depth + 1);
           fill((u0 + u1) / 2, u1, depth + 1);
           return;
@@ -239,7 +239,7 @@ export async function writeFbx(model: Model, pics: MaterialPics[], base: string)
     return tex;
   };
 
-  // Materiais: Phong pra qualquer programa e os valores de hoje (metal e aspereza) no jeito do Physical Material do 3ds Max,
+  // Materiais: as cores do jeito antigo, pra qualquer programa, e os valores de hoje (metal e aspereza) no jeito do Physical Material do 3ds Max,
   // que Godot e Unity leem.
   const materials = model.materials.map((m, i) => {
     const me = next();
@@ -253,7 +253,8 @@ export async function writeFbx(model: Model, pics: MaterialPics[], base: string)
     objects.push(
       rec("Material", [L(me), tag(m.name, "Material"), S("")], [
         rec("Version", [I(102)]),
-        rec("ShadingModel", [S("Phong")]),
+        // "unknown" é o que o 3ds Max grava; com "Phong", a Godot ignora metal e aspereza.
+        rec("ShadingModel", [S("unknown")]),
         rec("MultiLayer", [I(0)]),
         props70(
           P.color("DiffuseColor", color),
@@ -275,14 +276,14 @@ export async function writeFbx(model: Model, pics: MaterialPics[], base: string)
           P.int("3dsMax|ClassIDb", 0xdeadc001 | 0),
           P.int("3dsMax|SuperClassID", 3072),
           P.float(`${max}base_weight`, 1),
-          P.rgba(`${max}base_color`, color),
+          P.rgba(`${max}base_color`, [...color.slice(0, 3), opacity]),
           P.float(`${max}reflectivity`, 1),
           P.float(`${max}roughness`, rough),
           P.bool(`${max}roughness_inv`, false),
           P.float(`${max}metalness`, metal),
           P.float(`${max}transparency`, 1 - opacity),
           P.float(`${max}emission`, strength),
-          P.rgba(`${max}emit_color`, lit ? glow : [0, 0, 0]),
+          P.rgba(`${max}emit_color`, lit ? glow.slice(0, 3) : [0, 0, 0]),
         ),
       ]),
     );
@@ -430,7 +431,7 @@ export async function writeFbx(model: Model, pics: MaterialPics[], base: string)
           props70(
             P.enum("LightType", l.type === "point" ? 0 : l.type === "directional" ? 1 : 2),
             P.bool("CastLight", true),
-            P.color("Color", l.color),
+            P.color("Color", l.color.map(toSrgb)),
             P.number("Intensity", l.intensity * 100, "A"),
             P.enum("DecayType", l.type === "directional" ? 0 : 2),
             P.number("InnerAngle", l.inner * 2 * DEG, "A"),

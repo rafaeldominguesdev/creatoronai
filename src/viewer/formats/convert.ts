@@ -42,7 +42,7 @@ export async function convert(glb: ArrayBuffer, o: ConvertOptions): Promise<Expo
       files = writeGltf(glb, base);
       break;
     case "fbx":
-      files = await writeFbx(model, await materialPics(model), base);
+      files = await writeFbx(model, await materialPics(model, true), base);
       lost([[model.morphs, "expressões (deformação de malha)"]]);
       break;
     case "obj":

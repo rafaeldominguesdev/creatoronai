@@ -102,6 +102,25 @@ export function splitGlb(glb: ArrayBuffer): { json: Any; bin: Uint8Array<ArrayBu
   return { json, bin };
 }
 
+// Partes da mesma malha dividem uma lista grande de pontos no .glb: cada uma fica só com os seus.
+function onlyUsed(p: Prim): Prim {
+  const total = p.position.length / 3;
+  const to = new Int32Array(total).fill(-1);
+  const from: number[] = [];
+  const index = p.index.map((v) => {
+    if (to[v] < 0) to[v] = from.push(v) - 1;
+    return to[v];
+  });
+  if (from.length === total) return p;
+  const pick = <T extends ArrayLike<number> | undefined>(src: T, size: number): T => {
+    if (!src) return src;
+    const out = new (src.constructor as Any)(from.length * size);
+    for (let i = 0; i < from.length; i++) for (let c = 0; c < size; c++) out[i * size + c] = src[from[i] * size + c];
+    return out;
+  };
+  return { ...p, index, position: pick(p.position, 3), normal: pick(p.normal, 3), uv: pick(p.uv, 2), tangent: pick(p.tangent, 4), joints: pick(p.joints, 4), weights: pick(p.weights, 4) };
+}
+
 export function readModel(glb: ArrayBuffer): Model {
   const { json, bin } = splitGlb(glb);
   const cache = new Map<number, Any>();
@@ -137,7 +156,7 @@ export function readModel(glb: ArrayBuffer): Model {
   const materials: MaterialDef[] = (json.materials ?? []).map((m: Any, i: number) => {
     const pbr = m.pbrMetallicRoughness ?? {};
     return {
-      name: m.name || `material_${i + 1}`,
+      name: m.name || `material_${i}`,
       color: pbr.baseColorFactor ?? [1, 1, 1, 1],
       metal: pbr.metallicFactor ?? 1,
       rough: pbr.roughnessFactor ?? 1,
@@ -166,7 +185,7 @@ export function readModel(glb: ArrayBuffer): Model {
         if (p.targets?.length) morphs = true;
         const a = p.attributes;
         const position = list(a.POSITION) as Float32Array;
-        return {
+        return onlyUsed({
           position,
           normal: a.NORMAL === undefined ? undefined : list(a.NORMAL),
           uv: a.TEXCOORD_0 === undefined ? undefined : list(a.TEXCOORD_0),
@@ -175,7 +194,7 @@ export function readModel(glb: ArrayBuffer): Model {
           weights: a.WEIGHTS_0 === undefined ? undefined : list(a.WEIGHTS_0),
           index: p.indices === undefined ? Uint32Array.from({ length: position.length / 3 }, (_, k) => k) : Uint32Array.from(list(p.indices)),
           material: p.material ?? plain(),
-        };
+        });
       }),
   }));
 

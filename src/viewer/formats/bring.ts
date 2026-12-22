@@ -191,6 +191,11 @@ function tidy(root: THREE.Object3D, sources: Map<THREE.Texture, Source>, notes: 
       out.emissive.convertLinearToSRGB();
     }
     if (m.opacity < 1) [out.transparent, out.opacity] = [true, Math.max(0, m.opacity)];
+    // Vidro exportado por este app: a cor está no nome da imagem lisa, e o alfa da imagem repete a opacidade.
+    const glass = /^vidro_\d+_([0-9a-f]{6})$/.exec(m.map?.name ?? "")?.[1];
+    if (glass) m.map = null;
+    else if (m.map?.name.startsWith("corvidro_")) out.opacity = 1;
+    if (glass) out.color.set(`#${glass}`);
     out.map = place(m.map, true);
     out.normalMap = place(m.normalMap);
     out.emissiveMap = place(m.emissiveMap, true);

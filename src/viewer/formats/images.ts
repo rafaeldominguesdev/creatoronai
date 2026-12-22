@@ -84,12 +84,18 @@ function greenDown(p: Prim): boolean {
   return vote > 0;
 }
 
-export async function materialPics(model: Model): Promise<MaterialPics[]> {
+// Vidro no .fbx: com imagem na cor, a Godot tira a transparência do alfa dela e esquece a opacidade do material;
+// sem imagem, nem fica transparente. Por isso o alfa certo vai na imagem (uma lisa, se a peça não tem).
+const fade = (alpha: number): Edit => (p) => {
+  for (let i = 3; i < p.length; i += 4) p[i] = Math.round(p[i] * alpha);
+};
+
+export async function materialPics(model: Model, glass = false): Promise<MaterialPics[]> {
   const users = new Map<number, Prim>();
   for (const m of model.meshes) for (const p of m.prims) if (!users.has(p.material)) users.set(p.material, p);
   const done = new Map<string, Promise<{ pic?: Pic; flat?: number }>>();
   let seq = 0;
-  const make = (image: number, key: string, label: string, edit?: Edit, gray?: { channel: number; factor: number }) => {
+  const make = (image: number, key: string, label: string, edit?: Edit, gray?: { channel: number; factor: number }, as?: string) => {
     const id = `${image}|${key}`;
     let hit = done.get(id);
     if (!hit) {
@@ -111,7 +117,8 @@ export async function materialPics(model: Model): Promise<MaterialPics[]> {
           // JPEG treme um pouco mesmo num valor só.
           if (hi - lo <= 3) return { flat: (lo + hi) / 510 };
         } else edit!(img.data);
-        return { pic: { name: `${name}.${extension(src.mime)}`, bytes: await encode(img, src.mime), mime: src.mime } };
+        const mime = as ?? src.mime;
+        return { pic: { name: `${name}.${extension(mime)}`, bytes: await encode(img, mime), mime } };
       })();
       done.set(id, hit);
     }
@@ -122,9 +129,17 @@ export async function materialPics(model: Model): Promise<MaterialPics[]> {
     model.materials.map(async (m: MaterialDef, i): Promise<MaterialPics> => {
       const p = users.get(i);
       const out: MaterialPics = { roughValue: m.rough, metalValue: m.metal };
+      const see = glass && m.alpha === "BLEND";
+      if (see && !(m.map && p?.uv)) {
+        const img = new ImageData(4, 4);
+        const rgb = m.color.slice(0, 3).map((c) => Math.round(toSrgb(c) * 255));
+        for (let k = 0; k < img.data.length; k += 4) img.data.set([...rgb, Math.round(m.color[3] * 255)], k);
+        out.color = { name: `vidro_${i}_${rgb.map((c) => c.toString(16).padStart(2, "0")).join("")}.png`, bytes: await encode(img, "image/png"), mime: "image/png" };
+      }
       if (!p?.uv) return out;
       const white = m.color.slice(0, 3).every((c) => c > 0.999);
-      if (m.map) out.color = (await make(m.map.image, white ? "" : `cor${m.color}`, "cor", white ? undefined : tint(m.color))).pic;
+      if (m.map && see) out.color = (await make(m.map.image, `vidro${m.color}`, "corvidro", (d) => (tint(m.color)(d), fade(m.color[3])(d)), undefined, "image/png")).pic;
+      else if (m.map) out.color = (await make(m.map.image, white ? "" : `cor${m.color}`, "cor", white ? undefined : tint(m.color))).pic;
       if (m.normal) {
         const down = greenDown(p);
         const same = !down && Math.abs(m.normalScale - 1) < 0.001;
