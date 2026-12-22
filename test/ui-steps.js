@@ -592,5 +592,18 @@
   await wait(400);
   check("soltar tira a pele dos ossos", !/pele que dobra/.test(await describe()));
 
+  // Animação pronta: um clique cria e já toca.
+  await window.creator.invoke("new_project", {});
+  await window.creator.invoke("add_prefab", { kind: "character", name: "heroi" });
+  await wait(400);
+  $('#outliner [data-name="heroi"]').click();
+  await wait(100);
+  $('[data-ptabbtn="rig"]')?.click();
+  check("personagem tem a lista de animações prontas", document.querySelectorAll("#props [data-ready]").length === 8 && $('[data-ready="run"]').offsetParent);
+  $('[data-ready="run"]').click();
+  await wait(600);
+  check("clicar em Correr cria e toca", $("#tl-clip").value === "run" && $("#tl-play").getAttribute("aria-label") === "Pausar", $("#tl-clip").value);
+  check("e avisa os ossos que faltaram", $("#toast").textContent.includes("Faltaram ossos: joelho"), $("#toast").textContent);
+
   return checks;
 })();

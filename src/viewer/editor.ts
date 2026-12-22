@@ -463,6 +463,7 @@ export function startEditor() {
       glideTo((cam) => frame(cam, box, "iso", 1.35));
     }
     renderTimeline(playingClip, t);
+    if (wanted) playClip(wanted);
     select(selection ?? (all ? "*" : selected && obj(selected) ? selected : null), true);
     renderHistory();
     renderCount();
@@ -612,7 +613,7 @@ export function startEditor() {
     lathe: [["segments", "Segmentos", 1]],
   };
 
-  const rigCtx = { content, esc, run, toast };
+  const rigCtx = { content, esc, run, toast, play: (n: string) => playClip(n) };
   function renderProps() {
     const body = $("props");
     const o = obj(selected);
@@ -1484,6 +1485,16 @@ export function startEditor() {
     renderPlay();
   }
 
+  // Toca a animação que acabou de ser criada; se a cena nova ainda não chegou na janela, espera por ela.
+  let wanted: string | null = null;
+  function playClip(name: string) {
+    const here = clips.some((c) => c.name === name);
+    wanted = here ? null : name;
+    if (!here) return;
+    clipSel.value = name;
+    setClip(name, 0, true);
+  }
+
   function stopAnimation() {
     if (!action) return;
     playing = false;
@@ -1537,6 +1548,7 @@ export function startEditor() {
     bind_skin: "prendendo a pele de",
     unbind: "soltando",
     add_animation: "animando",
+    add_ready_animation: "animando",
     undo: "desfazendo",
     redo: "refazendo",
     render_view: "conferindo nas fotos",
@@ -1649,6 +1661,7 @@ export function startEditor() {
     bind_skin: "prendeu a pele de",
     unbind: "soltou",
     add_animation: "criou animação",
+    add_ready_animation: "animou",
     delete_animation: "apagou animação",
     undo: "desfez",
     redo: "refez",

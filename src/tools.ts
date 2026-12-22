@@ -8,6 +8,7 @@ import {
   animations,
   bindToBone,
   bindSkin,
+  skeletonFor,
   checkpoint,
   lightStats,
   removeHiddenFaces,
@@ -45,6 +46,7 @@ import { EXTENSION, countPieces, openProject, projectStatus, resetProject, saveP
 import { addPrefab, prefabKinds, prefabLabels } from "./prefabs.js";
 import { editTopology, meshTopology } from "./scene.js";
 import * as topo from "./topology.js";
+import { addReadyAnimation, readyKinds, readyLabels, type ReadyKind } from "./animations.js";
 import { smartKinds, smartPresets } from "./smart-presets.js";
 import * as THREE from "three";
 
@@ -213,7 +215,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       instructions:
         "Modelador 3D. Unidades em metros, Y pra cima, a frente olha pra +Z. " +
         "Monte objetos com add_shape (formas prontas, extrude pra contornos, lathe pra peças giradas, loft pra forma orgânica) e agrupe com add_group. " +
-        "Pra animar: crie ossos com add_bone (cada osso na junta, ex.: ombro), prenda as peças com bind_to_bone (peça rígida) ou bind_skin (pele que dobra) e crie add_animation com quadros-chave por osso. " +
+        "Pra animar: crie ossos com add_bone (cada osso na junta, ex.: ombro), prenda as peças com bind_to_bone (peça rígida) ou bind_skin (pele que dobra) e crie add_animation com quadros-chave por osso, ou use add_ready_animation (andar, correr, pular, atacar...) num personagem com braços e pernas. " +
         "Sempre confira com render_view (fotos) e describe_scene (medidas). " +
         "Uma pessoa pode estar modelando junto pela janela: releia a cena antes de mudar algo e use get_selection pra saber o que ela selecionou. " +
         "Errou? undo desfaz a última mudança (sua ou da pessoa). Exporte com export_glb pra Godot e Unity. " +
@@ -923,6 +925,29 @@ export function createToolbox(hooks: Hooks): Toolbox {
     (args) => {
       const clip = addAnimation(args);
       return `Animação "${clip.name}" criada: ${clip.duration}s, ${clip.tracks.length} trilha(s).`;
+    },
+  );
+
+  define(
+    "add_ready_animation",
+    "change",
+    "Põe uma animação pronta num personagem com esqueleto humanoide, de qualquer tamanho e proporção: " +
+      readyKinds.map((k) => `${k} (${readyLabels[k].toLowerCase()})`).join(", ") +
+      ". Acha os ossos pelo nome, em português ou inglês (hips/quadril, spine/coluna, upper_arm_l/braco_e, forearm_l/antebraco_e, thigh_l/coxa_e, shin_l/canela_e, foot_l/pe_e...), e pela posição, e avisa quais faltaram. " +
+      "idle, walk e run repetem sem tranco; as outras tocam uma vez. O personagem anda sem sair do lugar: a resposta diz a velocidade pra usar no jogo sem o pé patinar. " +
+      "Pedir de novo a mesma no mesmo personagem troca a anterior.",
+    {
+      target: z.string().describe("O personagem: o grupo dele, uma peça ou um osso"),
+      kind: z.enum(readyKinds as unknown as [string, ...string[]]),
+      name: z.string().optional().describe("Nome da animação no arquivo (padrão: o próprio tipo, ex.: walk)"),
+      speed: z.number().min(0.25).max(4).default(1).describe("1 = normal, 2 = duas vezes mais rápida"),
+      intensity: z.number().min(0.2).max(1.5).default(1).describe("Tamanho do movimento: 0.5 = discreto, 1.5 = exagerado"),
+    },
+    ({ target, kind, name, speed, intensity }) => {
+      const r = addReadyAnimation({ root: skeletonFor(target).name, kind: kind as ReadyKind, name, speed, intensity });
+      const gone = r.missing.length ? ` Faltaram ossos, e essa parte do corpo fica dura: ${r.missing.join(", ")}.` : "";
+      const pace = r.travel ? ` No jogo, mova o personagem a ${r.travel.toFixed(2)} m/s pra o pé não patinar.` : "";
+      return `Animação "${r.name}" ${r.replaced ? "trocada" : "criada"} (${readyLabels[kind as ReadyKind]}): ${r.duration}s, ${r.loop ? "repete sem parar" : "toca uma vez"}.${pace}${gone}`;
     },
   );
 

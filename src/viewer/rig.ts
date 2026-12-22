@@ -8,7 +8,22 @@ interface Ctx {
   esc(s: string): string;
   run(tool: string, args: Record<string, unknown>): Promise<ToolResult | null>;
   toast(text: string, err?: boolean): void;
+  play(clip: string): void;
 }
+
+// Mesmos tipos da ferramenta add_ready_animation, com o nome que a pessoa lê.
+const ready: [string, string][] = [
+  ["idle", "Parado respirando"],
+  ["walk", "Andar"],
+  ["run", "Correr"],
+  ["jump", "Pular"],
+  ["attack", "Atacar"],
+  ["hurt", "Tomar dano"],
+  ["fall", "Cair"],
+  ["wave", "Acenar"],
+];
+// A escolha fica entre uma seleção e outra.
+const move = { speed: 1, intensity: 1 };
 
 export const isSoft = (o: THREE.Object3D) => Boolean(o.userData.skin);
 
@@ -40,6 +55,14 @@ export function rigHtml(o: THREE.Object3D, ctx: Ctx): string {
       bones.map((b) => `<option ${b === cur ? "selected" : ""}>${ctx.esc(b)}</option>`).join("") +
       `</select></div></div>`;
   }
+  const slider = (id: string, label: string, value: number, min: number, max: number) =>
+    `<div class="prow"><span class="lbl">${label}</span><div class="slider"><input type="range" id="${id}" min="${min}" max="${max}" step="0.05" value="${value}" aria-label="${label}"><output>${value.toFixed(2)}</output></div></div>`;
+  html +=
+    `<div class="sec"><div class="sec-title">Animações prontas</div><p class="note">Clique numa pra pôr no personagem e ver tocando. Precisa de ossos de braço e perna.</p>` +
+    `<div class="ready-list">${ready.map(([k, label]) => `<button class="btn" data-ready="${k}">${icon("play", 12)}${label}</button>`).join("")}</div>` +
+    slider("p-speed", "Velocidade", move.speed, 0.25, 3) +
+    slider("p-intensity", "Movimento", move.intensity, 0.2, 1.5) +
+    `</div>`;
   return html ? `<div data-ptab="rig">${html}</div>` : "";
 }
 
@@ -51,4 +74,22 @@ export function wireRig(o: THREE.Object3D, ctx: Ctx) {
   by("p-unskin")?.addEventListener("click", () => void ctx.run("unbind", { target: o.name }));
   const bone = by("p-bone") as HTMLSelectElement | null;
   bone?.addEventListener("change", () => void (bone.value ? ctx.run("bind_to_bone", { target: o.name, bone: bone.value }) : ctx.run("unbind", { target: o.name })));
+  for (const key of ["speed", "intensity"] as const) {
+    const el = by(`p-${key}`) as HTMLInputElement | null;
+    el?.addEventListener("input", () => {
+      move[key] = Number(el.value);
+      (el.nextElementSibling as HTMLOutputElement).textContent = move[key].toFixed(2);
+    });
+  }
+  document.querySelectorAll<HTMLButtonElement>("#props [data-ready]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const res = await ctx.run("add_ready_animation", { target: o.name, kind: b.dataset.ready, ...move });
+      const text = res?.content[0]?.text ?? "";
+      const clip = /^Animação "([^"]+)"/.exec(text)?.[1];
+      if (!clip) return;
+      ctx.play(clip);
+      const gone = /Faltaram ossos[^:]*: ([^.]+)\./.exec(text)?.[1];
+      ctx.toast(gone ? `${b.textContent}: tocando. Faltaram ossos: ${gone}.` : `${b.textContent}: tocando. Pare com Espaço.`);
+    }),
+  );
 }
