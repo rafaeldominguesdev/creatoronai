@@ -423,3 +423,33 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 #tool-all[aria-pressed="false"] { color: var(--text-2); }
 #tool-all[aria-pressed="true"] { background: var(--accent-weak); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
 @media (max-width: 1080px) { #sel-hint { display: none; } .sel-bar button { padding: 0 7px; } .sel-bar button > .i { display: none; } }
+
+/* Painel Espalhar */
+.scatter-panel { position: absolute; left: 58px; top: 44px; z-index: 6; width: 284px; max-height: calc(100% - 120px); display: flex; flex-direction: column; background: var(--bg-1); border: 1px solid var(--line-strong); border-radius: var(--r-3); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); }
+.sp-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--line); }
+.sp-body { overflow: auto; padding: 10px 12px 4px; }
+.sp-title { margin: 10px 0 6px; font-weight: 600; }
+.sp-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.sp-kinds button { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--bg-2); color: var(--text-2); }
+.sp-kinds button:hover { background: var(--bg-3); color: var(--text); }
+.sp-kinds button[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-weak); color: var(--text); }
+.sp-kinds button[aria-pressed="true"] .i { color: var(--accent); }
+.sp-own { width: 100%; margin-top: 6px; border-color: var(--line-strong); overflow: hidden; white-space: nowrap; }
+.sp-range { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin: 8px 0; color: var(--text-2); }
+.sp-range output { color: var(--text); font-variant-numeric: tabular-nums; }
+.sp-range input { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); }
+.sp-foot { display: grid; gap: 6px; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
+.sp-foot .btn { justify-content: center; height: 32px; }
+.sp-foot .btn:not(.primary) { border-color: var(--line-strong); }
+.lib-scatter { grid-column: 1 / -1; justify-content: center; border-color: var(--line-strong); height: 32px; color: var(--text); }
+
+/* Luzes */
+.light-icons { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.light-mark { position: absolute; left: 0; top: 0; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: rgba(17, 17, 19, 0.82); color: var(--lamp); pointer-events: auto; }
+.light-mark:hover { border-color: var(--text-2); }
+/* Escolhida: deixa o mouse passar pras setas de mover, que ficam no mesmo lugar. */
+.light-mark.on { border-color: var(--accent); pointer-events: none; opacity: 0.75; }
+.light-ray { position: absolute; left: 0; top: 0; height: 0; border-top: 2px dashed var(--accent); transform-origin: 0 0; }
+.color-row .swatch { width: 24px; height: 24px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; }
+.color-row .swatch:hover { border-color: var(--text); }
+.sec .check + .check, .scene-info .check { margin: 8px 0; }

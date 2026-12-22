@@ -52,6 +52,7 @@
   <main id="body">
     <section id="viewport" aria-label="Área 3D">
       <div id="canvas-host"></div>
+      <div id="light-icons" class="light-icons"></div>
       <div id="tools" class="tools" role="toolbar" aria-label="Ferramentas">
         <button data-tool="select" aria-label="Selecionar" data-tip="Selecionar (Q)"><span data-icon="pointer"></span></button>
         <button id="tool-all" aria-label="Selecionar tudo" data-tip="Selecionar tudo (A)" aria-pressed="false"><span data-icon="selectAll"></span></button>
@@ -108,6 +109,7 @@
           <button id="sel-all" title="Selecionar tudo (A)"><span data-icon="selectAll"></span><span id="sel-all-label">Selecionar tudo</span></button>
         </div>
       </div>
+      <div id="scatter-panel" class="scatter-panel" role="dialog" aria-label="Espalhar pelo cenário" hidden></div>
       <div id="vp-stats" class="vp-stats mono"></div>
       <div id="empty" class="empty" hidden>
         <p class="empty-title">Cena vazia</p>

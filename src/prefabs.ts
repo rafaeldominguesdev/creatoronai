@@ -321,6 +321,8 @@ const baseNames: Record<string, string> = {
   character: "personagem",
 };
 
+export const prefabBase = (kind: string) => baseNames[kind] ?? kind;
+
 export async function addPrefab(opts: { kind: string; name?: string; parent?: string; position?: Vec3; rotation?: Vec3; scale?: Vec3; seed: number }): Promise<string> {
   const recipe = recipes[opts.kind];
   if (!recipe) throw new Error(`Modelo desconhecido: ${opts.kind}. Opções: ${prefabKinds.join(", ")}`);

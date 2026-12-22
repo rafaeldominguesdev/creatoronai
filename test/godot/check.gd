@@ -65,6 +65,24 @@ func check(path: String) -> bool:
 		ok = false
 	if smart > 0:
 		print("  ", smart, " peça(s) com material inteligente: cor, rugosidade/metal e relevo")
+	# Luzes: cor e força precisam chegar iguais às do app.
+	var lights = find_all(root, "Light3D", [])
+	var seen := {}
+	for l in lights:
+		var reach = l.omni_range if l is OmniLight3D else (l.spot_range if l is SpotLight3D else 0.0)
+		seen[l.name] = [l.get_class(), l.light_color.to_html(false), snappedf(l.light_energy, 0.01), snappedf(reach, 0.01)]
+		print("  luz ", l.name, ": ", seen[l.name])
+	if path.ends_with("luzes.glb"):
+		var want := {
+			"brasa": ["OmniLight3D", "ff8000", 25.0, 9.0],
+			"farol": ["SpotLight3D", "ffffff", 60.0, 15.0],
+			"lua": ["DirectionalLight3D", "9db8ff", 0.5, 0.0],
+			"tocha_luz": ["OmniLight3D", "ff9a4a", 8.0, 9.0],
+		}
+		for n in want:
+			if str(seen.get(n)) != str(want[n]):
+				print("  luz ", n, " deveria ser ", want[n])
+				ok = false
 	print("  ", meshes.size(), " malha(s), ", skeletons.size(), " esqueleto(s) com ", bones, " ossos")
 	print("OK " if ok else "FALHA ", path)
 	root.get_parent().remove_child(root)

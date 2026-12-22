@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
-import { boneHelper, frame, loadInto, makeStage, type View } from "./stage.js";
+import { boneHelper, frame, loadInto, makeStage, wireLights, type View } from "./stage.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { applyTextures } from "./textures.js";
 
@@ -23,14 +23,18 @@ export function startRenderMode() {
   window.creator.onExport(async ({ id, scene }) => {
     try {
       const root = loader.parse(scene as any);
+      wireLights(root);
       applyTextures(root);
       // Mapa de relevo precisa de tangentes; calculadas aqui, a Godot e a Unity mostram o mesmo relevo.
+      const ready = new Set<THREE.BufferGeometry>();
       root.traverse((o) => {
-        if (!(o instanceof THREE.Mesh)) return;
+        // Malha dividida por várias cópias só precisa ser preparada uma vez.
+        if (!(o instanceof THREE.Mesh) || ready.has(o.geometry)) return;
         const mats = (Array.isArray(o.material) ? o.material : [o.material]) as THREE.MeshStandardMaterial[];
         // Peça com UV própria: junta os vértices repetidos, que só pesam no arquivo (os triângulos não mudam).
         if (mats.some((m) => m.userData?.smart)) o.geometry = mergeVertices(o.geometry, 1e-6);
         const geo = o.geometry as THREE.BufferGeometry;
+        ready.add(geo);
         if (!mats.some((m) => m.normalMap) || !geo.getAttribute("uv") || !geo.getAttribute("normal")) return;
         if (!geo.index) geo.setIndex(Array.from({ length: geo.getAttribute("position").count }, (_, i) => i));
         geo.computeTangents();
@@ -64,7 +68,8 @@ export function startRenderMode() {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   const stage = makeStage(renderer);
   const { world, content, grid } = stage;
-  world.background = new THREE.Color("#141416");
+  const day = new THREE.Color("#141416");
+  world.background = day;
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
 
   window.creator.onRender((job: RenderJob) => {
@@ -72,6 +77,9 @@ export function startRenderMode() {
     try {
       const clips = loadInto(content, job.scene);
       applyTextures(content);
+      const ambient = (content.userData.ambient as number | undefined) ?? 1;
+      stage.setAmbient(ambient);
+      world.background = day.clone().lerp(new THREE.Color("#05070d"), 1 - ambient);
       if (job.animation) {
         const clip = clips.find((c) => c.name === job.animation);
         if (!clip) throw new Error(`Não existe animação chamada "${job.animation}"`);
@@ -93,6 +101,16 @@ export function startRenderMode() {
         content.traverse((o) => (o.visible = false));
         found.traverseAncestors((o) => (o.visible = true));
         found.traverse((o) => (o.visible = true));
+        // As luzes de fora continuam iluminando o alvo; as peças que as seguram vão pra uma camada que a câmera não vê.
+        content.traverse((o) => {
+          if (!(o instanceof THREE.Light)) return;
+          o.visible = true;
+          o.traverseAncestors((p) => {
+            if (p.visible) return;
+            p.visible = true;
+            p.layers.set(7);
+          });
+        });
       }
       world.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(subject);

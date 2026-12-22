@@ -36,7 +36,7 @@ export function createFocus(h: FocusHooks) {
     if (!t) return;
     const inside = new Set<THREE.Object3D>();
     t.traverse((o) => inside.add(o));
-    h.content.traverse((o) => o.layers.set(!active || inside.has(o) ? 0 : HIDDEN));
+    h.content.traverse((o) => o.layers.set(!active || inside.has(o) || o instanceof THREE.Light ? 0 : HIDDEN));
     box.setFromObject(t);
   }
   function parentName(): string | null | undefined {

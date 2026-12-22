@@ -38,6 +38,7 @@ import {
   addDetail,
   deformMesh,
   extrudeFaces,
+  find,
   simplifyMesh,
   smoothMesh,
   subdivideMesh,
@@ -45,6 +46,8 @@ import {
 } from "./scene.js";
 import { EXTENSION, countPieces, openProject, projectStatus, resetProject, saveProject } from "./project.js";
 import { addPrefab, prefabKinds, prefabLabels } from "./prefabs.js";
+import { NIGHT, addLight, describeAmbient, setAmbient, updateLight } from "./lights.js";
+import { scatter, type ScatterRecipe } from "./scatter.js";
 import { editTopology, meshTopology } from "./scene.js";
 import * as topo from "./topology.js";
 import { smartKinds, smartPresets } from "./smart-presets.js";
@@ -216,6 +219,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
         "Modelador 3D. Unidades em metros, Y pra cima, a frente olha pra +Z. " +
         "Monte objetos com add_shape (formas prontas, extrude pra contornos, lathe pra peças giradas, loft pra forma orgânica) e agrupe com add_group. " +
         "Pra animar: crie ossos com add_bone (cada osso na junta, ex.: ombro), prenda as peças com bind_to_bone e crie add_animation com quadros-chave por osso. " +
+        "Luzes: add_light, e set_ambient com night pra ver de noite. Muitas árvores ou pedras de uma vez: scatter. " +
         "Sempre confira com render_view (fotos) e describe_scene (medidas). " +
         "Uma pessoa pode estar modelando junto pela janela: releia a cena antes de mudar algo e use get_selection pra saber o que ela selecionou. " +
         "Errou? undo desfaz a última mudança (sua ou da pessoa). Exporte com export_glb pra Godot e Unity. " +
@@ -232,7 +236,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
 
   function summarize(name: string, args: any, out?: unknown): string {
     const created = typeof out === "string" ? /^(?:Grupo |Osso |Criado )?"([^"]+)"/.exec(out)?.[1] : undefined;
-    const target = (name.startsWith("add_") || name === "duplicate_object" ? created : undefined) ?? args?.name ?? args?.target ?? args?.newName ?? args?.path ?? "";
+    const target = (name.startsWith("add_") || name === "duplicate_object" || name === "scatter" ? created : undefined) ?? args?.name ?? (name === "scatter" ? args?.replace ?? "" : args?.target) ?? args?.newName ?? args?.path ?? "";
     return target ? `${name} ${target}` : name;
   }
 
@@ -680,14 +684,117 @@ export function createToolbox(hooks: Hooks): Toolbox {
       rotation: vec3.optional(),
       scale: vec3.optional(),
       seed: z.number().int().default(1),
+      light: z.boolean().optional().describe("Só na tocha: true acende, com uma luz de verdade na chama (sem isto, ela só tem a cor de fogo)"),
       face_to: faceToField,
       rest_on: restOnField,
     },
     async (args) => {
+      if (args.light && args.kind !== "torch") throw new Error("light vale só pra tocha (torch). Nos outros, use add_light");
       const name = await addPrefab(args);
+      if (args.light) addLight({ type: "point", name: freeName(`${name}_luz`), parent: name, position: [0, 0.82, 0], color: "#ff9a4a", power: 8, range: 9 });
       if (args.face_to) faceTo(name, args.face_to as string | [number, number, number]);
       if (args.rest_on) restOn(name, args.rest_on);
       return `Criado "${name}" (${prefabLabels[args.kind]}).\n${describeChange(name)}`;
+    },
+  );
+
+  const lightFields = {
+    color: hex.optional().describe("Cor da luz. Fogo #ff8a3c, lâmpada #ffb46b, branca #ffffff, lua #9db8ff"),
+    power: z.number().min(0).max(10000).optional().describe("Força. Ponto e foco: vela 1, tocha 8, fogueira 25, poste 80, refletor 200. Sol: luar 0.2, dia 2 a 4"),
+    range: z.number().min(0).max(4000).optional().describe("Até onde a luz chega, em metros (0 = sem fim). Não vale pro sol"),
+    angle: z.number().min(5).max(170).optional().describe("Abertura do foco em graus, de um lado ao outro do cone"),
+    shadow: z.boolean().optional().describe("Fazer sombra na janela e nas fotos (até 4 luzes ao mesmo tempo; mais que isso, as últimas ficam sem). No .glb não vai: ligue na engine"),
+    point_to: z.union([z.string(), vec3]).optional().describe("Foco e sol: apontar pra um objeto (nome) ou ponto do mundo [x,y,z], em vez de calcular rotation"),
+    position: vec3.optional().describe("Posição em metros, relativa ao pai"),
+    rotation: vec3.optional().describe("Rotação em graus. A luz sai pelo -Z: [-90,0,0] aponta pra baixo"),
+  };
+  define(
+    "add_light",
+    "change",
+    "Põe uma luz na cena: point (tocha, fogueira, lâmpada; ilumina pra todo lado), spot (foco, farol, luminária) ou sun (sol ou lua; ilumina tudo igual, só a direção importa). " +
+      "É um objeto como os outros: move, duplica, agrupa e apaga pelas mesmas ferramentas, e vai no .glb como luz de verdade na Godot. " +
+      "De dia ela quase não aparece: use set_ambient com night true pra ver o efeito nas fotos. Ponha a luz um pouco acima da chama ou da lâmpada, não enterrada numa peça. Use poucas: cada uma pesa no jogo.",
+    { type: z.enum(["point", "spot", "sun"]), name: z.string().optional(), parent: z.string().optional().describe("Grupo pai, ex.: a fogueira, pra luz andar junto"), ...lightFields },
+    ({ agent: _agent, ...args }: any) => {
+      const name = addLight(args);
+      return `"${name}" criado.\n${describeChange(name)}`;
+    },
+  );
+
+  define(
+    "update_light",
+    "change",
+    "Muda uma luz: tipo, cor, força, alcance, abertura, sombra, posição e direção. Só os campos enviados mudam.",
+    { name: z.string(), type: z.enum(["point", "spot", "sun"]).optional(), ...lightFields },
+    ({ name, agent: _agent, ...args }: any) => {
+      updateLight(name, args);
+      return `"${name}" atualizado.\n${describeChange(name)}`;
+    },
+  );
+
+  define(
+    "set_ambient",
+    "change",
+    "Escurece ou clareia o ambiente do app, na janela e nas fotos, pra ver o efeito das luzes. night true = noite; ou level de 0 (breu) a 1 (dia, o normal). Fica salvo no projeto, mas não vai no .glb: na engine, o céu é da própria engine.",
+    { night: z.boolean().optional(), level: z.number().min(0).max(1).optional() },
+    ({ night, level }) => {
+      if (night === undefined && level === undefined) throw new Error("Diga night (true ou false) ou level (0 a 1)");
+      setAmbient(level ?? (night ? NIGHT : 1));
+      return describeAmbient() || "Ambiente de dia, o normal.";
+    },
+  );
+
+  define(
+    "scatter",
+    "change",
+    "Espalha modelos pelo cenário: 30 árvores e 20 pedras em cima do terreno, por exemplo. Cada item apoia no relevo de verdade, " +
+      "não atravessa outro item nem nasce dentro do que já está na cena (casa, muro, outra leva). Tudo entra num grupo novo. " +
+      "Se não couber a quantidade pedida, põe o que coube e diz quantos. Diga em target qual é a superfície: sem ele, vale o chão plano em y=0. " +
+      "Pra trocar o resultado, chame com replace (nome do grupo) e outra seed: só replace e seed repetem o mesmo pedido, e o que mais você mandar muda. " +
+      "Os itens são peças normais: dá pra mover, apagar e editar cada um. Cópia de modelo com animação (baú, personagem) vem sem a animação.",
+    {
+      items: z
+        .array(z.object({ what: z.string().describe("Modelo da biblioteca (tree, pine, rock, bush, mushroom, house, crate...) ou o nome de um objeto que já está na cena"), count: z.number().int().min(1).max(500) }))
+        .min(1)
+        .max(12)
+        .optional()
+        .describe("O que espalhar e quantos de cada. Obrigatório, menos com replace"),
+      name: z.string().optional().describe("Nome do grupo, ex.: floresta"),
+      target: z.string().optional().describe("Peça ou grupo que serve de superfície (terreno, ilha, mesa); sem ele, o chão em y=0"),
+      center: vec2.optional().describe("Centro da área [x, z] no mundo (padrão: o meio da superfície)"),
+      radius: z.number().positive().optional().describe("Área redonda: raio em metros"),
+      size: vec2.optional().describe("Área retangular: [largura em X, fundo em Z]. Sem radius nem size, a superfície inteira"),
+      spacing: z.number().min(0).optional().describe("Espaço livre mínimo entre um item e outro, de borda a borda, em metros (padrão 0: podem quase encostar, e pedra cabe embaixo da copa da árvore)"),
+      size_variation: z.number().min(0).max(0.9).optional().describe("Quanto o tamanho varia: 0.2 = de 20% menor a 20% maior (padrão 0.2)"),
+      turn: z.number().min(0).max(360).optional().describe("Quanto o giro varia, em graus (padrão 360: cada um pra um lado; 0 = todos iguais)"),
+      max_slope: z.number().min(0).max(89).optional().describe("Inclinação máxima do terreno onde nasce algo, em graus (padrão 35)"),
+      align: z.boolean().optional().describe("Inclinar junto com o relevo. Sem ele, pedra, arbusto e cogumelo acompanham o chão e o resto fica de pé"),
+      clear: z
+        .array(z.union([z.object({ around: z.string().describe("Nome do objeto"), margin: z.number().min(0).default(1) }), z.object({ center: vec2, radius: z.number().positive() })]))
+        .optional()
+        .describe("Áreas pra deixar livres: em volta de um objeto (around e margin em metros) ou um círculo (center [x,z] e radius)"),
+      seed: z.number().int().optional().describe("Outra semente, outra distribuição (padrão 1)"),
+      replace: z.string().optional().describe("Grupo de um scatter anterior pra trocar por este"),
+    },
+    async ({ replace, name, seed, agent: _agent, ...asked }: any) => {
+      let old: (ScatterRecipe & { seed: number }) | undefined;
+      if (replace) {
+        old = find(replace).userData.scatter;
+        if (!old) throw new Error(`"${replace}" não foi feito com scatter`);
+        deleteObject(replace);
+      }
+      // Área nova no lugar da antiga, senão o raio de antes venceria a largura de agora.
+      if (asked.radius && asked.size) throw new Error("Escolha uma área só: radius ou size");
+      const { seed: oldSeed, ...base } = old ?? ({ spacing: 0, size_variation: 0.2, turn: 360, max_slope: 35 } as ScatterRecipe & { seed: number });
+      if (asked.radius) delete base.size;
+      if (asked.size) delete base.radius;
+      const recipe: ScatterRecipe = { ...base, ...Object.fromEntries(Object.entries(asked).filter(([, v]) => v !== undefined)) };
+      if (!recipe.items?.length) throw new Error("Diga o que espalhar em items, ex.: [{ what: 'tree', count: 30 }]");
+      const r = await scatter(name ?? replace ?? freeName("espalhados"), recipe, seed ?? (old ? oldSeed + 1 : 1));
+      const total = r.placed.reduce((n, p) => n + p.got, 0);
+      const missing = r.placed.some((p) => p.got < p.wanted);
+      const tip = missing ? ` Não coube tudo: ${r.why.slope > r.why.busy ? "o relevo é inclinado demais em boa parte da área (max_slope)" : "a área está cheia (aumente a área ou diminua spacing)"}.` : "";
+      return `"${r.name}" criado com ${total} ${total === 1 ? "item" : "itens"}: ${r.placed.map((p) => (p.got < p.wanted ? `${p.got} de ${p.wanted} ${p.label}` : `${p.got} ${p.label}`)).join(", ")}.${tip}\n${describeChange(r.name)}`;
     },
   );
 
