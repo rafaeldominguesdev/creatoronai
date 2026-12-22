@@ -1,0 +1,35 @@
+name: Erro / Bug
+description: Algo não funcionou como deveria / Something is broken
+labels: [bug]
+body:
+  - type: textarea
+    id: aconteceu
+    attributes:
+      label: O que aconteceu? / What happened?
+      description: Conte também o que você esperava. Um print ajuda muito. / Include what you expected. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como repetir / Steps to reproduce
+      placeholder: "1. Abrir o app\n2. Clicar em..."
+    validations:
+      required: true
+  - type: dropdown
+    id: quem
+    attributes:
+      label: Quem estava usando? / Who was driving?
+      options:
+        - Eu, na janela / Me, in the window
+        - A IA, pelo MCP / The AI, over MCP
+        - Os dois / Both
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão do app e do macOS / App and macOS version
+      description: A versão do app fica em Ajustes > Sobre. / The app version is in Ajustes > Sobre.
+    validations:
+      required: true

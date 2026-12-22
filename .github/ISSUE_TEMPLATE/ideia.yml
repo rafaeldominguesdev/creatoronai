@@ -1,0 +1,14 @@
+name: Ideia / Feature request
+description: Sugerir uma melhoria / Suggest an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: O que você queria fazer e não conseguiu? / What were you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: sugestao
+    attributes:
+      label: Como você imagina que funcione? / How should it work?
