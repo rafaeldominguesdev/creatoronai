@@ -24,6 +24,10 @@ import { keepClips, keepOnly, type Only } from "./only.js";
 import { applyPlaces, describeImages, dropPictures, ownUV } from "./images.js";
 import { refreshDecals } from "./decal.js";
 import { unwrapGeometry } from "./uv.js";
+import { copyClips, piecesWith } from "./animedit.js";
+import { applyValues, attachShapes, carryShapes, loadShapes, moveMorphs, retargetClips, saveShapes, shapesOf, splitShaped, withShapes } from "./shapes.js";
+import { renameNode, trackParts } from "./tracks.js";
+import { carryWeights, dropWeights, ownWeights } from "./weights.js";
 
 export type Vec3 = [number, number, number];
 export type Vec2 = [number, number];
@@ -247,6 +251,8 @@ export async function editMesh(name: string, run: (geo: THREE.BufferGeometry, me
   delete next.userData.polys;
   // Imagem de modelo importado tem lugar certo na peça: a edição não pode embaralhar.
   if (ownUV(obj)) next = keepUV(obj.geometry, next);
+  carryShapes(obj, obj.geometry, next);
+  carryWeights(obj.geometry, next);
   obj.geometry.dispose();
   obj.geometry = next;
   if (obj.userData.spec) obj.userData.base = obj.userData.spec.type;
@@ -446,15 +452,17 @@ function restore(snap: Snapshot) {
 }
 
 // Projeto salvo em arquivo: a cena de origem (não a compilada) e as animações.
-export function projectState(): { scene: unknown; animations: unknown[]; pictures?: Record<string, string> } {
+export function projectState(): { scene: unknown; animations: unknown[]; pictures?: Record<string, string>; shapes?: unknown } {
   const { scene: sc, animations: an } = capture("");
   const pictures = savePictures(scene);
-  return { scene: plainGeometries(sc), animations: an, ...(Object.keys(pictures).length ? { pictures } : {}) };
+  const shapes = saveShapes(scene);
+  return { scene: plainGeometries(sc), animations: an, ...(Object.keys(pictures).length ? { pictures } : {}), ...(Object.keys(shapes).length ? { shapes } : {}) };
 }
 
 // Troca a cena inteira pela de um projeto (o histórico de desfazer é marcado por quem chama).
-export function loadProjectState(data: { scene: unknown; animations: unknown[]; pictures?: unknown }) {
+export function loadProjectState(data: { scene: unknown; animations: unknown[]; pictures?: unknown; shapes?: unknown }) {
   loadPictures(data.pictures);
+  loadShapes(data.shapes);
   const loaded = new THREE.ObjectLoader().parse(data.scene as any);
   for (const child of [...scene.children]) child.removeFromParent();
   for (const child of [...loaded.children]) scene.add(child);
@@ -571,7 +579,7 @@ export function updateObject(opts: {
     if (obj instanceof THREE.Bone) {
       assertBoneName(opts.newName);
       renameBoneRefs(opts.name, opts.newName);
-    }
+    } else for (const clip of animations.values()) renameNode(clip, opts.name, opts.newName);
     obj.name = opts.newName;
   }
   applyTransform(obj, opts);
@@ -603,7 +611,7 @@ export function deleteObject(name: string): number {
   const gone = new Set<string>();
   obj.traverse((o) => {
     count++;
-    if (o instanceof THREE.Bone) gone.add(o.name);
+    gone.add(o.name);
     if (o instanceof THREE.Mesh) {
       o.geometry.dispose();
       (o.material as THREE.Material).dispose();
@@ -612,13 +620,15 @@ export function deleteObject(name: string): number {
   obj.removeFromParent();
   if (gone.size) {
     for (const [name, clip] of animations) {
-      clip.tracks = clip.tracks.filter((t) => !gone.has(t.name.split(".")[0]));
+      clip.tracks = clip.tracks.filter((t) => !gone.has(trackParts(t.name).node));
       if (clip.tracks.length === 0) animations.delete(name);
     }
   }
   return count;
 }
 
+// Animações que a última cópia trouxe junto, pra resposta da ferramenta.
+export const copiedClips = { list: [] as string[] };
 export function duplicateObject(opts: { name: string; newName: string; share?: boolean } & Transform): THREE.Object3D {
   const src = find(opts.name);
   assertFreeName(opts.newName);
@@ -646,10 +656,12 @@ export function duplicateObject(opts: { name: string; newName: string; share?: b
     const bone = o.userData.bone as string | undefined;
     if (bone && renamed.has(bone)) o.userData.bone = renamed.get(bone);
     const skin = o.userData.skin as SkinRef | undefined;
-    if (skin && renamed.has(skin.root)) o.userData.skin = { ...skin, root: renamed.get(skin.root) };
+    if (skin && renamed.has(skin.root)) o.userData.skin = { ...skin, root: renamed.get(skin.root), ...(skin.bones ? { bones: skin.bones.map((b) => renamed.get(b) ?? b) } : {}) };
   });
   applyTransform(copy, opts);
   src.parent!.add(copy);
+  // Muitas cópias espalhadas no cenário ficam paradas: cada uma com animação própria pesaria à toa.
+  copiedClips.list = opts.share ? [] : copyClips(renamed, opts.name, opts.newName);
   return copy;
 }
 
@@ -873,12 +885,9 @@ function renameBoneRefs(from: string, to: string) {
   scene.traverse((o) => {
     if (o.userData.bone === from) o.userData.bone = to;
     if (o.userData.skin?.root === from) o.userData.skin = { ...o.userData.skin, root: to };
+    if (o.userData.skin?.bones?.includes(from)) o.userData.skin = { ...o.userData.skin, bones: o.userData.skin.bones.map((b: string) => (b === from ? to : b)) };
   });
-  for (const clip of animations.values()) {
-    for (const track of clip.tracks) {
-      if (track.name.startsWith(`${from}.`)) track.name = to + track.name.slice(from.length);
-    }
-  }
+  for (const clip of animations.values()) renameNode(clip, from, to);
 }
 
 export function addBone(opts: { name: string; parent?: string } & Transform): THREE.Bone {
@@ -900,6 +909,7 @@ export function bindToBone(target: string, boneName: string): string[] {
     if (o instanceof THREE.Mesh) {
       o.userData.bone = boneName;
       delete o.userData.skin;
+      dropWeights(o);
       bound.push(o.name);
     }
   });
@@ -958,6 +968,7 @@ export function bindSkin(target: string, boneName: string | undefined, soft: num
   const use = loose.length ? loose : all;
   for (const m of use) {
     delete m.userData.bone;
+    dropWeights(m);
     m.userData.skin = { root: root.name, soft } satisfies SkinRef;
   }
   let bones = 0;
@@ -974,6 +985,7 @@ export function unbind(target: string): number {
     if (o.userData.bone || o.userData.skin) {
       delete o.userData.bone;
       delete o.userData.skin;
+      if (o instanceof THREE.Mesh) dropWeights(o);
       n++;
     }
   });
@@ -985,6 +997,7 @@ export interface Keyframe {
   position?: Vec3;
   rotation?: Vec3;
   scale?: Vec3;
+  shapes?: Record<string, number>;
 }
 
 export function addAnimation(opts: {
@@ -1020,8 +1033,12 @@ export function addAnimation(opts: {
     if (scl.length) {
       tracks.push(new THREE.VectorKeyframeTrack(`${bone.name}.scale`, scl.map((k) => k.time), scl.flatMap((k) => k.scale!)));
     }
+    for (const shape of new Set(keys.flatMap((k) => Object.keys(k.shapes ?? {})))) {
+      const own = keys.filter((k) => k.shapes?.[shape] !== undefined);
+      for (const piece of piecesWith(bone, shape)) tracks.push(new THREE.NumberKeyframeTrack(`${piece}.morphTargetInfluences[${shape}]`, own.map((k) => k.time), own.map((k) => k.shapes![shape])));
+    }
   }
-  if (tracks.length === 0) throw new Error("A animação não tem nenhum quadro com posição, rotação ou escala");
+  if (tracks.length === 0) throw new Error("A animação não tem nenhum quadro com posição, rotação, escala ou forma");
   const clip = new THREE.AnimationClip(opts.name, opts.duration, tracks);
   animations.set(opts.name, clip);
   return clip;
@@ -1051,6 +1068,7 @@ export function compile(forExport = false, light = false, only?: Only): THREE.Sc
   applySmart(out);
   applyPaint(out);
   const colliders = forExport ? takeColliders(out) : [];
+  attachShapes(out);
   const skeletons = new Map<THREE.Bone, THREE.Skeleton>();
   const bound: THREE.Mesh[] = [];
   out.traverse((o) => {
@@ -1074,18 +1092,20 @@ export function compile(forExport = false, light = false, only?: Only): THREE.Sc
     const holder = root.parent ?? out;
     // Leva a geometria pro espaço de quem segura o esqueleto, onde a malha vai morar.
     const toHolder = new THREE.Matrix4().copy(holder.matrixWorld).invert().multiply(mesh.matrixWorld);
-    const geo = mesh.geometry.clone().applyMatrix4(toHolder);
-    const count = geo.getAttribute("position").count;
     const index = skeleton.bones.indexOf(bone);
-    const ready = soft.get(mesh);
-    const skinIndex = ready?.index ?? new Uint16Array(count * 4);
-    const skinWeight = ready?.weight ?? new Float32Array(count * 4);
-    for (let i = 0; i < count && !ready; i++) {
-      skinIndex[i * 4] = index;
-      skinWeight[i * 4] = 1;
+    const ready = ownWeights(mesh, scene.getObjectByName(mesh.name), skeleton.bones) ?? soft.get(mesh);
+    const { geo, fresh } = boundGeometry(mesh, toHolder, ready ?? index, forExport);
+    const count = geo.getAttribute("position").count;
+    if (fresh) {
+      const skinIndex = ready?.index ?? new Uint16Array(count * 4);
+      const skinWeight = ready?.weight ?? new Float32Array(count * 4);
+      for (let i = 0; i < count && !ready; i++) {
+        skinIndex[i * 4] = index;
+        skinWeight[i * 4] = 1;
+      }
+      geo.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(skinIndex, 4));
+      geo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(skinWeight, 4));
     }
-    geo.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(skinIndex, 4));
-    geo.setAttribute("skinWeight", new THREE.Float32BufferAttribute(skinWeight, 4));
 
     const skinned = new THREE.SkinnedMesh(geo, mesh.material);
     skinned.name = mesh.name;
@@ -1099,6 +1119,7 @@ export function compile(forExport = false, light = false, only?: Only): THREE.Sc
         parent: mesh.parent?.name ?? "",
       },
     };
+    applyValues(skinned);
     holder.add(skinned);
     // Filhos da peça (raro) continuam no mesmo lugar do mundo.
     for (const child of [...mesh.children]) bone.attach(child);
@@ -1106,6 +1127,7 @@ export function compile(forExport = false, light = false, only?: Only): THREE.Sc
     skinned.updateMatrixWorld(true);
     skinned.bind(skeleton, skinned.matrixWorld);
   }
+  const moved = new Map<string, string>();
   if (forExport) {
     // Só o editor usa; no arquivo pra engine seria peso morto.
     out.traverse((o) => {
@@ -1115,7 +1137,7 @@ export function compile(forExport = false, light = false, only?: Only): THREE.Sc
       delete o.userData.modSource;
       delete o.userData.modNotes;
     });
-    for (const skeleton of skeletons.values()) mergeSkinned(out, skeleton);
+    for (const skeleton of skeletons.values()) mergeSkinned(out, skeleton).forEach((to, from) => moved.set(from, to));
     shareGeometries(out);
     shareMaterials(out);
     // Sem textura, as coordenadas de textura só pesam no arquivo.
@@ -1144,7 +1166,7 @@ export function compile(forExport = false, light = false, only?: Only): THREE.Sc
     }
   }
   attachColliders(out, colliders);
-  out.animations = [...animations.values()];
+  out.animations = forExport ? forGame(retargetClips([...animations.values()], moved)) : [...animations.values()];
   if (only) keepClips(out);
   return out;
 }
@@ -1172,7 +1194,7 @@ function softWeights(out: THREE.Scene, bound: THREE.Mesh[]): Map<THREE.Mesh, Ski
   const groups = new Map<string, THREE.Mesh[]>();
   for (const m of bound) {
     const ref = m.userData.skin as SkinRef | undefined;
-    if (!ref || m.userData.bone || !(out.getObjectByName(ref.root) instanceof THREE.Bone)) continue;
+    if (!ref || ref.bones || m.userData.bone || !(out.getObjectByName(ref.root) instanceof THREE.Bone)) continue;
     const key = `${ref.root}|${ref.soft}`;
     groups.set(key, [...(groups.get(key) ?? []), m]);
   }
@@ -1224,11 +1246,44 @@ export function describePose(animation: string, time: number, target?: string): 
   return lines.join("\n");
 }
 
-function mergeSkinned(out: THREE.Scene, skeleton: THREE.Skeleton) {
+// Peça presa que não mudou devolve a mesma malha de antes: a janela não recebe o personagem inteiro a cada mexida.
+const boundCache = new WeakMap<THREE.BufferGeometry, { key: string; weights: unknown; geo: THREE.BufferGeometry }>();
+function boundGeometry(mesh: THREE.Mesh, m: THREE.Matrix4, weights: unknown, forExport: boolean): { geo: THREE.BufferGeometry; fresh: boolean } {
+  const key = m.elements.map((n) => Math.round(n * 1e6)).join();
+  const hit = boundCache.get(mesh.geometry);
+  if (!forExport && hit && hit.key === key && hit.weights === weights) return { geo: hit.geo, fresh: false };
+  const geo = mesh.geometry.clone().applyMatrix4(m);
+  moveMorphs(geo, m);
+  if (!forExport) boundCache.set(mesh.geometry, { key, weights, geo });
+  return { geo, fresh: true };
+}
+
+// Animação marcada pra repetir ganha o final "-loop", que a Godot entende e tira do nome.
+function forGame(clips: THREE.AnimationClip[]): THREE.AnimationClip[] {
+  return clips.map((c) => {
+    if (c.userData.loop !== true || /(loop|cycle)$/i.test(c.name)) return c;
+    const next = c.clone();
+    next.name = `${c.name}-loop`;
+    return next;
+  });
+}
+
+// Devolve pra qual malha foi cada peça com expressão.
+function mergeSkinned(out: THREE.Scene, skeleton: THREE.Skeleton): Map<string, string> {
+  const shaped: THREE.SkinnedMesh[] = [];
+  out.traverse((o) => {
+    if (o instanceof THREE.SkinnedMesh && o.skeleton === skeleton && o.geometry.morphAttributes.position) shaped.push(o);
+  });
+  const { moved } = splitShaped(shaped, [...animations.values()], (g) => mergeGeometries(g, true), `${shaped[0]?.parent?.name || "personagem"}_rosto`);
+  mergeStill(out, skeleton);
+  return moved;
+}
+
+function mergeStill(out: THREE.Scene, skeleton: THREE.Skeleton) {
   const parts: THREE.SkinnedMesh[] = [];
   out.traverse((o) => {
     // Peça com material inteligente tem imagens só dela: fica numa malha separada.
-    if (o instanceof THREE.SkinnedMesh && o.skeleton === skeleton && !o.userData.smartMaps && !o.userData.paintMaps) parts.push(o);
+    if (o instanceof THREE.SkinnedMesh && o.skeleton === skeleton && !o.userData.smartMaps && !o.userData.paintMaps && !o.morphTargetInfluences?.length) parts.push(o);
   });
   if (parts.length < 2) return;
   // Peça com vários materiais ou atributos diferentes não junta: fica uma malha por peça.
@@ -1264,7 +1319,7 @@ function lighten(top: THREE.Object3D) {
   const visit = (o: THREE.Object3D) => {
     if (o instanceof THREE.Bone) return;
     if (o instanceof THREE.Mesh) lightStats.before++;
-    if (o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !Array.isArray(o.material) && o.matrixWorld.determinant() > 0) {
+    if (o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !Array.isArray(o.material) && !o.morphTargetInfluences?.length && o.matrixWorld.determinant() > 0) {
       const m = o.material as THREE.MeshStandardMaterial;
       const src = o.geometry;
       const geo = new THREE.BufferGeometry();
@@ -1412,7 +1467,7 @@ const v3 = (v: THREE.Vector3 | THREE.Euler, f = (n: number) => n) => `[${fmt(f(v
 
 // Caixa no mundo medida vértice por vértice: a rápida cresce quando a peça está girada.
 function worldBox(obj: THREE.Object3D): THREE.Box3 {
-  return asShown(obj, () => new THREE.Box3().setFromObject(obj, true));
+  return asShown(obj, () => withShapes(obj, () => new THREE.Box3().setFromObject(obj, true)));
 }
 
 function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): string[] {
@@ -1460,6 +1515,8 @@ function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): str
     }
     const strokes = strokesOf(obj).length;
     if (strokes) parts.push(`pintada à mão (${strokes} ${strokes === 1 ? "traço" : "traços"})`);
+    const shapes = shapesOf(obj);
+    if (shapes.length) parts.push(`formas ${shapes.map((s) => `${s.name} ${fmt(s.value)}`).join(", ")}`);
     const mods = modsOf(obj);
     if (mods.length) {
       const notes = hasMods(obj) ? resultOf(obj).notes : [];
@@ -1508,7 +1565,7 @@ export function describeScene(target?: string, levels = Infinity): string {
   if (animations.size) {
     lines.push("", "Animações:");
     for (const clip of animations.values()) {
-      const bones = [...new Set(clip.tracks.map((t) => t.name.split(".")[0]))];
+      const bones = [...new Set(clip.tracks.map((t) => trackParts(t.name).node))];
       lines.push(`- ${clip.name}: ${fmt(clip.duration)}s, ossos ${bones.join(", ")}`);
     }
   }

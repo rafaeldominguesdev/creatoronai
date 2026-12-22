@@ -2,6 +2,7 @@
 // (tronco, braços e pernas ligados) que é alisada; a cabeça é esculpida por uma função de distância.
 import * as THREE from "three";
 import { addReadyAnimation } from "./animations.js";
+import { buildFace } from "./faces.js";
 import { addBone, addMesh, addShape, bindSkin, bindToBone, type Vec3 } from "./scene.js";
 
 export type Build = "slim" | "normal" | "strong";
@@ -490,7 +491,7 @@ function buildHair(grow: number): THREE.BufferGeometry {
 }
 
 // Fita arredondada que segue pontos (sobrancelha, boca, cílio).
-function ribbon(points: THREE.Vector3[], thick: (u: number) => [number, number]): THREE.BufferGeometry {
+function ribbon(points: THREE.Vector3[], thick: (u: number) => [number, number], place?: (v: THREE.Vector3, k: number) => void): THREE.BufferGeometry {
   const m = new Mesh();
   let last: number[] = [];
   points.forEach((p, i) => {
@@ -500,7 +501,9 @@ function ribbon(points: THREE.Vector3[], thick: (u: number) => [number, number])
     const [h, d] = thick(i / (points.length - 1));
     const ring = Array.from({ length: 6 }, (_, k) => {
       const t = (k / 6) * Math.PI * 2;
-      return m.add(p.clone().addScaledVector(up, Math.cos(t) * h).addScaledVector(out, Math.sin(t) * d));
+      const v = p.clone().addScaledVector(up, Math.cos(t) * h).addScaledVector(out, Math.sin(t) * d);
+      place?.(v, k);
+      return m.add(v);
     });
     if (last.length) m.join(last, ring, "skin");
     else m.cap(ring, "skin", true);
@@ -570,20 +573,18 @@ export function buildPerson(ctx: { base: string; part: (s: string) => string; bo
     ball(`olho_${k}`, V(0.0325 * s, 0.0, 0.0705), [0.0195, 0.0165, 0.0175], "#f4f1ec", 0.35);
     ball(`iris_${k}`, V(0.0315 * s, -0.0002, 0.0838), [0.0092, 0.0098, 0.005], "#4a3020", 0.25, 14);
     ball(`pupila_${k}`, V(0.0312 * s, -0.0002, 0.0868), [0.005, 0.0054, 0.0026], "#0c0a09", 0.2, 12);
-    const arc = (n: number, f: (u: number) => THREE.Vector3) => Array.from({ length: n + 1 }, (_, i) => spot(f(s > 0 ? i / n : 1 - i / n)));
-    put(`cilio_${k}`, ribbon(arc(8, (u) => {
-      const a = Math.PI * (0.92 - 0.86 * u);
-      return V((0.0325 + Math.cos(a) * 0.0182) * s, -0.0005 + Math.sin(a) * 0.0118, 0.0862 - Math.abs(Math.cos(a)) ** 2 * 0.0085);
-    }), (u) => [(0.0013 + 0.0012 * Math.sin(Math.PI * u)) * grow, 0.002 * grow]), "#1d1512", 0.6, "head");
-    put(`sobrancelha_${k}`, ribbon(arc(7, (u) => {
-      const [x, y] = [0.0135 + 0.038 * u, 0.0265 + 0.0065 * Math.sin(Math.PI * Math.min(1, u * 0.95 + 0.12))];
-      return faceAt(x * s, y).add(V(0, 0, 0.0004));
-    }), (u) => [(0.0036 - 0.0022 * u) * grow, 0.0022 * grow]), shade(look.hair, 0.85), 0.8, "head");
   }
-  put("boca", ribbon(Array.from({ length: 11 }, (_, i) => {
-    const u = i / 5 - 1;
-    return spot(faceAt(u * 0.0205, -0.0672 + 0.0042 * u * u).add(V(0, 0, -0.0002)));
-  }), (u) => [(0.0012 + 0.0011 * Math.sin(Math.PI * u)) * grow, 0.0012 * grow]), shade(look.skin, 0.42), 0.7, "head");
+  buildFace({
+    faceAt,
+    ribbon,
+    put,
+    spot,
+    grow,
+    size,
+    skull: (p) => p.sub(headAt).divideScalar(grow).add(headAt).sub(skull),
+    colors: { skin: look.skin, brow: shade(look.hair, 0.85), mouth: shade(look.skin, 0.12) },
+    skin: soft[0],
+  });
 
   for (const n of soft) bindSkin(n, bones.hips, 0.5);
   for (const kind of ["idle", "walk", "run"] as const) addReadyAnimation({ root: bones.hips, kind, speed: 1, intensity: 1 });

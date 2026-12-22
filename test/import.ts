@@ -151,7 +151,7 @@ await next.must("open_project", { path: saved });
 assert.match(await next.must("describe_scene"), /textura de imagem do arquivo importado/);
 await next.shoot("importado-reaberto", { views: ["iso"] });
 
-// Esqueleto: rígido vira ossos com animação; com pesos suaves vem parado e avisa.
+// Esqueleto: rígido vira ossos com animação; com pesos suaves a pele dobra.
 function arm(soft: boolean) {
   const s = new Builder();
   const geo = new THREE.BoxGeometry(0.2, 1, 0.2, 1, soft ? 4 : 1, 1).translate(0, 0.5, 0);
@@ -191,8 +191,8 @@ assert.equal(back.json.animations[0].name, "dobra");
 await next.must("undo");
 assert.match(await next.must("describe_scene"), /vazia/);
 const softText = await next.must("import_model", { path: await file("mole.glb", arm(true)) });
-assert.match(softText, /Atenção: O esqueleto tem pesos suaves/);
-assert.doesNotMatch(await next.must("describe_scene"), /osso/);
+assert.match(softText, /2 ossos, animações dobra/);
+assert.match(await next.must("describe_scene"), /pele que dobra no esqueleto Ombro_L/);
 
 // Ida e volta do que o app exporta: mesmas medidas, imagens e animações.
 await next.must("new_project");

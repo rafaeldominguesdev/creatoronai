@@ -7,6 +7,8 @@ import * as THREE from "three";
 export interface SkinRef {
   root: string;
   soft: number;
+  // Pesos que vieram prontos num modelo de fora: o nome de cada osso, na ordem dos números da malha.
+  bones?: string[];
 }
 
 export interface SkinPart {

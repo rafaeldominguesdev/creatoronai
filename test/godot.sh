@@ -41,6 +41,14 @@ case "$names" in
     echo "$maps" | grep -E "^(OK|FALHA|  |SCRIPT ERROR)"
     ;;
 esac
+# Animação: esqueleto, expressões mexendo a malha e repetição escolhida no app.
+if [ -f "$root/out/formas.glb" ]; then
+  cp "$root/out/formas.glb" "$dest/"
+  [ -f "$root/out/fora-volta.glb" ] && cp "$root/out/fora-volta.glb" "$dest/"
+  godot --headless --import >/dev/null 2>&1
+  anim=$(godot --headless --script res://anim.gd 2>&1) || code=1
+  echo "$anim" | grep -E "^(OK|FALHA|  |SCRIPT ERROR)"
+fi
 clean
 if [ $code -ne 0 ] || echo "$out" | grep -q "^FALHA"; then exit 1; fi
 # O mesmo modelo em .fbx tem que chegar igual ao .glb.

@@ -40,9 +40,7 @@ export async function mirrorCopy(name: string, dir: Axis, run: Run, select: (nam
   const made = /^"([^"]+)" criado/.exec(text)?.[1];
   if (!made) return;
   select(made);
-  // Avisos da ferramenta (animação, ossos novos) ficam entre a primeira linha e as medidas.
-  const still = /A animação não é espelhada/.test(text) ? " A animação não veio junto." : "";
-  toast(`Cópia espelhada criada: ${made}.${still}`);
+  toast(`Cópia espelhada criada: ${made}.${/A animação veio junto/.test(text) ? " A animação veio junto." : ""}`);
 }
 
 export async function mirrorSame(name: string, dir: Axis, side: "+" | "-", run: Run, toast: (text: string) => void) {

@@ -154,8 +154,10 @@
   </main>
 
   <footer id="timeline" hidden>
+    <div id="tl-tools" class="tl-tools" hidden></div>
     <select id="tl-clip" aria-label="Animação"></select>
     <button id="tl-play" class="btn icon-only" aria-label="Tocar"><span data-icon="play"></span></button>
+    <button id="tl-edit" class="btn" aria-pressed="false" data-tip="Mexer no movimento"><span data-icon="keyframe"></span>Animar</button>
     <span id="tl-time" class="mono">0.00 s</span>
     <div id="tl-track" class="track" aria-label="Linha do tempo"><div id="tl-keys"></div><div id="tl-head" class="head"></div></div>
   </footer>
@@ -169,6 +171,7 @@
 
 <div id="add-menu" class="popover menu-pop" role="menu" hidden></div>
 <div id="bar-pop" class="popover menu-pop" role="menu" hidden></div>
+<div id="tl-pop" class="popover menu-pop" role="menu" aria-label="Animação" hidden></div>
 <div id="conn-pop" class="popover conn-pop" role="dialog" hidden></div>
 <div id="toast" class="toast" role="status" hidden></div>
 <div id="tip" class="tip" hidden></div>

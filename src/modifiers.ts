@@ -1,5 +1,6 @@
 /// <reference path="./meshopt.d.ts" />
 import * as THREE from "three";
+import { carryWeights } from "./weights.js";
 import { MeshoptSimplifier } from "three/examples/jsm/libs/meshopt_simplifier.module.js";
 import { MAX_TRIANGLES } from "./meshops.js";
 import { bevelRound } from "./bevel-round.js";
@@ -657,7 +658,9 @@ export function bakeModifiers(mesh: THREE.Mesh, upTo = Infinity): boolean {
   const failed = notes.find((n) => n.failed);
   if (failed) throw new Error(`O modificador ${failed.index} (${modLabels[now[failed.index - 1].type][0]}) não funcionou: ${failed.text}. Mude, desligue ou apague ele antes de aplicar`);
   const crease = stageAt(src, now.length).crease;
+  const before = mesh.geometry;
   mesh.geometry = geometry.clone();
+  carryWeights(before, mesh.geometry);
   if (mesh.userData.spec) mesh.userData.base = mesh.userData.spec.type;
   delete mesh.userData.spec;
   delete mesh.userData.polys;

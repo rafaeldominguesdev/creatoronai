@@ -73,6 +73,9 @@ func check(path: String) -> bool:
 					var y: int = idx[t + e[1]]
 					if x < y and local.has(x) and local.has(y):
 						edges.append([local[x], local[y]])
+		# Malha sem braço (o rosto que se mexe): não há o que conferir aqui.
+		if pos.is_empty():
+			continue
 		if shared < 20:
 			print("FALHA ", path, ": só ", shared, " vértices divididos entre ossos do braço")
 			ok = false

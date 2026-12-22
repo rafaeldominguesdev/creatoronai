@@ -12,6 +12,8 @@ import { createIdle } from "./idle.js";
 import { createLightIcons, isLight, lightInfo, lightPanel, nightBox, wireLightPanel } from "./lights-view.js";
 import { createScatterPanel } from "./scatter-panel.js";
 import { personForm, wirePerson } from "./person-form.js";
+import { createAnimPanel } from "./anim-panel.js";
+import { shapesHtml, wireShapes } from "./shape-panel.js";
 import { isSoft, rigHtml, wireRig } from "./rig.js";
 import { boneHelper, frame, loadInto, makeStage, type Vec3 } from "./stage.js";
 import { icon, shapeIcon } from "./icons.js";
@@ -296,6 +298,8 @@ export function startEditor() {
     // Peça presa em osso é movida pelo osso; a malha de pele não tem transformação própria.
     if (edit.active) editChanged();
     else if (painter.active) gizmo.detach();
+    // Animando, o personagem é mexido pelas alças; as setas ficam pra osso e peça solta.
+    else if (animPanel.active && (several() || (o && !(o instanceof THREE.Bone) && o.getObjectByProperty("isBone", true)))) gizmo.detach();
     else if (several() && tool !== "select" && !focus.active) attachAll();
     else if (o && tool !== "select" && !isSkinned(o) && !focus.active) gizmo.attach(o);
     else gizmo.detach();
@@ -510,6 +514,7 @@ export function startEditor() {
     }
     if (gizmo.object === pivot || allDrag) return void endDragAll();
     const o = gizmo.object;
+    if (o && animPanel.active && tool !== "select") return void animPanel.record(o, tool);
     if (o) void run("update_object", { name: o.name, position: vec(o.position), rotation: degs(o.rotation), scale: vec(o.scale) });
   });
   gizmo.addEventListener("objectChange", () => (edit.ownsGizmo() ? edit.dragMove() : allDrag ? dragAll() : renderPropsValues()));
@@ -651,6 +656,7 @@ export function startEditor() {
     allDrag = null;
     void receivePictures(data);
     clips = loadInto(content, data);
+    animPanel.remember();
     applyTextures(content);
     stage.setAmbient((content.userData.ambient as number | undefined) ?? 1);
     applyShading();
@@ -677,6 +683,12 @@ export function startEditor() {
     }
     renderTimeline(playingClip, t);
     if (wanted) playClip(wanted);
+    if (wantedStill && clips.some((c) => c.name === wantedStill)) {
+      openClip(wantedStill);
+      wantedStill = null;
+    }
+    if (toAnimate) animate(toAnimate);
+    animPanel.sceneChanged();
     select(selection ?? current(), true);
     renderHistory();
     renderCount();
@@ -855,7 +867,8 @@ export function startEditor() {
     });
   }
 
-  const rigCtx = { content, esc, run, toast, play: (n: string) => playClip(n) };
+  const rigCtx = { content, esc, run, toast, play: (n: string) => playClip(n), animate: (n: string) => animate(n), clips: () => clips.map((c) => c.name) };
+  const shapeCtx = { content, esc, run, toast, select: (n: string) => select(n), record: (n: string, k: string, v: number) => (animPanel.active ? animPanel.shape(n, k, v) : null) };
   function renderProps() {
     const body = $("props");
     const o = obj(selected);
@@ -913,6 +926,7 @@ export function startEditor() {
     parts.push(uvPanel.html(o));
     parts.push(detailPanel.html(o));
     parts.push(rigHtml(o, rigCtx));
+    parts.push(shapesHtml(o, shapeCtx));
 
     if (o instanceof THREE.Mesh) parts.push(cut.html());
     parts.push(mirrorHtml(o));
@@ -949,6 +963,7 @@ export function startEditor() {
     mesh: ["Malha", "mesh"],
     material: ["Material", "material"],
     rig: ["Esqueleto", "bone"],
+    face: ["Expressões", "face"],
   };
   function renderPtabs() {
     const body = $("props");
@@ -1266,6 +1281,7 @@ export function startEditor() {
     res?.addEventListener("change", () => void setSmartMat(o, { resolution: Number(res.value) || undefined }));
 
     wireRig(o, rigCtx);
+    wireShapes(o, shapeCtx);
 
     const parent = $<HTMLSelectElement>("p-parent");
     parent.addEventListener("change", () => void run("update_object", { name: o.name, parent: parent.value }));
@@ -1831,9 +1847,7 @@ export function startEditor() {
     playing = play;
     // O pincel trabalha na pose parada, a mesma em que a peça foi montada.
     if (painter.active) mixer.stopAllAction();
-    const times = new Set<number>();
-    for (const t of clip.tracks) for (const k of t.times) times.add(r3(k));
-    $("tl-keys").innerHTML = [...times].map((t) => `<span class="k" style="left:${(t / clip.duration) * 100}%"></span>`).join("");
+    animPanel.render();
     renderPlay();
   }
 
@@ -1860,7 +1874,44 @@ export function startEditor() {
     b.setAttribute("aria-label", playing ? "Pausar" : "Tocar");
   }
 
-  clipSel.addEventListener("change", () => setClip(clipSel.value, 0, true));
+  // Modo Animar: abre a animação parada, com as alças na cena; se ela ainda não chegou na janela, espera.
+  let toAnimate: string | null = null;
+  function openClip(name: string, time = 0) {
+    clipSel.value = name;
+    setClip(name, time, false);
+  }
+  function animate(name: string) {
+    const here = clips.some((c) => c.name === name);
+    toAnimate = here ? null : name;
+    if (!here) return;
+    openClip(name);
+    animPanel.toggle(true);
+  }
+  const animPanel = createAnimPanel({
+    content,
+    camera,
+    viewport: $("viewport"),
+    canvas: renderer.domElement,
+    esc,
+    run,
+    ask: (name, args) => window.creator.invoke(name, args),
+    toast,
+    clip: () => action?.getClip() ?? null,
+    clips: () => clips,
+    time: () => action?.time ?? 0,
+    seek: (t) => action && setClip(action.getClip().name, t, false),
+    stop: stopAnimation,
+    open: (name) => (clips.some((c) => c.name === name) ? openClip(name) : (wantedStill = name)),
+    selected: () => obj(selected),
+    busy: () => painter.active || edit.active || cut.active || focus.active,
+    refresh: () => select(current(), true),
+  });
+  let wantedStill: string | null = null;
+
+  clipSel.addEventListener("change", () => {
+    setClip(clipSel.value, 0, !animPanel.active);
+    animPanel.clipChanged();
+  });
   function togglePlay() {
     if (!action) return;
     if (!playing && action.time >= action.getClip().duration - 1e-3) action.time = 0;
@@ -1877,7 +1928,7 @@ export function startEditor() {
       const r = track.getBoundingClientRect();
       const f = Math.min(Math.max((ev.clientX - r.left) / r.width, 0), 1);
       stopAnimation();
-      action!.time = f * action!.getClip().duration;
+      action!.time = animPanel.snap(f * action!.getClip().duration);
       mixer!.update(0);
     };
     seek(e);
@@ -1906,6 +1957,9 @@ export function startEditor() {
     unbind: "soltando",
     add_animation: "animando",
     add_ready_animation: "animando",
+    pose_ik: "movendo mãos e pés em",
+    edit_animation: "ajustando a animação",
+    shape_key: "mudando a expressão de",
     undo: "desfazendo",
     redo: "refazendo",
     render_view: "conferindo nas fotos",
@@ -2041,6 +2095,11 @@ export function startEditor() {
     unbind: "soltou",
     add_animation: "criou animação",
     add_ready_animation: "animou",
+    pose_ik: "moveu mãos e pés em",
+    edit_animation: "ajustou a animação",
+    get_animation: "leu a animação",
+    get_rig: "mediu o esqueleto de",
+    shape_key: "mudou a expressão de",
     delete_animation: "apagou animação",
     undo: "desfez",
     redo: "refez",
@@ -2161,6 +2220,7 @@ export function startEditor() {
   addEventListener("keydown", (e) => {
     const typing = e.target instanceof Element && e.target.closest("input, select, textarea");
     const mod = e.metaKey || e.ctrlKey;
+    if (!typing && !mod && animPanel.key(e)) return e.preventDefault();
     if (mod && e.key.toLowerCase() === "z") {
       if (typing) return;
       e.preventDefault();
@@ -2311,6 +2371,7 @@ export function startEditor() {
     stepCamera(dt);
     focus.frame(dt);
     updateCursors(dt);
+    animPanel.frame();
     tutorial.update();
     orbit.update();
     lightIcons.frame();

@@ -1,4 +1,4 @@
-// Abre o app sem IA, roda os passos dentro da janela e confere cada um. As duas metades rodam ao mesmo tempo.
+// Abre o app sem IA, roda os passos dentro da janela e confere cada um. As partes rodam ao mesmo tempo.
 import { spawn } from "node:child_process";
 import { resolve, join } from "node:path";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -34,8 +34,8 @@ async function steps(file: string): Promise<{ ok: boolean; name: string; detail:
 mkdirSync("out", { recursive: true });
 writeFileSync("out/ui-imagem.png", png(128, 64, (u, v) => (Math.hypot(u - 0.5, v - 0.5) < 0.45 ? [220, 60, 40, 255] : [0, 0, 0, 0])));
 
-// Espera as duas antes de reclamar, pra nenhuma janela ficar aberta sozinha.
-const halves = await Promise.allSettled(["test/ui-steps.js", "test/ui-scene-steps.js", "test/ui-image-steps.js"].map(steps));
+// Espera todas antes de reclamar, pra nenhuma janela ficar aberta sozinha.
+const halves = await Promise.allSettled(["test/ui-steps.js", "test/ui-scene-steps.js", "test/ui-image-steps.js", "test/ui-anim-steps.js"].map(steps));
 for (const h of halves) if (h.status === "rejected") throw h.reason;
 const result = halves.flatMap((h) => (h.status === "fulfilled" ? h.value : []));
 let failed = 0;

@@ -13,7 +13,7 @@ const pose = async (animation: string, time: number, target: string) => {
   return { parts, low: Number(/Ponto mais baixo: y = (-?[\d.]+)\./.exec(text)![1]), high: Number(/Ponto mais alto: y = (-?[\d.]+)\./.exec(text)![1]) };
 };
 const info = (text: string) => ({ name: /"([^"]+)"/.exec(text)![1], time: Number(/: ([\d.]+)s/.exec(text)![1]), pace: Number(/a ([\d.]+) m\/s/.exec(text)?.[1]) });
-const kinds = ["idle", "walk", "run", "jump", "attack", "hurt", "fall", "wave"];
+const kinds = ["idle", "walk", "run", "jump", "attack", "hurt", "fall", "wave", "crouch", "roll", "swim", "sit", "aim", "block"];
 
 // Três corpos: nomes em português com braço caído; inglês em T com perna curta; pernudo virado pro lado.
 const bodies = [
@@ -39,7 +39,8 @@ for (const [n, b] of bodies.entries()) {
     }
     let worst = 0;
     for (let i = 0; i <= 16; i++) worst = Math.min(worst, (await pose(a.name, (a.time * i) / 16, b.group)).low - floor);
-    assert.ok(worst > -0.012, `${b.group} ${kind}: afunda ${worst} m no chão`);
+    // Nadando não há chão: braço comprido passa dele.
+    assert.ok(kind === "swim" || worst > -0.012, `${b.group} ${kind}: afunda ${worst} m no chão`);
     if (kind !== "walk" && kind !== "run") continue;
     // Pé de apoio: enquanto está deitado no chão, anda pra trás na velocidade informada.
     let steps = 0;

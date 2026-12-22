@@ -26,7 +26,7 @@ function pieces(owner: THREE.Object3D): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
   const visit = (o: THREE.Object3D) => {
     if (o instanceof THREE.Bone || isCollider(o.name)) return;
-    if (o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !o.userData.bone && !o.userData.skin) out.push(o);
+    if (o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && !o.userData.bone && !o.userData.skin && !o.userData.shapes?.length) out.push(o);
     o.children.forEach(visit);
   };
   visit(owner);

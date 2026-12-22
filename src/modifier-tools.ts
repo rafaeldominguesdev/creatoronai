@@ -55,10 +55,12 @@ export async function setModifiers(name: string, asked: z.infer<typeof modifierL
   const list = fillDefaults(mesh, asked as Parameters<typeof fillDefaults>[1]);
   // Lista nova, nunca a mesma: o desfazer guarda a antiga por referência.
   mesh.userData.modifiers = list;
-  const notes = hasMods(mesh) ? resultOf(mesh).notes : [];
+  const notes = hasMods(mesh) ? [...resultOf(mesh).notes] : [];
   const failed = notes.find((n) => n.failed);
   if (failed) throw new Error(`O modificador ${failed.index} (${list[failed.index - 1].type}) não funcionou: ${failed.text}.`);
   refreshDecals(mesh);
+  if (mesh.userData.shapes?.length && list.some((m) => !m.off && ["bend", "twist", "taper", "mirror", "array", "radial"].includes(m.type)))
+    notes.push({ index: 1, failed: false, text: "esta peça tem expressões, e elas não acompanham modificador que dobra ou copia. Aplique o modificador antes de criar as formas" });
   return `"${name}" com ${list.length} ${list.length === 1 ? "modificador" : "modificadores"}.${notes.length ? ` Atenção: ${notesText(notes, list)}.` : ""}`;
 }
 

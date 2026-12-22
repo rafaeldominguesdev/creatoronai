@@ -7,6 +7,7 @@ import { png } from "./png.js";
 
 const app = await connect();
 const { client, must } = app;
+const clip = async (part: string) => new RegExp(`[\\w.|-]*${part}[\\w.|-]*`).exec(await must("describe_scene"))![0];
 
 // Peça com modificador: colisão, versões de longe e raio-x olham o resultado, não a malha original.
 await must("add_shape", { name: "tabua", shape: { type: "box", width: 0.2, height: 1, depth: 0.05 } });
@@ -56,6 +57,40 @@ await app.mustFail("bake_detail", { from: "haste_leve", to: "haste", size: 256 }
 await app.shoot("juntos", { views: ["iso", "front"], width: 700, height: 600 });
 await must("export_glb", { path: "out/juntos-imagem.glb" });
 await validate("out/juntos-imagem.glb");
+
+// Expressão convive com modificador, versão de longe, colisão, peça igual e versão leve.
+await must("new_project");
+const ball = (name: string, x: number) => must("add_shape", { name, shape: { type: "sphere", radius: 0.5, segments: 48 }, position: [x, 1, 0] });
+await ball("viva", 0);
+await ball("igual", 2);
+await must("shape_key", { name: "viva", op: "add", key: "incha", value: 0, moves: [{ center: [0.5, 1, 0], radius: 0.4, offset: [0.4, 0, 0] }] });
+await must("group_objects", { newName: "par", names: ["viva", "igual"] });
+await must("set_lod", { name: "par", levels: 2 });
+await must("set_collision", { names: ["par"] });
+for (const light of [false, true]) {
+  const file = resolve(`out/juntos-forma${light ? "-leve" : ""}.glb`);
+  await must("export_glb", { path: file, light });
+  await validate(file);
+  const raw = await readFile(file);
+  const doc = JSON.parse(raw.subarray(20, 20 + raw.readUInt32LE(12)).toString());
+  assert.equal(doc.meshes.filter((m: any) => m.extras?.targetNames?.includes("incha")).length, 1, "a forma sai numa malha só, sem ir pra peça igual");
+}
+assert.match(await must("set_modifiers", { name: "viva", modifiers: [{ type: "bend", angle: 60 }] }), /expressões/);
+await must("set_modifiers", { name: "viva", modifiers: [{ type: "decimate", ratio: 0.5 }] });
+await must("apply_modifiers", { name: "viva" });
+const width = async () => Number(/- viva .*?tamanho \[([\d.]+)/.exec(await must("describe_scene"))![1]);
+const calm = await width();
+await must("shape_key", { name: "viva", key: "incha", value: 1 });
+assert.ok((await width()) > calm + 0.2, "a forma continua valendo na malha simplificada");
+
+// Pessoa em .fbx volta com esqueleto e andando.
+await must("new_project");
+await must("add_prefab", { kind: "person", name: "ana" });
+await must("export_model", { path: resolve("out/ana.fbx") });
+await must("new_project");
+await must("import_model", { path: resolve("out/ana.fbx"), name: "volta" });
+assert.match(await must("describe_scene"), /walk/);
+await app.shoot("volta-fbx", { views: ["front"], target: "volta", animation: await clip("walk"), time: 0.25, width: 500, height: 600 });
 
 await client.close();
 console.log("ok: funções juntas na mesma peça");

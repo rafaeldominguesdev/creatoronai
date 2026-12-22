@@ -7,6 +7,8 @@ export function shareGeometries(out: THREE.Object3D) {
   out.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || o instanceof THREE.SkinnedMesh) return;
     const geo = o.geometry as THREE.BufferGeometry;
+    // Peça com expressões anima a malha dela: não divide com outra.
+    if (geo.morphAttributes.position) return;
     let same = swap.get(geo);
     if (!same) {
       const key = signature(geo);

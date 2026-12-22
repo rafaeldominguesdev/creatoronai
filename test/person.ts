@@ -56,8 +56,8 @@ assert.equal(JSON.stringify(await pose("walk", 0.3, "pessoa_calca")), before);
 const file = resolve("out/pessoa.glb");
 await must("export_glb", { path: file });
 const { json, info, numWarnings } = await validate(file);
-assert.equal(json.skins.length, 1);
-assert.equal(json.meshes.length, 1, "uma malha só");
+assert.equal(json.skins.length, 2);
+assert.equal(json.meshes.length, 2, "corpo, e rosto que se mexe");
 assert.deepEqual(json.animations.map((a: any) => a.name), ["idle", "walk", "run"]);
 assert.ok(info.totalTriangleCount < 18000, `${info.totalTriangleCount} triângulos`);
 
