@@ -13,6 +13,7 @@ export class Bvh {
   private leafOf: Uint32Array;
   private mark: Uint32Array;
   private stamp = 0;
+  private used = 0;
   private stack = new Int32Array(128);
 
   constructor(private pos: ArrayLike<number>, private tris: ArrayLike<number>) {
@@ -60,6 +61,7 @@ export class Bvh {
       return id;
     };
     build(0, n, -1);
+    this.used = used;
   }
 
   private fit(id: number) {
@@ -113,6 +115,14 @@ export class Bvh {
     // Filho tem sempre número maior que o pai.
     nodes.sort((a, b) => b - a);
     for (const p of nodes) this.join(p);
+  }
+
+  // Todos os pontos se mexeram: refaz todas as caixas.
+  refitAll() {
+    for (let id = this.used - 1; id >= 0; id--) {
+      if (this.right[id] < 0) this.fit(id);
+      else this.join(id);
+    }
   }
 
   // Primeiro triângulo no caminho do raio (direção de tamanho 1). accept descarta os que não valem.
@@ -179,6 +189,69 @@ export class Bvh {
         stack[top++] = id + 1;
       } else for (let i = this.start[id]; i < this.start[id] + this.count[id]; i++) each(this.order[i]);
     }
+  }
+
+  // Pares de triângulos com as caixas encostadas; a outra malha anda (dx,dy,dz). Devolver true para.
+  pairs(o: Bvh, dx: number, dy: number, dz: number, each: (mine: number, other: number) => boolean | void, gap = 0): boolean {
+    const todo = [0, 0];
+    const move = [dx, dy, dz];
+    while (todo.length) {
+      const b = todo.pop()!;
+      const a = todo.pop()!;
+      let apart = false;
+      for (let c = 0; c < 3 && !apart; c++) apart = this.box[a * 6 + c] > o.box[b * 6 + 3 + c] + move[c] + gap || this.box[a * 6 + 3 + c] < o.box[b * 6 + c] + move[c] - gap;
+      if (apart) continue;
+      const [la, lb] = [this.right[a] < 0, o.right[b] < 0];
+      if (la && lb) {
+        for (let i = this.start[a]; i < this.start[a] + this.count[a]; i++) for (let k = o.start[b]; k < o.start[b] + o.count[b]; k++) if (each(this.order[i], o.order[k])) return true;
+      } else if (lb || (!la && this.count[a] >= o.count[b])) todo.push(a + 1, b, this.right[a], b);
+      else todo.push(a, b + 1, a, o.right[b]);
+    }
+    return false;
+  }
+
+  // Quantas voltas a superfície dá em torno do ponto, contadas num raio inclinado (0 = fora).
+  turns(x: number, y: number, z: number, d: [number, number, number]): number {
+    const { box, stack, pos, tris, order } = this;
+    let n = 0;
+    let top = 0;
+    stack[top++] = 0;
+    while (top) {
+      const id = stack[--top];
+      const b = id * 6;
+      let near = 0;
+      let end = Infinity;
+      for (let c = 0; c < 3; c++) {
+        const p = c === 0 ? x : c === 1 ? y : z;
+        const u = (box[b + c] - p) / d[c];
+        const v = (box[b + 3 + c] - p) / d[c];
+        near = Math.max(near, Math.min(u, v));
+        end = Math.min(end, Math.max(u, v));
+      }
+      if (near > end) continue;
+      if (this.right[id] >= 0) {
+        stack[top++] = this.right[id];
+        stack[top++] = id + 1;
+        continue;
+      }
+      for (let i = this.start[id]; i < this.start[id] + this.count[id]; i++) {
+        const t = order[i] * 3;
+        const [i0, i1, i2] = [tris[t] * 3, tris[t + 1] * 3, tris[t + 2] * 3];
+        const e1x = pos[i1] - pos[i0], e1y = pos[i1 + 1] - pos[i0 + 1], e1z = pos[i1 + 2] - pos[i0 + 2];
+        const e2x = pos[i2] - pos[i0], e2y = pos[i2 + 1] - pos[i0 + 1], e2z = pos[i2 + 2] - pos[i0 + 2];
+        const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
+        const det = e1x * px + e1y * py + e1z * pz;
+        if (Math.abs(det) < 1e-20) continue;
+        const sx = x - pos[i0], sy = y - pos[i0 + 1], sz = z - pos[i0 + 2];
+        const u = (sx * px + sy * py + sz * pz) / det;
+        if (u < 0 || u > 1) continue;
+        const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+        const v = (d[0] * qx + d[1] * qy + d[2] * qz) / det;
+        if (v < 0 || u + v > 1) continue;
+        if ((e2x * qx + e2y * qy + e2z * qz) / det > 0) n += det > 0 ? 1 : -1;
+      }
+    }
+    return n;
   }
 
   // Distância ao quadrado de um ponto até a caixa.
