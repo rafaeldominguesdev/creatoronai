@@ -5,11 +5,11 @@
   "main": "dist/main.js",
   "scripts": {
     "test": "npm run build && electron --version && node test/run.mjs",
-    "build": "tsc --noEmit && tsc -p tsconfig.viewer.json && esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --external:electron --loader:.wasm=binary --minify-syntax --outfile=dist/main.js --log-level=warning \"--banner:js=import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\" && esbuild src/viewer/viewer.ts --bundle --format=esm --minify --outfile=dist/viewer.js --log-level=warning && esbuild src/viewer/check/validator.ts --bundle --format=esm --minify --outfile=dist/validator.js --log-level=warning && cat node_modules/gltf-validator/LICENSE node_modules/gltf-validator/NOTICES > dist/LICENCA-gltf-validator.txt",
+    "build": "tsc --noEmit && tsc -p tsconfig.viewer.json && node scripts/montar.mjs",
     "start": "electron dist/main.js",
     "dev": "npm run build && electron dist/main.js",
     "test:godot": "sh test/godot.sh",
-    "package": "npm run build && electron-packager . CreatorOnAI --platform=darwin --arch=arm64 --out=release --overwrite --icon=build/icon.icns --app-copyright='Copyright (c) 2026 Rafael Domingues. Licença MIT.' --app-bundle-id=dev.creatoronai.app --extend-info=build/documento.plist --prune=false --ignore='^/(\\.claude|\\.github|imagens|exemplos|node_modules|src|test|out|release|tsconfig.*|scripts|build/icon.iconset|\\.mcp\\.json|NORTE\\.md|README\\.en\\.md|CONTRIBUTING\\.md|SECURITY\\.md|CHANGELOG\\.md)' && codesign --force --deep -s - release/CreatorOnAI-darwin-arm64/CreatorOnAI.app",
+    "package": "npm run build && electron-packager . CreatorOnAI --platform=darwin --arch=arm64 --out=release --overwrite --icon=build/icon.icns --app-copyright='Copyright (c) 2026 Rafael Domingues. Licença MIT.' --app-bundle-id=dev.creatoronai.app --extend-info=build/documento.plist --prune=false --ignore='^/(\\.claude|\\.github|imagens|exemplos|node_modules|src|test|out|release|tsconfig.*|scripts|build/icon.iconset|build/lancador.c|build/documento.plist|\\.mcp\\.json|NORTE\\.md|README\\.en\\.md|CONTRIBUTING\\.md|SECURITY\\.md|CHANGELOG\\.md)' && node scripts/empacotar.mjs",
     "test:app": "CREATORONAI_BIN=release/CreatorOnAI-darwin-arm64/CreatorOnAI.app/Contents/MacOS/CreatorOnAI node test/run.mjs",
     "icon": "electron scripts/make-icon.mjs"
   },

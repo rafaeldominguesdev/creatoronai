@@ -1,5 +1,4 @@
 import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, shell } from "electron";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -10,6 +9,8 @@ import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
 import { checkExport } from "./check-files.js";
 import { animations, exportSnapshot, find, historyState, lightStats, scene, snapshot, writeExport } from "./scene.js";
 import { onlyNew } from "./geomcache.js";
+import { hiddenWindow } from "./hidden-window.js";
+import { openSession } from "./sessao.js";
 import { formats, importable, type Exported, type Format } from "./formats.js";
 import type { ExportRequest } from "./export-tool.js";
 import { EXTENSION, countPieces, markDirty, onProjectStatus, projectData, projectStatus, writeRecovery } from "./project.js";
@@ -47,7 +48,8 @@ if (testing) crashReporter.start({ uploadToServer: false, ignoreSystemCrashHandl
 // O Claude Code fala com o app por um pipe; aberto pelo Finder, a entrada é /dev/null e não há IA do outro lado.
 const stdin = fstatSync(0);
 const standalone = !stdin.isFIFO() && !stdin.isSocket();
-const connectCmd = app.isPackaged ? `"${process.execPath}"` : `"${process.execPath}" "${join(here, "main.js")}"`;
+// No pacote, quem o Claude Code chama é o lançador, que começa na espera leve (build/lancador.c).
+const connectCmd = app.isPackaged ? `"${join(dirname(process.execPath), "CreatorOnAI")}"` : `"${process.execPath}" "${join(here, "main.js")}"`;
 
 // Ajustes da janela num arquivo, porque o processo principal também precisa de alguns (abrir sozinho, pasta de exportação).
 const prefsPath = join(app.getPath("userData"), "ajustes.json");
@@ -127,7 +129,6 @@ function scheduleRecovery() {
 }
 
 let viewer: BrowserWindow | null = null;
-let renderer: BrowserWindow | null = null;
 let selection: string | null = null;
 let clientName: string | null = null;
 const recent: Activity[] = [];
@@ -150,7 +151,7 @@ function makeWindow(mode: "viewer" | "render", show: boolean): BrowserWindow {
       backgroundThrottling: false,
     },
   });
-  win.loadFile(join(staticDir, "index.html"), { query: { mode } });
+  win.loadFile(join(staticDir, mode === "render" ? "render.html" : "index.html"));
   // Erros da janela vão pro stderr: o stdout é exclusivo da conversa MCP.
   win.webContents.on("console-message", (e) => {
     if (e.level === "error" || e.level === "warning") process.stderr.write(`[${mode}] ${e.message}\n`);
@@ -206,7 +207,11 @@ function openViewer() {
     pushScene();
     pushProject();
   });
-  viewer.on("closed", () => (viewer = null));
+  viewer.on("closed", () => {
+    viewer = null;
+    // Aberto pelo Finder, a janela escondida sozinha seguraria o app aberto pra sempre.
+    if (standalone) renderer.close();
+  });
   guardClose(viewer);
   // Teste da interface: CREATORONAI_UI_SCRIPT roda um script dentro da janela, imprime o resultado e fecha o app.
   const uiScript = process.env.CREATORONAI_UI_SCRIPT;
@@ -238,6 +243,7 @@ let renderSeq = 0;
 
 // Malhas que a janela das fotos já tem. Se ela perder alguma, a cena vai inteira de novo.
 let sentToRenderer = new Map<string, unknown>();
+const renderer = hiddenWindow(() => makeWindow("render", false), () => (sentToRenderer = new Map()), Number(process.env.CREATORONAI_DESCANSO ?? 60));
 async function render(req: RenderRequest): Promise<string[]> {
   try {
     return await renderOnce(req);
@@ -249,13 +255,13 @@ async function render(req: RenderRequest): Promise<string[]> {
   }
 }
 
-async function renderOnce(req: RenderRequest): Promise<string[]> {
+function renderOnce(req: RenderRequest): Promise<string[]> {
   if (req.target) find(req.target);
-  if (!renderer || renderer.isDestroyed()) {
-    renderer = makeWindow("render", false);
-    sentToRenderer = new Map();
-  }
-  await ready(renderer);
+  return renderer.use((win) => shoot(win, req));
+}
+
+async function shoot(win: BrowserWindow, req: RenderRequest): Promise<string[]> {
+  await ready(win);
   const id = ++renderSeq;
   // Montar a cena trava o processo: vem antes do relógio, senão o prazo estoura sem a foto nem ter começado.
   const { data, sent } = onlyNew(snapshot(), sentToRenderer);
@@ -268,14 +274,15 @@ async function renderOnce(req: RenderRequest): Promise<string[]> {
       else rej(new Error(pngs.error));
     });
   });
-  renderer.webContents.send("render", { id, scene: data, ...req });
+  win.webContents.send("render", { id, scene: data, ...req });
   return result;
 }
 
 // Conta pesada (abrir malha, passar detalhe) na janela escondida.
-async function work<T>(kind: string, data: unknown): Promise<T> {
-  if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
-  await ready(renderer);
+const work = <T>(kind: string, data: unknown): Promise<T> => renderer.use((win) => workIn<T>(win, kind, data));
+
+async function workIn<T>(win: BrowserWindow, kind: string, data: unknown): Promise<T> {
+  await ready(win);
   const id = ++renderSeq;
   const result = new Promise<T>((res, rej) => {
     const timer = setTimeout(() => rej(new Error("A conta passou de 5 minutos. Simplifique a malha ou diminua a imagem e tente de novo.")), 300000);
@@ -285,14 +292,15 @@ async function work<T>(kind: string, data: unknown): Promise<T> {
       else res(out.ok);
     });
   });
-  renderer.webContents.send("work", { id, kind, data });
+  win.webContents.send("work", { id, kind, data });
   return result;
 }
 
 // Pede um trabalho pra janela escondida e espera a resposta.
-async function ask<T extends object>(channel: string, reply: string, data: object, seconds: number, late: string): Promise<T> {
-  if (!renderer || renderer.isDestroyed()) renderer = makeWindow("render", false);
-  const win = renderer;
+const ask = <T extends object>(channel: string, reply: string, data: object, seconds: number, late: string): Promise<T> =>
+  renderer.use((win) => askIn<T>(win, channel, reply, data, seconds, late));
+
+async function askIn<T extends object>(win: BrowserWindow, channel: string, reply: string, data: object, seconds: number, late: string): Promise<T> {
   await ready(win);
   const id = ++renderSeq;
   const answer = new Promise<T>((res, rej) => {
@@ -710,8 +718,7 @@ app.whenReady().then(async () => {
     else if (last && existsSync(last)) openPath(last);
     return;
   }
-  renderer = makeWindow("render", false);
-  const transport = new StdioServerTransport();
+  const transport = openSession();
   transport.onclose = () => app.quit();
   process.stdin.on("end", () => app.quit());
   toolbox.server.server.oninitialized = () => {
@@ -719,4 +726,6 @@ app.whenReady().then(async () => {
     pushStatus();
   };
   await toolbox.server.connect(transport);
+  // O app foi atualizado enquanto a sessão esperava: a lista de ferramentas que o cliente tem é a antiga.
+  if (process.env.CREATORONAI_LISTA && process.env.CREATORONAI_LISTA !== appVersion()) toolbox.server.sendToolListChanged();
 });

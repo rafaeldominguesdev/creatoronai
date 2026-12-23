@@ -76,8 +76,7 @@ export function quiet<T>(run: () => T): T {
 }
 
 async function official(kind: string, bytes: Uint8Array, files: Files): Promise<string[]> {
-  // Endereço montado na hora: o esbuild deixa como está e o arquivo sai de dist/ ao lado deste.
-  if (!loaded.validate) loaded.validate = (await import(new URL("./validator.js", import.meta.url).href)).validateBytes;
+  if (!loaded.validate) loaded.validate = (await import("./validator.js")).validateBytes;
   const report = await loaded.validate!(bytes, {
     format: kind,
     maxIssues: 200,
