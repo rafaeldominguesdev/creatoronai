@@ -44,7 +44,7 @@ export const detailSpecs: Record<Detail, DetailSpec> = {
     melt: none,
     head: { cols: 36, front: 0.52, rows: [0.14, 0.27, ...even(20, 0.36)] },
     ear: [12, 5],
-    hair: { cols: 60, rows: 11, lift: 0 },
+    hair: { cols: 60, rows: 11, lift: 0.001 },
     finger: { sides: 6, steps: [[0, 0.98], [0.32, 1], [0.34, 1], [0.28, 0.88], [0.08, 0.5]], curl: 1.2 },
     eye: [12, 12, 8],
     lid: [10, 5],

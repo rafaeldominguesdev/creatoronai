@@ -119,7 +119,7 @@ class Mesh {
     const key = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
     const split = new Set<string>();
     // Em toda face, o lado 0 e o lado 2 correm em volta do membro.
-    if (round) for (const f of this.faces) for (const i of f.length === 4 ? [0, 2] : [0]) split.add(key(f[i], f[i + 1 === f.length ? 0 : i + 1]));
+    if (round) for (const f of this.faces) for (const i of f.length === 4 ? [0, 2] : [0, 1, 2]) split.add(key(f[i], f[i + 1 === f.length ? 0 : i + 1]));
     this.faces.forEach((f, k) => {
       if (!round) {
         const left = f.map(end).filter((v, i, l) => v !== l[(i + 1) % l.length]);
