@@ -122,6 +122,50 @@ export function geometryFrom(json: any): THREE.BufferGeometry {
   return geo;
 }
 
+// Cópia de uma malha com as mesmas listas de números da original. É seguro pelo mesmo motivo de "pack":
+// quem edita uma peça cria listas novas, e trocar um atributo da cópia não mexe na original.
+export function twin<T extends THREE.BufferGeometry>(geo: T): T {
+  const { attributes, index } = geo;
+  geo.attributes = {};
+  geo.index = null;
+  let out: T;
+  try {
+    out = geo.clone();
+  } finally {
+    geo.attributes = attributes;
+    geo.index = index;
+  }
+  for (const [k, a] of Object.entries(attributes)) out.attributes[k] = a;
+  out.index = index;
+  return out;
+}
+
+// Projeto aberto: peças iguais dividem as mesmas listas em vez de cada uma ter a sua.
+export function shareLists(root: THREE.Object3D) {
+  const seen = new Map<string, ArrayLike<number>[]>();
+  const done = new Set<unknown>();
+  const once = (a: THREE.BufferAttribute) => {
+    if (done.has(a) || !ArrayBuffer.isView(a.array) || a.array.byteLength !== a.array.buffer.byteLength) return;
+    done.add(a);
+    const list = a.array;
+    const raw = new Uint8Array(list.buffer);
+    const words = new Uint32Array(list.buffer, 0, raw.length >> 2);
+    let h = 2166136261;
+    for (let i = 0; i < words.length; i++) h = Math.imul(h ^ words[i], 16777619);
+    const key = `${list.constructor.name} ${list.length} ${h}`;
+    const same = seen.get(key) ?? [];
+    // Compara os bytes: 0 e -0 são números iguais, mas não são o mesmo arquivo.
+    const hit = same.find((b) => Buffer.compare(raw, new Uint8Array((b as Float32Array).buffer as ArrayBuffer)) === 0);
+    if (hit) a.array = hit as typeof a.array;
+    else seen.set(key, [...same, list]);
+  };
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    for (const a of Object.values(o.geometry.attributes)) if ((a as THREE.BufferAttribute).isBufferAttribute) once(a as THREE.BufferAttribute);
+    if (o.geometry.index) once(o.geometry.index);
+  });
+}
+
 // Deixa na cena só o que a janela ainda não tem. "sent" vazio = janela nova, que recebe tudo.
 export function onlyNew(data: any, sent: Map<string, unknown>): { data: any; sent: Map<string, unknown> } {
   const last = sent.get("cena") as any;

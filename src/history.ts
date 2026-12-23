@@ -133,11 +133,11 @@ export function sceneJson(root: THREE.Object3D, last?: any): any {
   const out: any = { metadata: { version: 4.7, type: "Object", generator: "Object3D.toJSON" } };
   for (const k of ["geometries", "materials", "textures", "images", "shapes", "skeletons", "animations", "nodes"]) {
     const old = last?.[k] as any[] | undefined;
-    const byId = k === "geometries" || k === "materials" || !old ? null : new Map(old.map((v) => [v.uuid, v]));
+    const byId = k === "geometries" || !old ? null : new Map(old.map((v) => [v.uuid, v]));
     const list = Object.values(meta[k]).map((v: any) => {
       if (v.metadata) delete v.metadata;
       const was = byId?.get(v.uuid);
-      return was && same(was, v) ? was : v;
+      return was && (was === v || same(was, v)) ? was : v;
     });
     if (list.length) out[k] = old && list.length === old.length && list.every((v, i) => v === old[i]) ? old : list;
   }
@@ -161,12 +161,21 @@ THREE.AnimationClip.prototype.toJSON = function (this: THREE.AnimationClip) {
   return clipJson(this);
 };
 
-const NODE = 1200;
-function weight(o: any): number {
-  let n = NODE;
-  for (const v of Object.values(o.userData ?? {})) if (Array.isArray(v) && v.length > 100) n += v.length * 8;
-  return n;
+const NODE = 2500;
+const MATERIAL = 2000;
+// Conta por alto, olhando só alguns itens de cada lista.
+function bytesOf(v: any): number {
+  if (typeof v === "string") return 16 + v.length;
+  if (!v || typeof v !== "object") return 8;
+  if (ArrayBuffer.isView(v)) return v.byteLength;
+  if (!Array.isArray(v)) return Object.values(v).reduce<number>((n, x) => n + 16 + bytesOf(x), 40);
+  if (typeof v[0] !== "object") return 16 + v.length * 8;
+  const step = Math.max(1, Math.floor(v.length / 8));
+  let sum = 0, seen = 0;
+  for (let i = 0; i < v.length; i += step, seen++) sum += bytesOf(v[i]);
+  return 16 + v.length * (8 + sum / Math.max(1, seen));
 }
+const weight = (o: any): number => NODE + bytesOf(o.userData);
 
 export function takeShot(scene: THREE.Scene, animations: Iterable<THREE.AnimationClip>, last: Shot | null): Shot {
   scene.updateMatrixWorld();
@@ -178,6 +187,10 @@ export function takeShot(scene: THREE.Scene, animations: Iterable<THREE.Animatio
     if (last.scene.geometries !== data.geometries) {
       const now = new Set(data.geometries);
       for (const g of last.scene.geometries ?? []) if (!now.has(g)) last.freed += geometryBytes(g);
+    }
+    if (last.scene.materials !== data.materials) {
+      const now = new Set(data.materials);
+      for (const m of last.scene.materials ?? []) if (!now.has(m)) last.freed += MATERIAL + bytesOf(m.userData);
     }
     const nodes = nodesOf(data.object);
     for (const [id, o] of before) if (nodes.get(id) !== o) last.freed += weight(o);

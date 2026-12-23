@@ -57,7 +57,8 @@ const mem = (label: string) => {
 // O mesmo caminho do main.ts: monta a cena e manda só o que a janela não tem.
 let sent = new Map<string, unknown>();
 let packet: unknown = null;
-function push() {
+async function push() {
+  await (sc as any).smartReady?.();
   const c = cache as any;
   const light = c.onlyNew(sc.snapshot(), sent);
   sent = light.sent;
@@ -71,7 +72,7 @@ async function step(label: string, tool: string, args: object, times = 3) {
   const p = await timed(push);
   const bytes = serialize(packet).length;
   const mid = list.map((l) => l.ms).sort((a, b) => a - b)[list.length >> 1];
-  rows.push(`  ${label.padEnd(26)} ${n1(mid).toString().padStart(8)} ms | trava ${n1(Math.max(...list.map((l) => l.hold))).toString().padStart(7)} | pra janela ${n1(p.ms).toString().padStart(7)} ms ${n1(bytes / 1024).toString().padStart(9)} KB`);
+  rows.push(`  ${label.padEnd(26)} ${n1(mid).toString().padStart(8)} ms | trava ${n1(Math.max(...list.map((l) => l.hold))).toString().padStart(7)} | pra janela ${n1(p.ms).toString().padStart(7)} ms, trava ${n1(p.hold).toString().padStart(6)} ${n1(bytes / 1024).toString().padStart(9)} KB`);
   console.log(rows.at(-1));
 }
 
@@ -154,9 +155,9 @@ const empty = mem("projeto novo, histórico já vazio");
 if (process.env.MOTOR_CICLOS && name !== "pessoa") {
   for (let i = 0; i < Number(process.env.MOTOR_CICLOS); i++) {
     await call("open_project", { path: file });
-    push();
+    await push();
     await call("new_project", {});
-    push();
+    await push();
     if (i % 25 === 24) mem(`ciclo ${i + 1}`);
   }
 }

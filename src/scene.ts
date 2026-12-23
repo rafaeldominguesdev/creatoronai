@@ -4,15 +4,15 @@ import { dirname, resolve } from "node:path";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as ops from "./meshops.js";
-import { plainGeometries } from "./geomcache.js";
+import { plainGeometries, shareLists, twin } from "./geomcache.js";
 import { putBack, sceneJson, takeShot, type Shot } from "./history.js";
 import { buildLights, describeAmbient, describeLight, lightLabels, lightOf } from "./lights.js";
 import { exactBox } from "./boxes.js";
 import { findVisible, visibleFaces, type Seen } from "./hidden.js";
-import { inSlices } from "./slices.js";
+import { breathe, inSlices } from "./slices.js";
 import { skinWeights, type SkinRef, type SkinWeights } from "./skin.js";
 import * as topo from "./topology.js";
-import { applySmart } from "./smart.js";
+import { applySmart, smartSpecOf } from "./smart.js";
 import { applyPaint, strokesOf } from "./paint.js";
 import { smartPresets, type SmartSpec } from "./smart-presets.js";
 import { loadPictures, picturesOf, savePictures, usedPictures } from "./pictures.js";
@@ -458,7 +458,7 @@ const undoStack: Snapshot[] = [];
 const redoStack: Snapshot[] = [];
 const HISTORY = 60;
 // Teto do que o histórico prende além da cena de agora. Passou disso, os passos mais antigos saem.
-const HISTORY_BYTES = 256 * 1024 * 1024;
+const HISTORY_BYTES = 128 * 1024 * 1024;
 const HISTORY_MIN = 3;
 let lastShot: Shot | null = null;
 
@@ -473,11 +473,12 @@ function restore(snap: Snapshot, now: Shot = capture("")) {
 }
 
 // Projeto salvo em arquivo: a cena de origem (não a compilada) e as animações.
-export function projectState(): { scene: unknown; animations: unknown[]; pictures?: Record<string, string>; shapes?: unknown } {
+// Com raw, as malhas vêm como estão na memória, pra virar texto aos poucos (project-file.ts).
+export function projectState(raw = false): { scene: unknown; animations: unknown[]; pictures?: Record<string, string>; shapes?: unknown } {
   const { scene: sc, animations: an } = capture("");
   const pictures = savePictures(scene);
   const shapes = saveShapes(scene);
-  return { scene: plainGeometries(sc), animations: an, ...(Object.keys(pictures).length ? { pictures } : {}), ...(Object.keys(shapes).length ? { shapes } : {}) };
+  return { scene: raw ? sc : plainGeometries(sc), animations: an, ...(Object.keys(pictures).length ? { pictures } : {}), ...(Object.keys(shapes).length ? { shapes } : {}) };
 }
 
 // Troca a cena inteira pela de um projeto (o histórico de desfazer é marcado por quem chama).
@@ -485,6 +486,8 @@ export function loadProjectState(data: { scene: unknown; animations: unknown[]; 
   loadPictures(data.pictures);
   loadShapes(data.shapes);
   const loaded = new THREE.ObjectLoader().parse(data.scene as any);
+  shareLists(loaded);
+  forgetMasks();
   for (const child of [...scene.children]) child.removeFromParent();
   for (const child of [...loaded.children]) scene.add(child);
   scene.userData = loaded.userData;
@@ -671,7 +674,7 @@ export function duplicateObject(opts: { name: string; newName: string; share?: b
     } else if (o === copy) renamed.set(opts.name, opts.newName);
     if (o instanceof THREE.Mesh) {
       // share: a cópia usa a mesma malha. É seguro porque editar uma peça sempre cria uma malha nova pra ela.
-      if (!opts.share) o.geometry = o.geometry.clone();
+      if (!opts.share) o.geometry = twin(o.geometry);
       o.material = (o.material as THREE.Material).clone();
     }
   });
@@ -758,7 +761,38 @@ export function seatPart(name: string, y: number) {
 }
 
 // Formato que a janela usa pra reconstruir a cena com o ObjectLoader do three.js.
+// Faz antes, uma peça por vez e devolvendo o processo, as contas do material inteligente que faltam.
+// Depois disso snapshot() e compile() acham tudo pronto.
+export async function smartReady(only?: Only): Promise<void> {
+  // Com alguém mexendo sem parar, uma hora a cena sai do jeito que está.
+  for (let round = 0; round < 12; round++) {
+    let any = false;
+    scene.traverse((o) => (any ||= o instanceof THREE.Mesh && Boolean(smartSpecOf(o))));
+    if (!any) return;
+    const out = copyTree(scene);
+    if (only) keepOnly(out, only);
+    out.updateMatrixWorld(true);
+    applyModifiers(out);
+    applyPlaces(out, false);
+    const jobs: (() => void)[] = [];
+    applySmart(out, true, jobs);
+    if (!jobs.length) return;
+    const now = lastShot;
+    for (const job of jobs) {
+      job();
+      await breathe();
+      if (lastShot !== now) break;
+    }
+  }
+}
+
 let lastSnapshot: any;
+// Cena trocada inteira: o que foi montado pra anterior não serve mais.
+function forgetMasks() {
+  lastSnapshot = undefined;
+  applySmart(new THREE.Group());
+}
+
 export function snapshot(): unknown {
   const ready = compile();
   // O que não mudou desde a última vez continua sendo o mesmo pedaço: é assim que se sabe o que mandar.
@@ -900,6 +934,7 @@ export function clearScene() {
   for (const child of [...scene.children]) deleteObject(child.name);
   scene.userData = {};
   animations.clear();
+  forgetMasks();
 }
 
 // Esqueleto e animação.
@@ -1123,7 +1158,7 @@ export function compile(forExport = false, light = false, only?: Only): THREE.Sc
   out.updateMatrixWorld(true);
   applyModifiers(out);
   applyPlaces(out, forExport);
-  applySmart(out);
+  applySmart(out, Boolean(only));
   applyPaint(out);
   const colliders = forExport ? takeColliders(out) : [];
   attachShapes(out);

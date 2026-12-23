@@ -51,7 +51,9 @@ interface Result {
 }
 
 const cache = new Map<string, Result>();
-const CACHE = 48;
+// Máscaras fora de uso que ainda ficam guardadas (desfazer, peça que voltou): no máximo isto.
+const SPARE = 32 * 1024 * 1024;
+const bytesOf = (r: Result) => r.maps.pixels.byteLength + Object.values(r.geometry.attributes).reduce((n, a) => n + a.array.byteLength, r.geometry.index?.array.byteLength ?? 0);
 let bakes = 0;
 
 export function smartSpecOf(mesh: THREE.Mesh): SmartSpec | undefined {
@@ -60,13 +62,18 @@ export function smartSpecOf(mesh: THREE.Mesh): SmartSpec | undefined {
 }
 
 // Troca, na cópia da cena (nunca na cena de verdade), a geometria e o material das peças com material inteligente.
-export function applySmart(out: THREE.Object3D) {
+// Com "missing", não troca nada: só anota as contas que faltam, uma por peça, pra quem quiser fazer aos poucos.
+// "part" = só um pedaço da cena, e o que o resto usa continua guardado.
+export function applySmart(out: THREE.Object3D, part = false, missing?: (() => void)[]) {
   const meshes: THREE.Mesh[] = [];
   out.traverse((o) => {
     if (o instanceof THREE.Mesh) meshes.push(o);
   });
   const smart = meshes.filter((m) => smartSpecOf(m) && smartPresets[smartSpecOf(m)!.preset]);
-  if (smart.length === 0) return;
+  if (smart.length === 0) {
+    if (!part && !missing) cache.clear();
+    return;
+  }
   const boxes = new Map(meshes.map((m) => [m, new THREE.Box3().setFromObject(m)]));
   const trees = new Map<THREE.Mesh, BVH>();
   const treeOf = (m: THREE.Mesh) => {
@@ -100,6 +107,10 @@ export function applySmart(out: THREE.Object3D) {
       ...near.map((m) => `${(m.geometry as THREE.BufferGeometry).uuid}@${rel(inv.clone().multiply(m.matrixWorld))}`),
     ].join("|");
 
+    if (missing) {
+      if (!cache.has(key)) missing.push(() => void cache.set(key, build(mesh, spec, near.map(treeOf), size, aoDistance)));
+      continue;
+    }
     const result = cache.get(key) ?? build(mesh, spec, near.map(treeOf), size, aoDistance);
     // Reinsere no fim: o começo do mapa é sempre o usado há mais tempo.
     cache.delete(key);
@@ -119,10 +130,10 @@ export function applySmart(out: THREE.Object3D) {
     // Na peça, não no material: clonar um material passa o userData por JSON.
     mesh.userData = { ...mesh.userData, smartMaps: result.maps };
   }
-  for (const k of cache.keys()) {
-    if (cache.size <= CACHE) break;
-    if (!inUse.has(k)) cache.delete(k);
-  }
+  if (missing) return;
+  // Do usado há menos tempo pro mais velho: o que passa do limite sai.
+  let spare = 0;
+  for (const [k, r] of [...cache].reverse()) if (!inUse.has(k) && (spare += bytesOf(r)) > (part ? SPARE * 4 : SPARE)) cache.delete(k);
 }
 
 function build(mesh: THREE.Mesh, spec: SmartSpec, neighbors: BVH[], size: number, aoDistance: number): Result {
