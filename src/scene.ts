@@ -1300,11 +1300,23 @@ function boundGeometry(mesh: THREE.Mesh, m: THREE.Matrix4, weights: unknown, for
   return { geo, fresh: true };
 }
 
+// A trilha com o último valor repetido no fim da animação.
+function held(t: THREE.KeyframeTrack, end: number): THREE.KeyframeTrack {
+  const out = t.clone();
+  const size = t.getValueSize();
+  out.times = Float32Array.from([...t.times, end]);
+  out.values = Float32Array.from([...t.values, ...t.values.slice(-size)]);
+  return out;
+}
+
 // Animação marcada pra repetir ganha o final "-loop", que a Godot entende e tira do nome.
 function forGame(clips: THREE.AnimationClip[]): THREE.AnimationClip[] {
   return clips.map((c) => {
-    if (c.userData.loop !== true || /(loop|cycle)$/i.test(c.name)) return c;
     const next = c.clone();
+    // No glTF a duração é a do último quadro: sem um quadro no fim, o tempo parado de depois se perderia.
+    const last = Math.max(...next.tracks.map((t) => t.times[t.times.length - 1]));
+    if (last < c.duration - 1e-4) next.tracks[0] = held(next.tracks[0], c.duration);
+    if (c.userData.loop !== true || /(loop|cycle)$/i.test(c.name)) return next;
     next.name = `${c.name}-loop`;
     return next;
   });
