@@ -1,7 +1,28 @@
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require("electron");
 
+// A resposta de uma ferramenta e a cena nova vêm por caminhos diferentes, sem ordem certa.
+// A resposta só é entregue depois da cena dela, senão a janela procura uma peça que ainda não tem.
+let last = 0;
+let waiting = [];
+function arrived(number) {
+  last = Math.max(last, number);
+  for (const w of waiting) if (w.number <= last) w.done();
+  waiting = waiting.filter((w) => w.number > last);
+}
+function sceneAt(number) {
+  if (number <= last) return;
+  return new Promise((done) => {
+    waiting.push({ number, done });
+    setTimeout(done, 3000);
+  });
+}
+
 contextBridge.exposeInMainWorld("creator", {
-  onScene: (fn) => ipcRenderer.on("scene", (_e, data) => fn(data)),
+  onScene: (fn) =>
+    ipcRenderer.on("scene", (_e, data) => {
+      fn(data);
+      arrived(data.number ?? 0);
+    }),
   onRender: (fn) => ipcRenderer.on("render", (_e, req) => fn(req)),
   onWork: (fn) => ipcRenderer.on("work", (_e, req) => fn(req)),
   worked: (id, result) => ipcRenderer.send(`worked:${id}`, result),
@@ -13,7 +34,11 @@ contextBridge.exposeInMainWorld("creator", {
   exported: (id, result) => ipcRenderer.send(`exported:${id}`, result),
   onConvert: (fn) => ipcRenderer.on("convert", (_e, req) => fn(req)),
   converted: (id, result) => ipcRenderer.send(`converted:${id}`, result),
-  invoke: (tool, args) => ipcRenderer.invoke("invoke", { tool, args }),
+  invoke: async (tool, args) => {
+    const { out, number } = await ipcRenderer.invoke("invoke", { tool, args });
+    await sceneAt(number);
+    return out;
+  },
   onSelectAll: (fn) => ipcRenderer.on("select-all", () => fn()),
   setAwake: (awake) => ipcRenderer.send("awake", awake),
   setSelection: (name) => ipcRenderer.send("selection", name),

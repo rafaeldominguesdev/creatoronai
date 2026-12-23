@@ -180,6 +180,7 @@ ipcMain.on("awake", (e, on: boolean) => {
   awake = on;
   if (on && missed) pushScene();
 });
+let sceneNumber = 0;
 function pushScene() {
   // Vários nomes vêm um por linha.
   if (selection && selection !== "*") selection = selection.split("\n").filter((n) => scene.getObjectByName(n)).join("\n") || null;
@@ -189,7 +190,7 @@ function pushScene() {
   if (missed) return;
   const light = onlyNew(snapshot(), sentGeometries);
   sentGeometries = light.sent;
-  send("scene", { data: light.data, history: historyState(), selection });
+  send("scene", { data: light.data, history: historyState(), selection, number: ++sceneNumber });
 }
 
 // Contas do material inteligente primeiro, em fatias. Mudança que chega no meio vai junto: a cena só é lida no fim.
@@ -408,9 +409,9 @@ const toolbox = createToolbox({
 // A janela usa as mesmas ferramentas da IA: o que a pessoa faz, a IA também consegue.
 ipcMain.handle("invoke", async (_e, req: { tool: string; args: unknown }) => {
   const out = await toolbox.invoke(req.tool, req.args, "voce");
-  // A janela conta com a cena nova já ter chegado quando vem a resposta.
+  // O número da cena vai junto: a janela só entrega a resposta depois que essa cena chegar.
   await pushing;
-  return out;
+  return { out, number: sceneNumber };
 });
 
 ipcMain.on("selection", (_e, name: string | null) => {
