@@ -128,7 +128,7 @@ await must("new_project");
 const came = await must("import_model", { path: other, name: "heroi" });
 assert.match(came, /21 ossos, animações walk, fala/);
 for (const t of times) near(await pose("walk", t, "heroi"), was[`walk${t}`], `andar de fora em ${t}`);
-assert.match(came, /de \[-0\.62\d, 0, -0\.1\d+\] a \[0\.62\d, 1\.75/, "em repouso, volta pra pose de vínculo, de pé no chão");
+assert.match(came, /de \[-0\.62\d*, 0, -0\.1\d+\] a \[0\.62\d*, 1\.75/, "em repouso, volta pra pose de vínculo, de pé no chão");
 const rest = await must("get_rig", { target: "heroi" });
 for (const limb of ["left_hand", "right_hand", "left_foot", "right_foot", "head"]) assert.match(rest, new RegExp(`- ${limb}:`), rest);
 assert.match(rest, /mixamorig_LeftArm > mixamorig_LeftForeArm/);

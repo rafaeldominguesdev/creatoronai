@@ -3,7 +3,8 @@
 import * as THREE from "three";
 import { addReadyAnimation } from "./animations.js";
 import { buildFace } from "./faces.js";
-import { addBone, addMesh, addShape, bindSkin, bindToBone, type Vec3 } from "./scene.js";
+import { detailSpecs, type Detail, type DetailSpec } from "./person-detail.js";
+import { addBone, addMesh, addShape, bindSkin, bindToBone, find, type Vec3 } from "./scene.js";
 
 export type Build = "slim" | "normal" | "strong";
 export interface PersonLook {
@@ -14,8 +15,9 @@ export interface PersonLook {
   shirt: string;
   pants: string;
   shoes: string;
+  detail: Detail;
 }
-export const personDefaults: PersonLook = { height: 1.75, build: "normal", skin: "#d9a27c", hair: "#3b2618", shirt: "#d8683f", pants: "#34445c", shoes: "#e8e4da" };
+export const personDefaults: PersonLook = { height: 1.75, build: "normal", skin: "#d9a27c", hair: "#3b2618", shirt: "#d8683f", pants: "#34445c", shoes: "#e8e4da", detail: "normal" };
 
 type Mat = "skin" | "shirt" | "pants" | "shoes" | "sole";
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -106,6 +108,40 @@ class Mesh {
     return { mesh: out, edge };
   }
 
+  // A mesma gaiola com menos faces: usa os pontos já alisados, tira os anéis que sobram e, com round, divide só as voltas
+  // (o contorno continua redondo; ao longo do braço e da perna quase não há curva).
+  trim(smooth: { mesh: Mesh; edge: (a: number, b: number) => number }, melt: [number[], number[]][], round: boolean): Mesh {
+    const out = new Mesh();
+    out.pos = smooth.mesh.pos;
+    const to = new Map<number, number>();
+    for (const [from, next] of melt) from.forEach((v, i) => to.set(v, next[i]));
+    const end = (v: number): number => (to.has(v) ? end(to.get(v)!) : v);
+    const key = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
+    const split = new Set<string>();
+    // Em toda face, o lado 0 e o lado 2 correm em volta do membro.
+    if (round) for (const f of this.faces) for (const i of f.length === 4 ? [0, 2] : [0, 1, 2]) split.add(key(f[i], f[i + 1 === f.length ? 0 : i + 1]));
+    this.faces.forEach((f, k) => {
+      if (!round) {
+        const left = f.map(end).filter((v, i, l) => v !== l[(i + 1) % l.length]);
+        if (left.length > 2) out.face(this.mats[k], ...left);
+        return;
+      }
+      const mid = f.map((v, i) => {
+        const w = f[(i + 1) % f.length];
+        return split.has(key(v, w)) ? smooth.edge(v, w) : -1;
+      });
+      if (f.length === 4 && mid[1] < 0 && mid[3] < 0) {
+        out.face(this.mats[k], f[0], mid[0], mid[2], f[3]);
+        out.face(this.mats[k], mid[0], f[1], f[2], mid[2]);
+        return;
+      }
+      const all = f.flatMap((v, i) => (mid[i] < 0 ? [v] : [v, mid[i]]));
+      const first = all.indexOf(mid.find((v) => v >= 0)!);
+      out.face(this.mats[k], ...all.slice(first), ...all.slice(0, first));
+    });
+    return out;
+  }
+
   // Costura dois anéis com quantidades diferentes de pontos, andando pelo ângulo em volta do eixo Y.
   zip(low: number[], high: number[], mat: Mat) {
     const turn = (i: number) => Math.atan2(this.pos[i].z, this.pos[i].x);
@@ -168,9 +204,10 @@ const skull = V(0, 1.619, 0.004);
 const around = [0, 35, 58, 75, 90, 105, 122, 145, 180, 215, 238, 255, 270, 285, 302, 325].map((d) => (d * Math.PI) / 180);
 const soft = (v: number, e: number) => Math.sign(v) * Math.abs(v) ** e;
 
-function buildBody(build: Build) {
+function buildBody(build: Build, detail: DetailSpec) {
   const k = builds[build];
   const m = new Mesh();
+  const melt: [number[], number[]][] = [];
   // Tronco, de baixo pra cima: altura, meia largura, frente, costas, inclinação da frente.
   const row = (y: number, a: number, front: number, back: number, tilt = 0, e = 0.86) =>
     m.ring(around.map((t) => {
@@ -202,6 +239,7 @@ function buildBody(build: Build) {
   // Buraco do braço: duas colunas de cada lado, entre o peito e o ombro.
   const holes = new Set<string>();
   for (const r of [6, 7]) for (const c of [15, 0, 7, 8]) holes.add(`${r},${c}`);
+  for (const k of detail.melt.trunk) melt.push([rows[k][0], rows[k + 1][0]]);
   let below = seat;
   rows.forEach(([ring, mat], r) => {
     ring.forEach((_, i) => {
@@ -247,6 +285,7 @@ function buildBody(build: Build) {
       [0.61, 0.0135, 0.0445, "skin", -0.002],
       [0.617, 0.009, 0.041, "skin", -0.003],
     ];
+    let gone: number[] | null = null;
     for (const [d, up, side, mat, sink] of arm) {
       const fat = d < 0.52 ? 1 + (k.arm - 1) * (d < 0.36 ? 1 : 0.6) : 1 + (k.arm - 1) * 0.25;
       const ring = Array.from({ length: 8 }, (_, i) => {
@@ -254,6 +293,8 @@ function buildBody(build: Build) {
         return put(shoulder.clone().addScaledVector(armDir, d).addScaledVector(armUp, Math.cos(t) * up * fat * 1.07 + (sink ?? 0)).add(V(0, 0, Math.sin(t) * side * fat * 1.07)));
       });
       m.join(last, ring, mat, flip);
+      if (gone) melt.push([gone, ring]);
+      gone = detail.melt.arm.includes(d) ? ring : null;
       last = ring;
     }
     m.cap(last, "skin", flip);
@@ -293,12 +334,15 @@ function buildBody(build: Build) {
         return put(V(x + soft(Math.cos(t), shoe ? 0.85 : 1) * a * fat * 1.05 * narrow, y, z + zz * b * fat * 1.05));
       });
       m.join(hem, ring, mat, !flip);
+      if (gone) melt.push([gone, ring]);
+      gone = detail.melt.leg.includes(y) ? ring : null;
       hem = ring;
     }
     m.cap(hem, "sole", !flip);
   }
-  const { mesh, edge } = m.refine();
-  const top = neckTop.flatMap((v, i) => [v, edge(v, neckTop[(i + 1) % 16])]);
+  const smooth = m.refine();
+  const mesh = detail.body === "full" ? smooth.mesh : m.trim(smooth, melt, detail.body === "round");
+  const top = detail.body === "cage" ? neckTop : neckTop.flatMap((v, i) => [v, smooth.edge(v, neckTop[(i + 1) % 16])]);
 
   // Dedos: tubos que nascem dentro da palma, um pouco dobrados.
   for (const s of [1, -1]) {
@@ -307,14 +351,14 @@ function buildBody(build: Build) {
       const axis = armUp.clone().cross(dir).normalize();
       let last: number[] = [];
       const p = start.clone();
-      const steps: [number, number][] = [[0, 0.98], [0.3, 1], [0.34, 1], [0.24, 0.94], [0.11, 0.74], [0.05, 0.4]];
+      const { sides, steps } = detail.finger;
       steps.forEach(([go, fat], q) => {
-        const now = dir.clone().applyAxisAngle(axis, curl * q);
+        const now = dir.clone().applyAxisAngle(axis, curl * detail.finger.curl * q);
         p.addScaledVector(now, go * len);
         const u = armUp.clone().addScaledVector(now, -armUp.dot(now)).normalize();
         const w = u.clone().cross(now);
-        const ring = Array.from({ length: 7 }, (_, i) => {
-          const t = (i / 7) * Math.PI * 2;
+        const ring = Array.from({ length: sides }, (_, i) => {
+          const t = (i / sides) * Math.PI * 2;
           const v = p.clone().addScaledVector(u, Math.cos(t) * r * fat * 0.95).addScaledVector(w, Math.sin(t) * r * fat);
           return mesh.add(V(v.x * s, v.y, v.z));
         });
@@ -387,13 +431,12 @@ function faceAt(x: number, y: number): THREE.Vector3 {
 }
 const toHead = (p: THREE.Vector3, grow: number) => p.clone().add(skull).sub(headAt).multiplyScalar(grow).add(headAt);
 
-function buildHead(mesh: Mesh, neckRing: number[], grow: number) {
-  const cols = 44;
-  const rows = 34;
+function buildHead(mesh: Mesh, neckRing: number[], grow: number, detail: DetailSpec) {
+  const { cols, front, rows } = detail.head;
   // Mais colunas no rosto que na nuca.
   const turns = Array.from({ length: cols }, (_, i) => {
     const t = (i / cols) * Math.PI * 2;
-    return t + 0.42 * Math.cos(t);
+    return t + front * Math.cos(t);
   });
   const ring0 = neckRing.map((i) => mesh.pos[i].clone().sub(headAt).divideScalar(grow).add(headAt).sub(skull).sub(heart));
   const reach = (t: number) => {
@@ -411,9 +454,9 @@ function buildHead(mesh: Mesh, neckRing: number[], grow: number) {
   const ends = turns.map(reach).map((v, i, l) => (l[(i + cols - 1) % cols] + v + l[(i + 1) % cols]) / 3 - 0.06);
   let last: number[] = [];
   const top = mesh.add(toHead(surface(V(0, 1, 0)), grow));
-  for (let r = 1; r <= rows; r++) {
+  for (const at of rows) {
     const ring = turns.map((t, i) => {
-      const f = (r / rows) * ends[i];
+      const f = at * ends[i];
       return mesh.add(toHead(surface(V(Math.sin(f) * Math.cos(t), Math.cos(f), Math.sin(f) * Math.sin(t))), grow));
     });
     if (last.length) mesh.join(last, ring, "skin");
@@ -426,7 +469,7 @@ function buildHead(mesh: Mesh, neckRing: number[], grow: number) {
   for (const s of [1, -1]) {
     const at = V(0.0765, -0.012, -0.008);
     const grid: number[][] = [];
-    const [na, nb] = [12, 6];
+    const [na, nb] = detail.ear;
     for (let j = 0; j <= nb; j++) {
       const v = (j / nb) * Math.PI;
       grid.push(Array.from({ length: na }, (_, i) => {
@@ -446,10 +489,8 @@ function buildHead(mesh: Mesh, neckRing: number[], grow: number) {
 }
 
 // Cabelo curto com franja jogada pro lado: a mesma cabeça, mais grossa, até a linha do cabelo.
-function buildHair(grow: number): THREE.BufferGeometry {
+function buildHair(grow: number, { cols, rows, lift }: DetailSpec["hair"]): THREE.BufferGeometry {
   const m = new Mesh();
-  const cols = 72;
-  const rows = 18;
   const line = (t: number) => {
     // Ângulo do alto da cabeça até a linha: testa, têmpora, costeleta na frente da orelha, nuca.
     const a = Math.atan2(Math.cos(t), Math.sin(t));
@@ -473,7 +514,7 @@ function buildHair(grow: number): THREE.BufferGeometry {
     const part = 0.007 * Math.exp(-(((Math.sin(f) * Math.sin(a) + 0.42) / 0.09) ** 2)) * Math.max(0, Math.cos(a) + 0.4) * (f < 1.2 ? 1 : 0);
     // Perto da ponta o cabelo afina e deita na pele.
     const tip = 1 - 0.72 * Math.max(0, (u - 0.62) / 0.38) ** 1.6;
-    return (0.012 + front * 0.017 + 0.006 * Math.cos(f) + lock - part) * tip;
+    return (0.012 + front * 0.017 + 0.006 * Math.cos(f) + lock - part) * tip + lift * (1 - u);
   };
   const place = (t: number, f: number, thick: number) => {
     const dir = V(Math.sin(f) * Math.cos(t), Math.cos(f), Math.sin(f) * Math.sin(t));
@@ -490,8 +531,8 @@ function buildHair(grow: number): THREE.BufferGeometry {
   return m.part(["skin"]);
 }
 
-// Fita arredondada que segue pontos (sobrancelha, boca, cílio).
-function ribbon(points: THREE.Vector3[], thick: (u: number) => [number, number], place?: (v: THREE.Vector3, k: number) => void): THREE.BufferGeometry {
+// Fita arredondada que segue pontos (sobrancelha, boca, cílio). Com open, só a metade da frente: a outra fica dentro da pele.
+function ribbon(points: THREE.Vector3[], thick: (u: number) => [number, number], place?: (v: THREE.Vector3, k: number) => void, sides = 6, open = false): THREE.BufferGeometry {
   const m = new Mesh();
   let last: number[] = [];
   points.forEach((p, i) => {
@@ -499,27 +540,30 @@ function ribbon(points: THREE.Vector3[], thick: (u: number) => [number, number],
     const out = V(p.x * 0.6, 0, 1).normalize();
     const up = out.clone().cross(dir).normalize();
     const [h, d] = thick(i / (points.length - 1));
-    const ring = Array.from({ length: 6 }, (_, k) => {
-      const t = (k / 6) * Math.PI * 2;
+    const ring = Array.from({ length: open ? sides / 2 + 1 : sides }, (_, k) => {
+      const t = (k / sides) * Math.PI * 2;
       const v = p.clone().addScaledVector(up, Math.cos(t) * h).addScaledVector(out, Math.sin(t) * d);
       place?.(v, k);
       return m.add(v);
     });
-    if (last.length) m.join(last, ring, "skin");
-    else m.cap(ring, "skin", true);
+    if (last.length) m.join(last, ring, "skin", false, !open);
+    else if (!open) m.cap(ring, "skin", true);
     last = ring;
   });
-  m.cap(last, "skin");
+  if (!open) m.cap(last, "skin");
   return m.part(["skin"]);
 }
 
-export function buildPerson(ctx: { base: string; part: (s: string) => string; bone: (s: string) => string }, look: PersonLook) {
+export function buildPerson(ctx: { base: string; part: (s: string) => string; bone: (s: string) => string; clips?: boolean }, look: PersonLook) {
+  // A receita fica no grupo: check_weight e set_person_detail precisam dela.
+  find(ctx.base).userData.person = { ...look };
+  const detail = detailSpecs[look.detail];
   // Gente baixa tem a cabeça maior em relação ao corpo, e gente alta, menor.
   const grow = 1.2 * (look.height / personDefaults.height) ** -0.4;
   // A altura pedida vale até o alto do cabelo.
   const size = look.height / (toHead(surface(V(0, 1, 0)), grow).y + 0.02 * grow);
-  const { mesh, top, joints } = buildBody(look.build);
-  buildHead(mesh, top, grow);
+  const { mesh, top, joints } = buildBody(look.build, detail);
+  buildHead(mesh, top, grow, detail);
 
   const bones: Record<string, string> = {};
   const at: Record<string, THREE.Vector3> = {};
@@ -550,6 +594,7 @@ export function buildPerson(ctx: { base: string; part: (s: string) => string; bo
     const name = ctx.part(suffix);
     addMesh({ name, parent: ctx.base, geometry: geo.scale(size, size, size), color, roughness });
     if (stuck) bindToBone(name, bones[stuck]);
+    find(name).userData.part = suffix;
     return name;
   };
   const shade = (hex: string, k: number) => `#${new THREE.Color(hex).multiplyScalar(k).getHexString()}`;
@@ -562,21 +607,23 @@ export function buildPerson(ctx: { base: string; part: (s: string) => string; bo
   ];
 
   const spot = (p: THREE.Vector3) => toHead(p, grow);
-  put("cabelo", buildHair(grow), look.hair, 0.7, "head");
-  const ball = (suffix: string, p: THREE.Vector3, r: Vec3, color: string, roughness: number, segments = 16) => {
+  put("cabelo", buildHair(grow, detail.hair), look.hair, 0.7, "head");
+  const ball = (suffix: string, p: THREE.Vector3, r: Vec3, color: string, roughness: number, segments: number) => {
     const name = ctx.part(suffix);
     const q = spot(p).multiplyScalar(size);
     addShape({ name, parent: ctx.base, shape: { type: "sphere", radius: 1, segments }, material: { color, metalness: 0, roughness, flat: false }, position: q.toArray() as Vec3, scale: r.map((v) => v * grow * size) as Vec3 });
     bindToBone(name, bones.head);
+    find(name).userData.part = suffix;
   };
   for (const [k, s] of [["e", 1], ["d", -1]] as const) {
-    ball(`olho_${k}`, V(0.0325 * s, 0.0, 0.0705), [0.0195, 0.0165, 0.0175], "#f4f1ec", 0.35);
-    ball(`iris_${k}`, V(0.0315 * s, -0.0002, 0.0838), [0.0092, 0.0098, 0.005], "#4a3020", 0.25, 14);
-    ball(`pupila_${k}`, V(0.0312 * s, -0.0002, 0.0868), [0.005, 0.0054, 0.0026], "#0c0a09", 0.2, 12);
+    ball(`olho_${k}`, V(0.0325 * s, 0.0, 0.0705), [0.0195, 0.0165, 0.0175], "#f4f1ec", 0.35, detail.eye[0]);
+    ball(`iris_${k}`, V(0.0315 * s, -0.0002, 0.0838), [0.0092, 0.0098, 0.005], "#4a3020", 0.25, detail.eye[1]);
+    ball(`pupila_${k}`, V(0.0312 * s, -0.0002, 0.0868), [0.005, 0.0054, 0.0026], "#0c0a09", 0.2, detail.eye[2]);
   }
   buildFace({
     faceAt,
-    ribbon,
+    ribbon: (points, thick, place) => ribbon(points, thick, place, detail.line.sides, detail.line.open),
+    detail,
     put,
     spot,
     grow,
@@ -587,5 +634,5 @@ export function buildPerson(ctx: { base: string; part: (s: string) => string; bo
   });
 
   for (const n of soft) bindSkin(n, bones.hips, 0.5);
-  for (const kind of ["idle", "walk", "run"] as const) addReadyAnimation({ root: bones.hips, kind, speed: 1, intensity: 1 });
+  if (ctx.clips !== false) for (const kind of ["idle", "walk", "run"] as const) addReadyAnimation({ root: bones.hips, kind, speed: 1, intensity: 1 });
 }

@@ -1,6 +1,7 @@
 // Rosto da Pessoa que se mexe: cílios, pálpebras, sobrancelhas e boca, e as expressões prontas.
 // Cada parte é desenhada por uma função da expressão; a forma é a diferença entre ela e o rosto parado.
 import * as THREE from "three";
+import type { DetailSpec } from "./person-detail.js";
 import { find, type Vec3 } from "./scene.js";
 import { makeShape, setShape, shapeNames } from "./shapes.js";
 import { trackName, writeKeys } from "./tracks.js";
@@ -46,6 +47,7 @@ interface Tools {
   skull: (p: THREE.Vector3) => THREE.Vector3;
   colors: { skin: string; brow: string; mouth: string };
   skin: string;
+  detail: DetailSpec;
 }
 
 // Lugar da pálpebra: uma casca um pouco maior que o olho, do alto até a beira, que desce pra fechar.
@@ -55,15 +57,14 @@ const lidEdge = (s: number, side: number, f: Face) => {
   const amount = f.lid - f.slant * Math.sin(side) * s;
   return THREE.MathUtils.lerp(Math.asin(0.72 * Math.cos(side)), -0.72 * Math.cos(side) ** 0.8, f.lid === 0 && !f.slant ? 0 : amount);
 };
-function lid(s: number, f: Face): THREE.BufferGeometry {
-  const [across, down] = [12, 6];
+function lid(s: number, f: Face, { lid: [across, down], puff }: DetailSpec): THREE.BufferGeometry {
   const pos: number[] = [];
   const index: number[] = [];
   for (let j = 0; j <= down; j++) {
     for (let i = 0; i <= across; i++) {
       const side = (i / across - 0.5) * 2.9;
       const theta = THREE.MathUtils.lerp(1.35, lidEdge(s, side, f), j / down);
-      pos.push(...lidAt(s, side, theta).toArray());
+      pos.push(...lidAt(s, side, theta, puff).toArray());
       if (i < across && j < down) {
         const a = j * (across + 1) + i;
         index.push(a, a + across + 1, a + 1, a + 1, a + across + 1, a + across + 2);
@@ -88,17 +89,17 @@ export function buildFace(t: Tools) {
 
   const lash = (s: number, f: Face) =>
     t.ribbon(
-      line(s, 8, (u) => {
+      line(s, t.detail.line.lash, (u) => {
         const a = Math.PI * (0.92 - 0.86 * u);
         const p = V((0.0325 + Math.cos(a) * 0.0182) * s, -0.0005 + Math.sin(a) * 0.0118, 0.0862 - Math.abs(Math.cos(a)) ** 2 * 0.0085);
         const side = Math.asin(Math.cos(a) * 0.9) * s;
-        return p.add(lidAt(s, side, lidEdge(s, side, f), 0.0008).sub(lidAt(s, side, lidEdge(s, side, still), 0.0008)));
+        return p.add(lidAt(s, side, lidEdge(s, side, f), 0.0008 + t.detail.puff).sub(lidAt(s, side, lidEdge(s, side, still), 0.0008 + t.detail.puff)));
       }),
       (u) => [(0.0013 + 0.0012 * Math.sin(Math.PI * u)) * grow, 0.002 * grow],
     );
   const brow = (s: number, f: Face) =>
     t.ribbon(
-      line(s, 7, (u) => {
+      line(s, t.detail.line.brow, (u) => {
         const x = 0.0135 + 0.038 * u - f.browNear * (1 - u);
         const y = 0.0265 + 0.0065 * Math.sin(Math.PI * Math.min(1, u * 0.95 + 0.12)) + THREE.MathUtils.lerp(f.browIn, f.browOut, u);
         return faceAt(x * s, y).add(V(0, 0, 0.0004));
@@ -106,17 +107,17 @@ export function buildFace(t: Tools) {
       (u) => [(0.0036 - 0.0022 * u) * grow, 0.0022 * grow],
     );
   const mouth = (f: Face) => {
-    const n = 10;
+    const n = t.detail.line.mouth;
     const mid = -0.0672 - f.open * 0.75;
     const points = Array.from({ length: n + 1 }, (_, i) => {
       const u = (i / n) * 2 - 1;
-      return faceAt(u * (0.0205 + f.wide), mid + (0.0042 + f.corner) * u * u - f.corner * 0.35 + f.open * 0.5 * u * u).add(V(0, 0, -0.0002));
+      return faceAt(u * (0.0205 + f.wide), mid + (0.0042 + f.corner) * u * u - f.corner * 0.35 + f.open * 0.5 * u * u).add(V(0, 0, t.detail.puff - 0.0002));
     });
     // Boca aberta: vira uma placa escura funda junto do rosto.
     const onFace = (v: THREE.Vector3, k: number) => {
-      const front = Math.sin((k / 6) * Math.PI * 2);
+      const front = Math.sin((k / t.detail.line.sides) * Math.PI * 2);
       const hollow = front > 0 ? Math.max(0, 1 - (v.x / (0.0205 + f.wide)) ** 2) ** 2 * 0.003 : 0;
-      v.z = faceAt(v.x, v.y).z + front * 0.0016 + 0.0004 - hollow;
+      v.z = faceAt(v.x, v.y).z + front * 0.0016 + 0.0004 + t.detail.puff - hollow;
     };
     return move(t.ribbon(points, (u) => [0.0012 + 0.0011 * Math.sin(Math.PI * u) + f.open * Math.sqrt(Math.max(0, 1 - (2 * u - 1) ** 2)), 0.0012], f.open ? onFace : undefined));
   };
@@ -164,7 +165,7 @@ export function buildFace(t: Tools) {
     shape(t.put(suffix, geo, color, roughness, "head"), geo, draw, keys);
   };
   for (const [k, s] of [["e", 1], ["d", -1]] as const) {
-    add(`palpebra_${k}`, (f) => move(lid(s, f)), eyes, t.colors.skin, 0.62);
+    add(`palpebra_${k}`, (f) => move(lid(s, f, t.detail)), eyes, t.colors.skin, 0.62);
     add(`cilio_${k}`, (f) => lash(s, f), eyes, "#1d1512", 0.6);
     add(`sobrancelha_${k}`, (f) => brow(s, f), brows, t.colors.brow, 0.8);
   }

@@ -101,7 +101,7 @@ const joints = json.skins[0].joints.map((i: number) => json.nodes[i].name);
 assert.deepEqual(joints.sort(), ["hips", "leg_l", "leg_r", "neck", "shoulder_l", "shoulder_r", "spine"]);
 assert.equal(json.skins.length, 1, "um esqueleto só pro personagem inteiro");
 assert.equal(json.meshes.length, 1, "as peças do personagem viram uma malha só");
-assert.equal(json.meshes[0].primitives.length, 6, "uma parte por peça, cada uma com seu material");
+assert.equal(json.meshes[0].primitives.length, 3, "um desenho por material: as peças de material igual saem juntas");
 console.log(`boneco: ${json.skins.length} skin(s), ${joints.length} ossos, animação walk com ${json.animations[0].channels.length} canais, ${numWarnings} avisos`);
 
 // Renomear osso leva junto peças e animação; apagar osso tira as trilhas dele.

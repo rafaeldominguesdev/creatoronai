@@ -6,6 +6,9 @@ import type { SmartSpec } from "./smart-presets.js";
 import { lodOf, triCount } from "./lod.js";
 import { shareGeometries } from "./share.js";
 import { lighter } from "./simplify.js";
+import { lookOf } from "./merge-looks.js";
+import { detailTriangles } from "./person-detail.js";
+import { personOf } from "./person-swap.js";
 import type { Fix, Target, Weight } from "./weight-types.js";
 
 // O que está pesado: mede como a cena sai no arquivo, dá uma nota por alvo e lista os consertos por ordem de ganho.
@@ -52,15 +55,26 @@ export function weigh(name: string | undefined, target: Target): Weight {
   };
   // Por objeto: desenhos agora e depois de juntar as peças de mesmo material (o que a exportação leve faz).
   const perTop = new Map<string, { draws: number; keys: Set<string>; triangles: number; meshes: THREE.Mesh[] }>();
+  // As peças de um personagem saem juntas: um desenho por material no corpo e outro no rosto que se mexe.
+  const skins = new Set<string>();
+  const drawsOf = (m: THREE.Mesh) => {
+    if (!(m instanceof THREE.SkinnedMesh) || Array.isArray(m.material) || m.userData.smartMaps || m.userData.paintMaps) return [m.material].flat().length;
+    const before = skins.size;
+    const key = `${m.skeleton.uuid}|${lookOf(m.material)}`;
+    if (m.geometry.morphAttributes.position) skins.add(`rosto|${key}`);
+    if (!m.geometry.morphAttributes.position || m.userData.skin) skins.add(`corpo|${key}`);
+    return skins.size - before;
+  };
   for (const m of meshes) {
     const n = triCount(m);
     triangles += n;
     const mats = [m.material].flat() as THREE.MeshStandardMaterial[];
-    draws += mats.length;
+    const one = drawsOf(m);
+    draws += one;
     const top = topOf(m);
     const t = perTop.get(top) ?? { draws: 0, keys: new Set<string>(), triangles: 0, meshes: [] };
     perTop.set(top, t);
-    t.draws += mats.length;
+    t.draws += one;
     t.triangles += n;
     t.meshes.push(m);
     let textured = false;
@@ -70,7 +84,7 @@ export function weigh(name: string | undefined, target: Target): Weight {
       const recipe = u.texture as { kind: string; color: string; color2: string; seed: number } | undefined;
       const look = maps ? m.name : JSON.stringify([mat.color.getHex(), mat.metalness, mat.roughness, mat.emissive.getHex(), mat.opacity, u.texture, u.pictures]);
       looks.add(look);
-      t.keys.add(m instanceof THREE.SkinnedMesh ? m.name : u.smart ? "smart" : look);
+      t.keys.add(m instanceof THREE.SkinnedMesh ? (maps ? m.name : `pele|${m.skeleton.uuid}|${look}`) : u.smart ? "smart" : look);
       if (maps) {
         textured = true;
         images.set(m.name, { pixels: maps.size * maps.size * 3, perPixel: 0.3, piece: m.name });
@@ -122,11 +136,29 @@ export function weigh(name: string | undefined, target: Target): Weight {
     if (gain > 0.02 && numbers[kind] > limit[kind] * 0.25) fixes.push({ ...fix, gain });
   };
 
+  // Pessoa da biblioteca: a receita com menos detalhe é melhor que simplificar peça por peça.
+  const people: THREE.Object3D[] = [];
+  (name ? find(name) : scene).traverse((o) => personOf(o) && people.push(o));
+  const light = target === "mobile" ? "mobile" : "normal";
+  const recipes = new Set<string>();
+  for (const p of people) {
+    let now = 0;
+    p.traverse((o) => o instanceof THREE.Mesh && (now += triCount(o)));
+    const after = detailTriangles[light];
+    if (now < after * 1.5) {
+      recipes.add(topOf(p));
+      continue;
+    }
+    if (detailTriangles[personOf(p)!.detail] <= after) continue;
+    recipes.add(topOf(p));
+    add("triangles", now - after, { text: `Menos detalhe na pessoa "${p.name}": de ${pt(now)} pra uns ${pt(after)} triângulos, com o mesmo rosto, expressões e animações`, tool: "set_person_detail", args: { name: p.name, detail: light }, name: p.name });
+  }
+
   // Triângulos sobrando: simplifica de verdade, sem mexer na cena, e vê quanto cai.
   const tried = new Map<THREE.BufferGeometry, number>();
   let budget = 3_000_000;
   for (const [top, t] of [...perTop].sort((a, b) => b[1].triangles - a[1].triangles).slice(0, 12)) {
-    if (t.triangles < 300) continue;
+    if (t.triangles < 300 || recipes.has(top)) continue;
     let after = 0;
     for (const m of t.meshes) {
       const g = m.geometry as THREE.BufferGeometry;
@@ -178,7 +210,7 @@ export function weigh(name: string | undefined, target: Target): Weight {
     const still = t.meshes.filter((m) => !(m instanceof THREE.SkinnedMesh)).length;
     let has = false;
     o.traverse((c) => (has ||= Boolean(lodOf(c))));
-    if (what === "cena" && still >= 6 && !has) add("draws", (t.draws - 2) * 0.5, { text: `Versões de longe pra "${top}": de longe, ${pt(t.draws)} desenhos viram 1 ou 2`, tool: "set_lod", args: { name: top }, name: top });
+    if (what === "cena" && (still >= 6 || (!still && t.draws >= 6)) && !has) add("draws", (t.draws - 2) * 0.5, { text: `Versões de longe pra "${top}": de longe, ${pt(t.draws)} desenhos viram 1 ou 2`, tool: "set_lod", args: { name: top }, name: top });
   }
   fixes.sort((a, b) => b.gain - a.gain);
 
