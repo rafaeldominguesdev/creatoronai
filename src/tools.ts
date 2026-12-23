@@ -1055,7 +1055,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "add_group",
     "change",
-    "Cria um grupo vazio pra juntar peças e mover tudo junto (ex.: 'espada' com lâmina, guarda e cabo).",
+    "Cria um grupo vazio, pra mover várias peças juntas.",
     { name: z.string().optional(), parent: z.string().optional(), ...transform },
     (args) => {
       const name = args.name ?? freeName("grupo");
@@ -1067,8 +1067,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "update_object",
     "change",
-    "Muda um objeto ou grupo: posição, rotação, escala, nome, pai ou material. Só os campos enviados mudam. " +
-      "parent vazio (\"\") tira o objeto do grupo; trocar de pai mantém a posição no mundo.",
+    "Muda um objeto ou grupo. Só os campos enviados mudam. parent \"\" tira do grupo; trocar de pai mantém a posição no mundo.",
     {
       name: z.string(),
       newName: z.string().optional(),
@@ -1095,16 +1094,16 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "duplicate_object",
     "change",
-    "Copia um objeto ou grupo (com tudo dentro). A cópia fica no mesmo pai; a transformação enviada substitui a da original. " +
-      "Pra repetir em fila ou em círculo, use count com step e/ou turn (ex.: 8 pedras em roda: 1 original com count 7, turn 45 e center no meio da roda; estacas de cerca: count 5, step [0.4,0,0]).",
+    "Copia um objeto ou grupo com tudo dentro, no mesmo pai; position, rotation e scale substituem os do original. " +
+      "Em fila ou em círculo: count com step e/ou turn (8 pedras em roda: count 7, turn 45 e center no meio; estacas: count 5, step [0.4,0,0]).",
     {
       name: z.string(),
-      newName: z.string().optional().describe("Com count, vira a base: nome_1, nome_2..."),
+      newName: z.string().optional().describe("Com count, a base: nome_1, nome_2..."),
       ...transform,
-      count: z.number().int().min(1).max(200).default(1).describe("Quantas cópias, sem contar o original"),
-      step: vec3.optional().describe("Quanto cada cópia anda em relação à anterior, em metros, no espaço do pai"),
-      turn: z.number().optional().describe("Graus que cada cópia gira em volta de center, em relação à anterior"),
-      center: vec3.optional().describe("Centro do giro, no espaço do pai (padrão [0,0,0])"),
+      count: z.number().int().min(1).max(200).default(1).describe("Cópias, sem contar o original"),
+      step: vec3.optional().describe("Quanto cada uma anda da anterior, em metros, no espaço do pai"),
+      turn: z.number().optional().describe("Graus que cada uma gira em volta de center"),
+      center: vec3.optional().describe("No espaço do pai (padrão [0,0,0])"),
       axis: z.enum(["x", "y", "z"]).default("y").describe("Eixo do giro"),
       rest_on: restOnField,
     },
@@ -1205,25 +1204,24 @@ export function createToolbox(hooks: Hooks): Toolbox {
     async ({ name, up_to }) => applyAll(name, up_to),
   );
 
-  define("delete_object", "change", "Apaga um objeto ou grupo, com tudo que estiver dentro.", { name: z.string() }, ({ name }) => {
+  define("delete_object", "change", "Apaga um objeto ou grupo com tudo dentro.", { name: z.string() }, ({ name }) => {
     const n = deleteObject(name);
     return `"${name}" apagado (${n} objeto${n > 1 ? "s" : ""}).`;
   });
 
-  const namesField = z.array(z.string()).min(1).describe("Nomes dos objetos ou grupos");
+  const namesField = z.array(z.string()).min(1).describe("Objetos ou grupos");
   const plural = (n: number) => `${n} ${n === 1 ? "objeto" : "objetos"}`;
 
   define(
     "transform_objects",
     "change",
-    "Move, gira ou muda o tamanho de vários objetos de uma vez, como se fossem uma peça só (animações vão junto). Sem names, a cena inteira. " +
-      "Ex.: deixar tudo com metade do tamanho: scale 0.5. O giro e o tamanho são em volta de pivot.",
+    "Move, gira ou muda o tamanho de vários objetos como se fossem um só, com as animações. Sem names, a cena inteira.",
     {
       names: namesField.optional(),
-      move: vec3.optional().describe("Quanto andar em X, Y, Z do mundo, em metros"),
-      rotate: vec3.optional().describe("Quanto girar em X, Y, Z, em graus"),
-      scale: z.number().min(0.001).max(1000).optional().describe("Vezes o tamanho atual, igual em todos os lados"),
-      pivot: vec3.optional().describe("Ponto do mundo que fica parado no giro e no tamanho (padrão: o meio da base deles)"),
+      move: vec3.optional().describe("Quanto andar no mundo, em metros"),
+      rotate: vec3.optional().describe("Graus em X, Y, Z"),
+      scale: z.number().min(0.001).max(1000).optional().describe("Vezes o tamanho atual"),
+      pivot: vec3.optional().describe("Ponto do mundo que fica parado (padrão: o meio da base deles)"),
     },
     (args) => {
       if (!args.move && !args.rotate && args.scale === undefined) throw new Error("Diga o que mudar: move, rotate ou scale");
@@ -1235,11 +1233,11 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "duplicate_objects",
     "change",
-    "Copia vários objetos de uma vez, ou a cena inteira se names não vier. As cópias vêm num grupo novo, ao lado dos originais.",
+    "Copia vários objetos num grupo novo ao lado. Sem names, a cena inteira.",
     {
       names: namesField.optional(),
-      newName: z.string().optional().describe("Nome do grupo das cópias"),
-      step: vec3.optional().describe("Distância dos originais, em metros (padrão: ao lado, em X)"),
+      newName: z.string().optional().describe("Do grupo das cópias"),
+      step: vec3.optional().describe("Distância dos originais, em metros"),
     },
     ({ names, newName, step }) => {
       const copy = duplicateMany(newName ?? freeName("copia"), names, step);
@@ -1250,8 +1248,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "group_objects",
     "change",
-    "Junta vários objetos num grupo novo, sem tirar nada do lugar. A origem do grupo fica no meio da base deles.",
-    { names: namesField, newName: z.string().optional().describe("Nome do grupo") },
+    "Junta vários objetos num grupo novo, sem tirar nada do lugar. A origem fica no meio da base deles.",
+    { names: namesField, newName: z.string().optional() },
     ({ names, newName }) => {
       const g = groupMany(names, newName ?? freeName("grupo"));
       return `"${g.name}" criado com ${plural(g.children.length)}.`;
@@ -1261,7 +1259,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "paint_objects",
     "change",
-    "Põe a mesma cor ou material em várias peças de uma vez, inclusive todas as de dentro de um grupo. Só os campos enviados mudam.",
+    "Põe a mesma cor ou material em várias peças, inclusive todas de um grupo. Só os campos enviados mudam.",
     { names: namesField, color: z.string().optional(), metalness: z.number().min(0).max(1).optional(), roughness: z.number().min(0).max(1).optional(), ...look },
     ({ names, color, metalness, roughness, emissive, opacity }) => {
       if ([color, metalness, roughness, emissive, opacity].every((v) => v === undefined)) throw new Error("Diga o que mudar: color, metalness, roughness, emissive ou opacity");
@@ -1270,7 +1268,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
   );
 
-  define("delete_objects", "change", "Apaga vários objetos ou grupos de uma vez, com tudo que estiver dentro.", { names: namesField }, ({ names }) => {
+  define("delete_objects", "change", "Apaga vários objetos ou grupos com tudo dentro.", { names: namesField }, ({ names }) => {
     return `${plural(deleteMany(names))} apagados.`;
   });
 
@@ -1288,9 +1286,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "save_project",
     "read",
-    `Salva o projeto inteiro (peças, malhas editadas, materiais, ossos e animações) num arquivo .${EXTENSION}, pra continuar depois com open_project. ` +
-      "Sem path, grava no arquivo atual do projeto. Diferente de export_model, que gera o arquivo pra engine.",
-    { path: z.string().optional().describe(`Caminho absoluto do arquivo .${EXTENSION}; sem ele, usa o arquivo atual`) },
+    `Salva o projeto num arquivo .${EXTENSION}, pra continuar depois com open_project. Pra engine, use export_model.`,
+    { path: z.string().optional().describe(`Caminho absoluto .${EXTENSION}; sem ele, o arquivo atual`) },
     async ({ path }) => {
       const out = await saveProject(path);
       hooks.projectSaved?.(out.path);
@@ -1301,8 +1298,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "open_project",
     "change",
-    `Abre um projeto .${EXTENSION} salvo antes, trocando a cena atual (undo volta pra cena anterior).`,
-    { path: z.string().describe(`Caminho absoluto do arquivo .${EXTENSION}`) },
+    `Abre um projeto .${EXTENSION} no lugar da cena atual (undo volta).`,
+    { path: z.string().describe(`Caminho absoluto`) },
     async ({ path }) => {
       await openProject(path);
       hooks.projectSaved?.(projectStatus().path!);
@@ -1311,7 +1308,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
   );
 
-  define("new_project", "change", "Começa um projeto novo e vazio (undo volta pra cena anterior).", {}, () => {
+  define("new_project", "change", "Começa um projeto novo e vazio (undo volta).", {}, () => {
     clearScene();
     resetProject();
     return "Projeto novo, cena vazia.";
@@ -1320,7 +1317,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "recover_last_scene",
     "change",
-    "Recupera a cena da última vez que o app fechou sem salvar (o app guarda uma cópia automática). Ela volta como projeto sem arquivo.",
+    "Recupera a cena da última vez que o app fechou sem salvar, como projeto sem arquivo.",
     {},
     async () => {
       const path = hooks.recoveryPath?.();
@@ -1436,7 +1433,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
 
   defineAnimationTools(define, keyframe.shape);
 
-  define("undo", "history", "Desfaz a última mudança na cena, seja sua ou da pessoa na janela.", {}, () => {
+  define("undo", "history", "Desfaz a última mudança, sua ou da pessoa.", {}, () => {
     const before = sceneState();
     return `Desfeito: ${undo()}. ${whatChanged(before)}`.trim();
   });
@@ -1446,7 +1443,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     return `Refeito: ${redo()}. ${whatChanged(before)}`.trim();
   });
 
-  define("get_selection", "read", "Diz qual objeto a pessoa selecionou na janela (ou nenhum).", {}, () => {
+  define("get_selection", "read", "O que a pessoa selecionou na janela.", {}, () => {
     const sel = hooks.getSelection();
     if (sel === "*") return "Tudo selecionado: a cena inteira (use transform_objects ou duplicate_objects sem names, ou clear_scene).";
     if (sel?.includes("\n")) return `Selecionados (${sel.split("\n").length}): ${sel.split("\n").join(", ")}`;
@@ -1456,8 +1453,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "select_object",
     "read",
-    "Seleciona um objeto na janela pra mostrar à pessoa do que você está falando. name vazio desmarca; \"*\" seleciona a cena inteira.",
-    { name: z.string().default(""), names: namesField.optional().describe("Pra selecionar vários de uma vez, no lugar de name") },
+    "Seleciona um objeto na janela, pra mostrar à pessoa. name vazio desmarca; \"*\" = a cena inteira.",
+    { name: z.string().default(""), names: namesField.optional().describe("Vários, no lugar de name") },
     ({ name, names }) => {
       if (names) {
         for (const n of names) if (!scene.getObjectByName(n)) throw new Error(`Não existe objeto chamado "${n}"`);
@@ -1477,11 +1474,12 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "describe_scene",
     "read",
-    "Lista a hierarquia da cena com posição, rotação, tamanho real, limites e material de cada objeto. " +
-      "Em cena grande, comece com levels 0 (só os grupos do topo, uma linha cada) e abra um deles com target. Com animation e time, dá os limites de cada peça naquela pose (ex.: conferir se o pé encosta no chão em y=0).",
+    "Lista a cena com posição, tamanho real, limites no mundo, material e triângulos. Sem target nem levels, vem resumida: peças iguais numa linha só, personagem numa linha só, grupo grande só com a conta; " +
+      "o que foge do padrão, tem defeito ou está selecionado vem sempre em linha própria. Peça o detalhe só do que for mexer, com target. " +
+      "Com animation e time, dá os limites de cada peça naquela pose (ex.: se o pé encosta em y=0).",
     {
-      target: z.string().optional().describe("Listar só este objeto ou grupo, com o que tem dentro"),
-      levels: z.number().int().min(0).optional().describe("Quantos níveis abrir: 0 = só o topo; sem ele, tudo"),
+      target: z.string().optional().describe("Só este objeto ou grupo, com tudo que tem dentro, peça por peça"),
+      levels: z.number().int().min(0).optional().describe("Sem resumo, até este nível: 0 = só o topo, 99 = tudo"),
       animation: z.string().optional(),
       time: z.number().min(0).default(0),
     },
@@ -1524,21 +1522,20 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "render_view",
     "read",
-    "Tira fotos da cena (ou de um objeto) pra você conferir como ficou. Use depois de montar ou mudar algo. " +
-      "Vistas: front (de +Z), back, left, right, top, bottom, iso (diagonal de cima). A câmera enquadra sozinha.",
+    "Tira fotos da cena ou de um objeto. Use depois de montar ou mudar algo. front olha de +Z; iso é a diagonal de cima. A câmera enquadra sozinha.",
     {
       views: z.array(z.enum(["front", "back", "left", "right", "top", "bottom", "iso"])).min(1).max(6).default(["iso", "front"]),
-      target: z.string().optional().describe("Fotografar só este objeto ou grupo, de perto; o resto da cena some da foto"),
+      target: z.string().optional().describe("Só este objeto ou grupo, de perto; o resto some da foto"),
       width: z.number().int().min(64).max(1024).default(512),
       height: z.number().int().min(64).max(1024).default(512),
-      animation: z.string().optional().describe("Mostrar a pose desta animação"),
-      time: z.number().min(0).default(0).describe("Momento da animação, em segundos"),
-      bones: z.boolean().default(false).describe("Desenhar os ossos por cima"),
-      lod: z.number().int().min(1).max(3).optional().describe("Mostrar a versão de longe deste nível nos objetos com set_lod"),
-      collision: z.boolean().default(false).describe("Desenhar em arame as formas de colisão de set_collision"),
-      checker: z.boolean().default(false).describe("Mostra um xadrez no lugar das texturas, pra ver onde a imagem estica ou muda de tamanho"),
-      around: z.boolean().default(false).describe("Com target: chega perto dele, mas deixa o resto da cena na foto"),
-      grid: z.boolean().default(true).describe("false tira a grade do chão, que cobre o que fica abaixo de y = 0 (água, barranco)"),
+      animation: z.string().optional().describe("Mostra a pose desta animação"),
+      time: z.number().min(0).default(0).describe("Segundos"),
+      bones: z.boolean().default(false).describe("Desenha os ossos por cima"),
+      lod: z.number().int().min(1).max(3).optional().describe("Versão de longe deste nível (set_lod)"),
+      collision: z.boolean().default(false).describe("Mostra as formas de set_collision"),
+      checker: z.boolean().default(false).describe("Xadrez no lugar das texturas, pra ver onde a imagem estica"),
+      around: z.boolean().default(false).describe("Com target: de perto, mas com o resto da cena"),
+      grid: z.boolean().default(true).describe("false tira a grade do chão, que cobre o que fica abaixo de y = 0"),
     },
     async ({ views, target, width, height, animation, time, bones, lod, collision, checker, around, grid }) => {
       if (animation && !animations.has(animation)) throw new Error(`Não existe animação chamada "${animation}"`);
