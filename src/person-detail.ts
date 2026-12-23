@@ -3,6 +3,9 @@ export const personDetails = ["mobile", "normal", "high"] as const;
 export type Detail = (typeof personDetails)[number];
 export const detailLabels: Record<Detail, string> = { mobile: "leve, pra celular", normal: "normal", high: "alto" };
 
+// Quanto dá cada um, arredondado.
+export const detailTriangles: Record<Detail, number> = { mobile: 3500, normal: 8400, high: 15900 };
+
 export interface DetailSpec {
   // Corpo: gaiola alisada inteira, só com as voltas alisadas, ou só com os pontos dela.
   body: "full" | "round" | "cage";

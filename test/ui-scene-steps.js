@@ -271,10 +271,13 @@
   $("#pf-height").dispatchEvent(new Event("input"));
   $("#pf-build").value = "strong";
   $("#pf-shirt").value = "#2266aa";
+  check("escolher o detalhe com palavras simples", [...$("#pf-detail").options].map((o) => o.textContent).join("; ") === "Leve, pra celular; Normal; Alto, pra ver de perto" && $("#pf-detail").value === "normal");
+  $("#pf-detail").value = "mobile";
   $("#pf-go").click();
   await wait(1500);
   const human = await describe();
   check("a biblioteca cria a pessoa do jeito escolhido", /- pessoa \(grupo\).*tamanho \[[\d.]+, 1\.2[,\d]/.test(human) && /pessoa_camisa .*cor #2266aa/.test(human), human.slice(0, 160));
+  check("e no detalhe leve", /pessoa_camisa .* 304 triângulos/.test(human));
   check("com parado, andar e correr na linha do tempo", [...$("#tl-clip").options].map((o) => o.value).join() === "idle,walk,run");
 
   // Menu Exportar: um formato por linha, com a frase de pra que serve, e o que sai.

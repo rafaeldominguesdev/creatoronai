@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { addReadyAnimation } from "./animations.js";
 import { buildFace } from "./faces.js";
 import { detailSpecs, type Detail, type DetailSpec } from "./person-detail.js";
-import { addBone, addMesh, addShape, bindSkin, bindToBone, type Vec3 } from "./scene.js";
+import { addBone, addMesh, addShape, bindSkin, bindToBone, find, type Vec3 } from "./scene.js";
 
 export type Build = "slim" | "normal" | "strong";
 export interface PersonLook {
@@ -554,7 +554,9 @@ function ribbon(points: THREE.Vector3[], thick: (u: number) => [number, number],
   return m.part(["skin"]);
 }
 
-export function buildPerson(ctx: { base: string; part: (s: string) => string; bone: (s: string) => string }, look: PersonLook) {
+export function buildPerson(ctx: { base: string; part: (s: string) => string; bone: (s: string) => string; clips?: boolean }, look: PersonLook) {
+  // A receita fica no grupo: check_weight e set_person_detail precisam dela.
+  find(ctx.base).userData.person = { ...look };
   const detail = detailSpecs[look.detail];
   // Gente baixa tem a cabeça maior em relação ao corpo, e gente alta, menor.
   const grow = 1.2 * (look.height / personDefaults.height) ** -0.4;
@@ -592,6 +594,7 @@ export function buildPerson(ctx: { base: string; part: (s: string) => string; bo
     const name = ctx.part(suffix);
     addMesh({ name, parent: ctx.base, geometry: geo.scale(size, size, size), color, roughness });
     if (stuck) bindToBone(name, bones[stuck]);
+    find(name).userData.part = suffix;
     return name;
   };
   const shade = (hex: string, k: number) => `#${new THREE.Color(hex).multiplyScalar(k).getHexString()}`;
@@ -610,6 +613,7 @@ export function buildPerson(ctx: { base: string; part: (s: string) => string; bo
     const q = spot(p).multiplyScalar(size);
     addShape({ name, parent: ctx.base, shape: { type: "sphere", radius: 1, segments }, material: { color, metalness: 0, roughness, flat: false }, position: q.toArray() as Vec3, scale: r.map((v) => v * grow * size) as Vec3 });
     bindToBone(name, bones.head);
+    find(name).userData.part = suffix;
   };
   for (const [k, s] of [["e", 1], ["d", -1]] as const) {
     ball(`olho_${k}`, V(0.0325 * s, 0.0, 0.0705), [0.0195, 0.0165, 0.0175], "#f4f1ec", 0.35, detail.eye[0]);
@@ -630,5 +634,5 @@ export function buildPerson(ctx: { base: string; part: (s: string) => string; bo
   });
 
   for (const n of soft) bindSkin(n, bones.hips, 0.5);
-  for (const kind of ["idle", "walk", "run"] as const) addReadyAnimation({ root: bones.hips, kind, speed: 1, intensity: 1 });
+  if (ctx.clips !== false) for (const kind of ["idle", "walk", "run"] as const) addReadyAnimation({ root: bones.hips, kind, speed: 1, intensity: 1 });
 }
