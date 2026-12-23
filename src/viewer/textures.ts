@@ -185,7 +185,11 @@ const cache = new Map<string, { map: THREE.Texture; normal: THREE.Texture; orm: 
 function draw(spec: TextureSpec) {
   const key = JSON.stringify([spec.kind, spec.color, spec.color2, spec.seed]);
   const hit = cache.get(key);
-  if (hit) return hit;
+  if (hit) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
   const { color, orm: ormPixels, height } = paintPixels(spec, true);
   const canvasOf = (pixels: Uint8ClampedArray<ArrayBuffer>) => {
     const canvas = document.createElement("canvas");
@@ -226,6 +230,8 @@ function draw(spec: TextureSpec) {
   }
   const out = { map, normal, orm };
   cache.set(key, out);
+  // Arrastar a cor de uma textura cria uma imagem por tom: guarda só as últimas.
+  if (cache.size > 24) cache.delete(cache.keys().next().value!);
   return out;
 }
 

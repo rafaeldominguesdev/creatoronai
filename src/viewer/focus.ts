@@ -131,17 +131,19 @@ export function createFocus(h: FocusHooks) {
       if (target()) isolate();
       else exit();
     },
-    frame(dt: number) {
-      if (!active) return;
+    // Devolve true enquanto a câmera anda sozinha ou com a seta apertada.
+    frame(dt: number): boolean {
+      if (!active) return false;
       const turn = (held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0);
       const lift = (held.has("up") ? 1 : 0) - (held.has("down") ? 1 : 0);
       if (turn || lift) h.stopGlide();
-      else if (!spinning || h.gliding()) return;
+      else if (!spinning || h.gliding()) return spinning;
       const step = Math.min(dt, 0.05);
       const offset = h.camera.position.clone().sub(h.orbit.target);
       offset.applyAxisAngle(up, turn ? turn * step * 1.6 : spinning ? step * TURN : 0);
       if (lift) h.orbit.target.y = THREE.MathUtils.clamp(h.orbit.target.y + lift * step * offset.length() * 0.55, box.min.y, box.max.y);
       h.camera.position.copy(h.orbit.target).add(offset);
+      return true;
     },
   };
 }

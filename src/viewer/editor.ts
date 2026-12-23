@@ -10,6 +10,10 @@ import { createFocus } from "./focus.js";
 import { createGamePanel } from "./game-panel.js";
 import { createFitPanel } from "./fit-panel.js";
 import { createIdle } from "./idle.js";
+import { createBatch } from "./batch.js";
+import { createCorner } from "./corner.js";
+import { createPace } from "./pace.js";
+import { createTrash } from "./trash.js";
 import { createLightIcons, isLight, lightInfo, lightPanel, nightBox, wireLightPanel } from "./lights-view.js";
 import { createScatterPanel } from "./scatter-panel.js";
 import { personForm, wirePerson } from "./person-form.js";
@@ -110,12 +114,15 @@ export function startEditor() {
 
   // Área 3D
   const host = $("canvas-host");
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: false, depth: false });
   renderer.setPixelRatio(window.devicePixelRatio);
   host.appendChild(renderer.domElement);
   const stage = makeStage(renderer);
   const { world, content, grid } = stage;
   world.matrixWorldAutoUpdate = false;
+  // Janela escondida, minimizada ou tapada: o processo principal para de mandar a cena até ela voltar.
+  document.addEventListener("visibilitychange", () => window.creator.setAwake(!document.hidden));
+  window.creator.setAwake(!document.hidden);
 
   // Fundo em degradê, mais claro em cima, como um estúdio.
   const bg = document.createElement("canvas");
@@ -152,8 +159,13 @@ export function startEditor() {
 
   const idle = createIdle(renderer, camera, host);
   (window as unknown as { __idle: unknown }).__idle = idle;
+  // Pro medidor de gasto (test/gasto.ts) e pras fotos de comparação.
+  (window as unknown as { __view: unknown }).__view = { renderer, composer, camera, world, content, orbit, draw: () => draw(), lots: () => batch.lots, apart: (yes: boolean) => (noLots = yes) };
   const viewHelper = new ViewHelper(camera, renderer.domElement);
   viewHelper.center = orbit.target;
+  let noLots = false;
+  const drawCorner = createCorner(viewHelper, renderer.domElement);
+  const batch = createBatch(world, content, camera);
   renderer.autoClear = false;
 
   const gizmo = new TransformControls(camera, renderer.domElement);
@@ -179,7 +191,6 @@ export function startEditor() {
   let userCamera = false;
   let history = { undo: null as string | null, redo: null as string | null };
   const collapsed = new Set<string>();
-  const timer = new THREE.Timer();
 
   const edit = createEditMode({
     world,
@@ -273,6 +284,7 @@ export function startEditor() {
   // Ações: sempre pelas mesmas ferramentas da IA.
   async function run(tool: string, args: Record<string, unknown> = {}): Promise<ToolResult | null> {
     const res = await window.creator.invoke(tool, args);
+    idle.changed();
     if (res.isError) {
       toast(res.content[0]?.text ?? "Erro", true);
       return null;
@@ -699,11 +711,16 @@ export function startEditor() {
     gizmo.detach();
     allDrag = null;
     void receivePictures(data);
+    trash.before();
     clips = loadInto(content, data);
     animPanel.remember();
     applyTextures(content);
     stage.setAmbient((content.userData.ambient as number | undefined) ?? 1);
     applyShading();
+    trash.after();
+    batch.changed();
+    pace.reset();
+    for (const c of cursors.values()) c.goal = undefined;
     idle.changed();
     edit.sceneChanged();
     sculptor.sceneChanged();
@@ -742,13 +759,20 @@ export function startEditor() {
     fit.sceneChanged();
   });
 
-  window.creator.onSelect((name) => select(name, true));
+  window.creator.onSelect((name) => {
+    select(name, true);
+    idle.changed();
+  });
 
   // Lista da cena
   function effectiveChildren(): Map<THREE.Object3D, THREE.Object3D[]> {
     // Peças presas em osso aparecem dentro do grupo original, não da malha de pele.
     const map = new Map<THREE.Object3D, THREE.Object3D[]>();
-    const add = (p: THREE.Object3D, c: THREE.Object3D) => map.set(p, [...(map.get(p) ?? []), c]);
+    const add = (p: THREE.Object3D, c: THREE.Object3D) => {
+      const list = map.get(p);
+      if (list) list.push(c);
+      else map.set(p, [c]);
+    };
     content.traverse((o) => {
       if (o === content) return;
       const srcParent = o.userData.source?.parent as string | undefined;
@@ -758,6 +782,7 @@ export function startEditor() {
     return map;
   }
 
+  let treeHtml = "";
   function renderOutliner() {
     const tree = $("outliner");
     const kids = effectiveChildren();
@@ -778,7 +803,11 @@ export function startEditor() {
       if (open) for (const c of children) walk(c, depth + 1);
     };
     for (const c of kids.get(content) ?? []) walk(c, 0);
-    tree.innerHTML = rows.length ? rows.join("") : `<div class="tree-empty">Nenhum objeto ainda.</div>`;
+    // Mover ou pintar não muda a lista: refazer milhares de linhas custava mais que desenhar a cena.
+    const html = rows.length ? rows.join("") : `<div class="tree-empty">Nenhum objeto ainda.</div>`;
+    if (html === treeHtml) return;
+    treeHtml = html;
+    tree.innerHTML = html;
   }
 
   $("outliner").addEventListener("click", (e) => {
@@ -821,6 +850,7 @@ export function startEditor() {
   type Shading = "material" | "solid" | "wire" | "xray";
   let shading: Shading = "material";
   const realMaterial = new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  const trash = createTrash(content, (o) => realMats(o));
   const shadingMats = {
     solid: new THREE.MeshStandardMaterial({ color: "#b8b8bd", roughness: 0.75, metalness: 0 }),
     wire: new THREE.MeshBasicMaterial({ color: "#c9c9ce", wireframe: true }),
@@ -853,6 +883,7 @@ export function startEditor() {
   function setShading(m: Shading) {
     shading = m;
     applyShading();
+    idle.changed();
   }
   document.querySelectorAll<HTMLButtonElement>("[data-shading]").forEach((b) => b.addEventListener("click", () => setShading(b.dataset.shading as Shading)));
   const shadingOrder: Shading[] = ["material", "solid", "wire", "xray"];
@@ -2085,6 +2116,8 @@ export function startEditor() {
     text: HTMLElement;
     pulse: HTMLElement;
     target: string | null;
+    // Meio da peça, medido uma vez só por cena e por alvo: medir a cena inteira a cada quadro pesava.
+    goal?: THREE.Vector3 | null;
     at: THREE.Vector2;
     seen: number;
     offset: THREE.Vector2;
@@ -2119,33 +2152,45 @@ export function startEditor() {
     if (target && obj(target)) c.target = target;
     else if (a.tool === "render_view" || a.tool === "describe_scene") c.target = null;
     c.seen = performance.now();
+    c.goal = undefined;
+    idle.keep(500);
+    setTimeout(() => idle.keep(1), prefs.cursorTime * 1000 + 50);
     c.el.classList.add("on");
     c.pulse.classList.remove("go");
     void c.pulse.offsetWidth;
     c.pulse.classList.add("go");
   }
 
-  function updateCursors(dt: number) {
-    const w = host.clientWidth;
-    const h = host.clientHeight;
+  // Perguntar o tamanho pra página a cada quadro fazia ela arrumar tudo de novo: vale o do último ajuste.
+  const hostSize = new THREE.Vector2();
+  // Devolve true enquanto alguma seta ainda está voando.
+  function updateCursors(dt: number): boolean {
+    let flying = false;
+    const { x: w, y: h } = hostSize;
     for (const c of cursors.values()) {
       if (!c.el.classList.contains("on")) continue;
       if (performance.now() - c.seen > prefs.cursorTime * 1000) {
         c.el.classList.remove("on");
         continue;
       }
-      const box = boxOf(obj(c.target) ?? content);
+      if (c.goal === undefined) {
+        const box = boxOf(obj(c.target) ?? content);
+        c.goal = box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
+      }
       const goal = new THREE.Vector2(w / 2, h / 2);
-      if (!box.isEmpty()) {
-        const p = box.getCenter(new THREE.Vector3()).project(camera);
+      if (c.goal) {
+        const p = c.goal.clone().project(camera);
         goal.set(((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h);
       }
       goal.add(c.offset);
       if (c.at.x < 0) c.at.copy(goal).add(new THREE.Vector2(90, 70));
       // Aproxima com amortecimento: rápido no começo, suave na chegada.
       c.at.lerp(goal, prefs.reduceMotion ? 1 : 1 - Math.exp(-dt * 9));
+      if (c.at.distanceTo(goal) > 0.3) flying = true;
+      else c.at.copy(goal);
       c.el.style.transform = `translate(${c.at.x}px, ${c.at.y}px)`;
     }
+    return flying;
   }
 
   // Atividade
@@ -2264,15 +2309,22 @@ export function startEditor() {
   // Conexão com a IA
   let status = { standalone: true, client: null as string | null, connectCmd: "" };
   const clientLabel = (c: string | null) => (c && /claude/i.test(c) ? "Claude Code" : c ?? "IA");
+  let connTimer = 0;
+  let connText = "";
   function renderConn() {
     const el = $("conn");
     const busy = performance.now() - lastIa < 2500;
-    el.className = `conn${status.standalone ? "" : busy ? " busy" : " on"}`;
-    el.innerHTML = status.standalone
+    // Só volta a conferir se a IA parou enquanto ela está trabalhando.
+    clearTimeout(connTimer);
+    if (busy) connTimer = window.setTimeout(renderConn, 1000);
+    const text = status.standalone
       ? `<span class="dot"></span>Sem IA ${icon("plug", 13)}`
       : `<span class="dot"></span>${busy ? `${clientLabel(status.client)} modelando` : `${clientLabel(status.client)} conectado`}`;
+    if (text === connText) return;
+    connText = text;
+    el.className = `conn${status.standalone ? "" : busy ? " busy" : " on"}`;
+    el.innerHTML = text;
   }
-  setInterval(renderConn, 1000);
   window.creator.onStatus((s) => {
     status = s;
     renderConn();
@@ -2445,6 +2497,7 @@ export function startEditor() {
   function resize() {
     const w = host.clientWidth;
     const h = host.clientHeight;
+    hostSize.set(w, h);
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
     outline.resolution.set(w, h);
@@ -2454,38 +2507,76 @@ export function startEditor() {
   new ResizeObserver(resize).observe(host);
   resize();
 
-  renderer.setAnimationLoop(() => {
-    timer.update();
-    const dt = timer.getDelta();
+  gizmo.addEventListener("change", () => idle.wake(120));
+  let clock = "";
+  let tutorialTimer = 0;
+  function showTime() {
+    if (!action) return;
+    const head = `${(action.time / action.getClip().duration) * 100}%`;
+    if (head === clock) return;
+    clock = $("tl-head").style.left = head;
+    $("tl-time").textContent = `${action.time.toFixed(2)} s`;
+  }
+  // Um passo do laço. Devolve true enquanto algo se mexe sozinho; se não, o laço para até a próxima novidade (idle.ts).
+  function step(dt: number): boolean {
     if (mixer && playing) mixer.update(dt);
-    if (action) {
-      const d = action.getClip().duration;
-      $("tl-head").style.left = `${(action.time / d) * 100}%`;
-      $("tl-time").textContent = `${action.time.toFixed(2)} s`;
-    }
-    if (viewHelper.animating) viewHelper.update(dt);
+    showTime();
+    const turning = viewHelper.animating;
+    if (turning) viewHelper.update(dt);
     stepCamera(dt);
-    focus.frame(dt);
-    updateCursors(dt);
+    const spinning = focus.frame(dt);
+    const flying = updateCursors(dt);
     animPanel.frame();
     tutorial.update();
+    // A moldura do tutorial acompanha os botões: basta olhar quatro vezes por segundo.
+    if (tutorial.active) tutorialTimer ||= window.setTimeout(() => ((tutorialTimer = 0), idle.keep(1)), 250);
     orbit.update();
     lightIcons.frame();
     curve.frame();
     edit.frame();
-    if (!idle.needed(playing || gizmo.dragging || viewHelper.animating)) return;
+    const now = performance.now();
+    if (pace.rested(now)) idle.wake(1);
+    if (idle.needed(playing || gizmo.dragging)) {
+      if (idle.turned || playing) pace.moving(now);
+      draw();
+    }
+    return playing || gizmo.dragging || turning || viewHelper.animating || camGoal.active || spinning || flying;
+  }
+  const pace = createPace(
+    (k) => composer.setPixelRatio(renderer.getPixelRatio() * k),
+    (ms) => idle.keep(ms),
+  );
+  (window as unknown as { __pace: unknown }).__pace = pace;
+  let outlined = false;
+  const outlineTargets = Object.values(outline).filter((t) => t instanceof THREE.WebGLRenderTarget);
+  function draw() {
     // Uma vez por quadro basta: cada passada do desenho recalculava a posição de todas as peças.
     world.updateMatrixWorld();
     renderer.clear();
-    composer.render();
-    viewHelper.render(renderer);
-  });
+    const apart = gizmo.object && gizmo.object !== pivot ? [...outline.selectedObjects, gizmo.object] : outline.selectedObjects;
+    batch.draw(noLots || focus.active || edit.active || brushing() || shading === "wire", apart, () => composer.render());
+    drawCorner(renderer);
+    // O contorno usa sete imagens do tamanho da tela: sem nada escolhido, devolve a memória.
+    if (outline.selectedObjects.length) outlined = true;
+    else if (outlined) {
+      outlined = false;
+      for (const t of outlineTargets) t.dispose();
+    }
+    trash.empty();
+  }
+  // Com uma ferramenta na mão, passar o mouse já muda o desenho.
+  idle.start(step, () => brushing() || edit.active || cut.active || animPanel.active || curve.ownsGizmo());
 
-  startSettings({ renderer, composer, outline, camera, orbit, gizmo, grid, shadow: stage.shadow, setShading, resize, refresh: unitChanged, toast, learn: () => tutorial.start() });
+  function saving(q: "low" | "normal" | "high") {
+    idle.frugal = q === "low";
+    // Em Alta a pessoa pediu a imagem inteira sempre.
+    pace.enable(q !== "high");
+  }
+  startSettings({ renderer, composer, outline, camera, orbit, gizmo, grid, shadow: stage.shadow, setShading, resize, refresh: unitChanged, toast, saving, learn: () => tutorial.start() });
   setTool("translate");
   renderOutliner();
   renderProps();
   renderHistory();
   renderConn();
-  setTimeout(() => void tutorial.firstTime(), 900);
+  setTimeout(() => void tutorial.firstTime().then(() => idle.keep(1)), 900);
 }

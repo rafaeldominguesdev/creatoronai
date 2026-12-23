@@ -1,3 +1,4 @@
+import { redraw } from "./idle.js";
 import * as THREE from "three";
 import { activeMods, MAX_MODIFIERS, modLabels, modTypes, type Modifier, type ModType } from "../mod-specs.js";
 import { evaluate } from "../modifiers.js";
@@ -296,6 +297,7 @@ function createPreview(o: THREE.Mesh, ctx: Ctx) {
     if (r.notes.some((n) => n.failed)) return;
     if (last && last !== r.geometry) last.dispose();
     o.geometry = last = r.geometry;
+    redraw();
     if (o.material === material && baked(look)) o.material = plain(look);
   };
   return {
@@ -308,6 +310,7 @@ function createPreview(o: THREE.Mesh, ctx: Ctx) {
     undo() {
       next = null;
       o.geometry = geometry;
+      redraw();
       o.material = material;
     },
   };

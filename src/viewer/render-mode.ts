@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createTrash } from "./trash.js";
 import { boneHelper, frame, loadInto, makeStage, wireLights, type View } from "./stage.js";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { applyTextures } from "./textures.js";
@@ -120,6 +121,7 @@ export function startRenderMode() {
   }
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
 
+  const trash = createTrash(content);
   window.creator.onRender(async (job: RenderJob) => {
     let helper: THREE.SkeletonHelper | null = null;
     const extra: THREE.Object3D[] = [];
@@ -127,8 +129,10 @@ export function startRenderMode() {
       const { renderer, stage } = (studio ??= openStudio());
       const { world, content, grid } = stage;
       await receivePictures(job.scene);
+      trash.before();
       const clips = loadInto(content, job.scene);
       applyTextures(content);
+      trash.after();
       if (job.checker) showChecker(content);
       const ambient = (content.userData.ambient as number | undefined) ?? 1;
       stage.setAmbient(ambient);
@@ -203,6 +207,7 @@ export function startRenderMode() {
       for (const o of extra) o.removeFromParent();
       helper?.removeFromParent();
       helper?.dispose();
+      trash.empty();
     }
   });
 }

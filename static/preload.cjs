@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("creator", {
   converted: (id, result) => ipcRenderer.send(`converted:${id}`, result),
   invoke: (tool, args) => ipcRenderer.invoke("invoke", { tool, args }),
   onSelectAll: (fn) => ipcRenderer.on("select-all", () => fn()),
+  setAwake: (awake) => ipcRenderer.send("awake", awake),
   setSelection: (name) => ipcRenderer.send("selection", name),
   exportDialog: (opts) => ipcRenderer.invoke("export-dialog", opts),
   onExportAs: (fn) => ipcRenderer.on("export-as", (_e, format) => fn(format)),

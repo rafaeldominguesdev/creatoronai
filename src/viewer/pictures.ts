@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { redraw } from "./idle.js";
 import { addTangents } from "./tangents.js";
 import type { Picture, PictureSet, PictureUse } from "../picture-types.js";
 
@@ -81,6 +82,7 @@ export function applyPictures(root: THREE.Object3D) {
           inUse.add(t);
           assign(t);
           m.needsUpdate = true;
+          redraw();
         };
         const wait = loading.get(use.id);
         if (wait) void wait.then(go);

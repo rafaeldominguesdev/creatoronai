@@ -30,6 +30,7 @@ declare global {
       converted(id: number, result: { glb: Uint8Array; notes: string[] } | { error: string }): void;
       invoke(tool: string, args: Record<string, unknown>): Promise<ToolResult>;
       onSelectAll(fn: () => void): void;
+      setAwake(awake: boolean): void;
       setSelection(name: string | null): void;
       exportDialog(opts?: ExportChoice): Promise<ToolResult | null>;
       onExportAs(fn: (format: Format) => void): void;
