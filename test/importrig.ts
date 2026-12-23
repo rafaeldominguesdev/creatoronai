@@ -34,7 +34,7 @@ await shoot("fora-walk", { views: ["front", "right"], animation: "walk", time: 0
 await shoot("fora-fala", { views: ["front"], animation: "fala", time: 0.5, width: 1024, height: 1024 });
 await must("export_glb", { path: resolve("out/fora-volta.glb") });
 const back = await validate(resolve("out/fora-volta.glb"));
-assert.deepEqual(back.json.animations.map((a: any) => a.name), ["idle", "walk", "run", "fala"]);
+assert.deepEqual(back.json.animations.map((a: any) => a.name), ["idle-loop", "walk-loop", "run-loop", "fala"]);
 
 // O mesmo personagem do jeito que os sites de animação entregam: centímetros, deitado, nomes com dois-pontos,
 // guardado no meio de um passo (a pose do arquivo não é a de vínculo).
@@ -103,6 +103,7 @@ function disguise(bytes: Buffer): Buffer {
   const kept = new Set<number>([...json.meshes.flatMap((m: any) => m.primitives.flatMap((p: any) => [p, ...(p.targets ?? [])].map((x: any) => x.attributes?.POSITION ?? x.POSITION))), ...json.animations.flatMap((a: any) => a.samplers.map((x: any) => x.input))]);
   json.accessors.forEach((a: any, i: number) => !kept.has(i) && (delete a.min, delete a.max));
   // O arquivo fica parado no meio do passo.
+  for (const a of json.animations) a.name = a.name.replace("-loop", "");
   const walk = json.animations.find((a: any) => a.name === "walk");
   for (const c of walk.channels) {
     const l = list(walk.samplers[c.sampler].output);

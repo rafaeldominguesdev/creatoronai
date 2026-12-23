@@ -22,6 +22,7 @@ await must("add_shape", { name: "muro", shape: { type: "box", width: 2, height: 
 await must("set_texture", { name: "muro", kind: "brick" });
 await must("set_collision", { names: ["muro"], shape: "box" });
 await must("add_light", { name: "sol", type: "sun" });
+await must("add_bone", { name: "solto", position: [0, 2, 0] });
 // Fica parada no fim: a duração tem que chegar inteira.
 await must("add_animation", { name: "treme", duration: 2, tracks: [{ bone: "muro", keyframes: [{ time: 0, rotation: [0, 30, 10] }, { time: 0.5, rotation: [0, 35, 10] }] }] });
 
@@ -71,6 +72,7 @@ const broken: [string, Buffer, RegExp][] = [
   ["sem nenhuma", rebuild((j) => delete j.animations), /faltam as animações/],
   ["triângulos", rebuild((j) => (j.accessors[big(j).indices].count -= 300)), /faltam 100 triângulos/],
   ["sem malha", rebuild((j) => delete j.nodes.find((n: any) => n.name === "muro").mesh), /falta 1 malha/],
+  ["sem osso solto", rebuild((j) => delete j.nodes.find((n: any) => n.name === "solto").name), /falta "solto"/],
   ["sem colisão", rebuild((j) => (j.nodes = j.nodes.map((n: any) => (/colonly$/.test(n.name) ? { name: "x" } : n)))), /faltam 2 formas de colisão/],
   ["tamanho", rebuild((j) => (j.nodes.find((n: any) => n.name === "muro").scale = [3, 3, 3])), /o tamanho mudou/],
   ["sem imagem", rebuild((j) => j.materials.forEach((m: any) => delete m.pbrMetallicRoughness?.baseColorTexture)), /sem a imagem de cor/],

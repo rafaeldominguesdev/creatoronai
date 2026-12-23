@@ -109,6 +109,12 @@ export function compare(want: Facts, got: Facts, format: Format): string[] {
     if (a.some((v, c) => Math.abs(v - b[c]) > largest * 0.002)) out.push(`o tamanho mudou: mede ${sizeText(b)} e devia medir ${sizeText(a)}`);
     else if (format !== "stl" && want.min.some((v, c) => Math.abs(v - got.min[c]) > largest * 0.002 + 1e-4)) out.push("o modelo saiu fora do lugar em relação à origem");
   }
+  if (has.has("game")) {
+    // Só quando as malhas estão todas: senão a conta de cima já disse.
+    const here = new Set(got.names);
+    const gone = want.names.filter((x) => !here.has(x));
+    if (gone.length && got.meshes >= want.meshes) out.push(`${gone.length === 1 ? "falta" : "faltam"} ${some(gone)}`);
+  }
   if (has.has("materials")) less("materials", "material", "materiais");
   if (has.has("maps")) {
     const kinds = { color: "de cor", relief: "de relevo", rough: "de aspereza", glow: "de brilho" } as const;

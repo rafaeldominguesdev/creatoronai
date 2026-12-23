@@ -19,12 +19,14 @@ export function factsOfRoot(root: THREE.Object3D, clips: THREE.AnimationClip[]):
   const f = emptyFacts();
   const materials = new Set<THREE.Material>();
   const shapes = new Set<string>();
+  // No arquivo só é osso o que segura alguma malha; osso solto vira um ponto comum.
   const bones = new Set<string>();
+  const loose = new Set<string>();
   const used = new Map<string, Uint32Array | null>();
   root.traverse((o) => {
-    // O leitor do .fbx devolve os ossos uma vez por malha: conta cada nome uma vez.
-    if (o instanceof THREE.Bone) bones.add(o.name);
-    else if (o !== root && o.name) f.names.push(o.name);
+    // O leitor do .fbx devolve os ossos uma vez por malha: cada nome vale uma vez.
+    if (o !== root && o.name && !isCollider(o.name) && !(o instanceof THREE.Bone && loose.has(o.name))) f.names.push(o.name);
+    if (o instanceof THREE.Bone) loose.add(o.name);
     if (o instanceof THREE.Light) f.lights++;
     if (!(o instanceof THREE.Mesh)) return;
     const geo = o.geometry as THREE.BufferGeometry;
@@ -38,11 +40,12 @@ export function factsOfRoot(root: THREE.Object3D, clips: THREE.AnimationClip[]):
     const xyz = flat(pos);
     let skin: Skin | undefined;
     if (o instanceof THREE.SkinnedMesh && geo.getAttribute("skinIndex")) {
-      const { bones, boneInverses } = o.skeleton;
+      const { bones: own, boneInverses } = o.skeleton;
+      for (const b of own) bones.add(b.name);
       skin = {
         joints: flat(geo.getAttribute("skinIndex") as Attr),
         weights: flat(geo.getAttribute("skinWeight") as Attr),
-        mats: bones.map((b, i) => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, boneInverses[i]).multiply(o.bindMatrix).elements),
+        mats: own.map((b, i) => new THREE.Matrix4().multiplyMatrices(b.matrixWorld, boneInverses[i]).multiply(o.bindMatrix).elements),
       };
     }
     let any = false;
