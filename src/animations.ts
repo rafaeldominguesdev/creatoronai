@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import { readRig, roleNames, type LimbRole, type Rig, type Side } from "./humanoid.js";
 import { addBlink } from "./faces.js";
+import { metaOf } from "./tracks.js";
 import { animations, scene } from "./scene.js";
 
 export const readyKinds = ["idle", "walk", "run", "jump", "attack", "hurt", "fall", "wave", "crouch", "roll", "swim", "sit", "aim", "block"] as const;
@@ -720,8 +721,11 @@ export function addReadyAnimation(opts: { root: string; kind: ReadyKind; name?: 
   }
   const replaced = animations.has(name);
   const clip = new THREE.AnimationClip(name, duration, tracks);
+  // Ciclo já nasce repetindo no jogo. Ao trocar uma que a pessoa marcou, vale a escolha dela.
+  const chosen = replaced ? metaOf(animations.get(name)!).loop : undefined;
+  if (chosen !== undefined || loop) metaOf(clip).loop = chosen ?? true;
   if (opts.kind === "idle" && rig.root.parent && rig.root.parent !== scene) addBlink(clip, rig.root.parent);
   animations.set(name, clip);
   const scale = rig.root.parent ? rig.root.parent.getWorldScale(new THREE.Vector3()).y : 1;
-  return { name, replaced, duration, missing, loop, ...(p.gait ? { travel: (p.gait.stride * solver.leg * scale) / duration } : {}) };
+  return { name, replaced, duration, missing, loop: chosen ?? loop, ...(p.gait ? { travel: (p.gait.stride * solver.leg * scale) / duration } : {}) };
 }
