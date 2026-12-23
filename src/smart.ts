@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { unwrap, type Atlas } from "./atlas.js";
-import { bake, worldTriangles, type Baked } from "./bake.js";
+import { BVH, bake, worldTriangles, type Baked } from "./bake.js";
 import { smartPresets, type SmartMaps, type SmartSpec } from "./smart-presets.js";
 
 // Materiais inteligentes no estilo do Substance Painter: camadas (base, desgaste nas quinas,
@@ -68,10 +68,10 @@ export function applySmart(out: THREE.Object3D) {
   const smart = meshes.filter((m) => smartSpecOf(m) && smartPresets[smartSpecOf(m)!.preset]);
   if (smart.length === 0) return;
   const boxes = new Map(meshes.map((m) => [m, new THREE.Box3().setFromObject(m)]));
-  const tris = new Map<THREE.Mesh, Float32Array>();
-  const trisOf = (m: THREE.Mesh) => {
-    let t = tris.get(m);
-    if (!t) tris.set(m, (t = worldTriangles(m)));
+  const trees = new Map<THREE.Mesh, BVH>();
+  const treeOf = (m: THREE.Mesh) => {
+    let t = trees.get(m);
+    if (!t) trees.set(m, (t = new BVH(worldTriangles(m))));
     return t;
   };
   const inUse = new Set<string>();
@@ -100,7 +100,7 @@ export function applySmart(out: THREE.Object3D) {
       ...near.map((m) => `${(m.geometry as THREE.BufferGeometry).uuid}@${rel(inv.clone().multiply(m.matrixWorld))}`),
     ].join("|");
 
-    const result = cache.get(key) ?? build(mesh, spec, near.map(trisOf), size, aoDistance);
+    const result = cache.get(key) ?? build(mesh, spec, near.map(treeOf), size, aoDistance);
     // Reinsere no fim: o começo do mapa é sempre o usado há mais tempo.
     cache.delete(key);
     cache.set(key, result);
@@ -108,6 +108,8 @@ export function applySmart(out: THREE.Object3D) {
 
     const m = ((Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial).clone();
     m.name = mesh.name;
+    // Código fixo: sem mudança na peça, o material não volta pra janela.
+    Object.assign(m, { uuid: mesh.uuid });
     m.color.set("#ffffff");
     m.roughness = 1;
     m.metalness = 1;
@@ -123,7 +125,7 @@ export function applySmart(out: THREE.Object3D) {
   }
 }
 
-function build(mesh: THREE.Mesh, spec: SmartSpec, neighbors: Float32Array[], size: number, aoDistance: number): Result {
+function build(mesh: THREE.Mesh, spec: SmartSpec, neighbors: BVH[], size: number, aoDistance: number): Result {
   const preset = smartPresets[spec.preset];
   const src = mesh.geometry as THREE.BufferGeometry;
   const scale = new THREE.Vector3().setFromMatrixScale(mesh.matrixWorld);
