@@ -1,3 +1,4 @@
+import { redraw } from "./idle.js";
 import { setEditAccent } from "./editmode.js";
 import * as THREE from "three";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -519,6 +520,7 @@ export function startSettings(h: SettingsHooks) {
     h.gizmo.setRotationSnap(prefs.snapRotate ? THREE.MathUtils.degToRad(prefs.rotateStep) : null);
     h.gizmo.setScaleSnap(prefs.snapScale ? prefs.scaleStep : null);
     h.gizmo.setSize(prefs.gizmoSize);
+    redraw();
   }
 
   // Grava no localStorage na hora e no arquivo do app logo depois (o processo principal também lê).

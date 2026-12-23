@@ -115,6 +115,9 @@ export function startEditor() {
   const stage = makeStage(renderer);
   const { world, content, grid } = stage;
   world.matrixWorldAutoUpdate = false;
+  // Janela escondida, minimizada ou tapada: o processo principal para de mandar a cena até ela voltar.
+  document.addEventListener("visibilitychange", () => window.creator.setAwake(!document.hidden));
+  window.creator.setAwake(!document.hidden);
 
   // Fundo em degradê, mais claro em cima, como um estúdio.
   const bg = document.createElement("canvas");
@@ -180,7 +183,6 @@ export function startEditor() {
   let userCamera = false;
   let history = { undo: null as string | null, redo: null as string | null };
   const collapsed = new Set<string>();
-  const timer = new THREE.Timer();
 
   const edit = createEditMode({
     world,
@@ -274,6 +276,7 @@ export function startEditor() {
   // Ações: sempre pelas mesmas ferramentas da IA.
   async function run(tool: string, args: Record<string, unknown> = {}): Promise<ToolResult | null> {
     const res = await window.creator.invoke(tool, args);
+    idle.changed();
     if (res.isError) {
       toast(res.content[0]?.text ?? "Erro", true);
       return null;
@@ -704,6 +707,7 @@ export function startEditor() {
     applyTextures(content);
     stage.setAmbient((content.userData.ambient as number | undefined) ?? 1);
     applyShading();
+    for (const c of cursors.values()) c.goal = undefined;
     idle.changed();
     edit.sceneChanged();
     sculptor.sceneChanged();
@@ -741,7 +745,10 @@ export function startEditor() {
     game.sceneChanged();
   });
 
-  window.creator.onSelect((name) => select(name, true));
+  window.creator.onSelect((name) => {
+    select(name, true);
+    idle.changed();
+  });
 
   // Lista da cena
   function effectiveChildren(): Map<THREE.Object3D, THREE.Object3D[]> {
@@ -852,6 +859,7 @@ export function startEditor() {
   function setShading(m: Shading) {
     shading = m;
     applyShading();
+    idle.changed();
   }
   document.querySelectorAll<HTMLButtonElement>("[data-shading]").forEach((b) => b.addEventListener("click", () => setShading(b.dataset.shading as Shading)));
   const shadingOrder: Shading[] = ["material", "solid", "wire", "xray"];
@@ -2055,6 +2063,8 @@ export function startEditor() {
     text: HTMLElement;
     pulse: HTMLElement;
     target: string | null;
+    // Meio da peça, medido uma vez só por cena e por alvo: medir a cena inteira a cada quadro pesava.
+    goal?: THREE.Vector3 | null;
     at: THREE.Vector2;
     seen: number;
     offset: THREE.Vector2;
@@ -2089,13 +2099,18 @@ export function startEditor() {
     if (target && obj(target)) c.target = target;
     else if (a.tool === "render_view" || a.tool === "describe_scene") c.target = null;
     c.seen = performance.now();
+    c.goal = undefined;
+    idle.keep(500);
+    setTimeout(() => idle.keep(1), prefs.cursorTime * 1000 + 50);
     c.el.classList.add("on");
     c.pulse.classList.remove("go");
     void c.pulse.offsetWidth;
     c.pulse.classList.add("go");
   }
 
-  function updateCursors(dt: number) {
+  // Devolve true enquanto alguma seta ainda está voando.
+  function updateCursors(dt: number): boolean {
+    let flying = false;
     const w = host.clientWidth;
     const h = host.clientHeight;
     for (const c of cursors.values()) {
@@ -2104,18 +2119,24 @@ export function startEditor() {
         c.el.classList.remove("on");
         continue;
       }
-      const box = boxOf(obj(c.target) ?? content);
+      if (c.goal === undefined) {
+        const box = boxOf(obj(c.target) ?? content);
+        c.goal = box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
+      }
       const goal = new THREE.Vector2(w / 2, h / 2);
-      if (!box.isEmpty()) {
-        const p = box.getCenter(new THREE.Vector3()).project(camera);
+      if (c.goal) {
+        const p = c.goal.clone().project(camera);
         goal.set(((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h);
       }
       goal.add(c.offset);
       if (c.at.x < 0) c.at.copy(goal).add(new THREE.Vector2(90, 70));
       // Aproxima com amortecimento: rápido no começo, suave na chegada.
       c.at.lerp(goal, prefs.reduceMotion ? 1 : 1 - Math.exp(-dt * 9));
+      if (c.at.distanceTo(goal) > 0.3) flying = true;
+      else c.at.copy(goal);
       c.el.style.transform = `translate(${c.at.x}px, ${c.at.y}px)`;
     }
+    return flying;
   }
 
   // Atividade
@@ -2230,15 +2251,22 @@ export function startEditor() {
   // Conexão com a IA
   let status = { standalone: true, client: null as string | null, connectCmd: "" };
   const clientLabel = (c: string | null) => (c && /claude/i.test(c) ? "Claude Code" : c ?? "IA");
+  let connTimer = 0;
+  let connText = "";
   function renderConn() {
     const el = $("conn");
     const busy = performance.now() - lastIa < 2500;
-    el.className = `conn${status.standalone ? "" : busy ? " busy" : " on"}`;
-    el.innerHTML = status.standalone
+    // Só volta a conferir se a IA parou enquanto ela está trabalhando.
+    clearTimeout(connTimer);
+    if (busy) connTimer = window.setTimeout(renderConn, 1000);
+    const text = status.standalone
       ? `<span class="dot"></span>Sem IA ${icon("plug", 13)}`
       : `<span class="dot"></span>${busy ? `${clientLabel(status.client)} modelando` : `${clientLabel(status.client)} conectado`}`;
+    if (text === connText) return;
+    connText = text;
+    el.className = `conn${status.standalone ? "" : busy ? " busy" : " on"}`;
+    el.innerHTML = text;
   }
-  setInterval(renderConn, 1000);
   window.creator.onStatus((s) => {
     status = s;
     renderConn();
@@ -2419,32 +2447,45 @@ export function startEditor() {
   new ResizeObserver(resize).observe(host);
   resize();
 
-  renderer.setAnimationLoop(() => {
-    timer.update();
-    const dt = timer.getDelta();
+  gizmo.addEventListener("change", () => idle.wake(120));
+  let clock = "";
+  let tutorialTimer = 0;
+  function showTime() {
+    if (!action) return;
+    const head = `${(action.time / action.getClip().duration) * 100}%`;
+    if (head === clock) return;
+    clock = $("tl-head").style.left = head;
+    $("tl-time").textContent = `${action.time.toFixed(2)} s`;
+  }
+  // Um passo do laço. Devolve true enquanto algo se mexe sozinho; se não, o laço para até a próxima novidade (idle.ts).
+  function step(dt: number): boolean {
     if (mixer && playing) mixer.update(dt);
-    if (action) {
-      const d = action.getClip().duration;
-      $("tl-head").style.left = `${(action.time / d) * 100}%`;
-      $("tl-time").textContent = `${action.time.toFixed(2)} s`;
-    }
-    if (viewHelper.animating) viewHelper.update(dt);
+    showTime();
+    const turning = viewHelper.animating;
+    if (turning) viewHelper.update(dt);
     stepCamera(dt);
-    focus.frame(dt);
-    updateCursors(dt);
+    const spinning = focus.frame(dt);
+    const flying = updateCursors(dt);
     animPanel.frame();
     tutorial.update();
+    // A moldura do tutorial acompanha os botões: basta olhar quatro vezes por segundo.
+    if (tutorial.active) tutorialTimer ||= window.setTimeout(() => ((tutorialTimer = 0), idle.keep(1)), 250);
     orbit.update();
     lightIcons.frame();
     curve.frame();
     edit.frame();
-    if (!idle.needed(playing || gizmo.dragging || viewHelper.animating)) return;
+    if (idle.needed(playing || gizmo.dragging)) draw();
+    return playing || gizmo.dragging || turning || viewHelper.animating || camGoal.active || spinning || flying;
+  }
+  function draw() {
     // Uma vez por quadro basta: cada passada do desenho recalculava a posição de todas as peças.
     world.updateMatrixWorld();
     renderer.clear();
     composer.render();
     viewHelper.render(renderer);
-  });
+  }
+  // Com uma ferramenta na mão, passar o mouse já muda o desenho.
+  idle.start(step, () => brushing() || edit.active || cut.active || animPanel.active || curve.ownsGizmo());
 
   startSettings({ renderer, composer, outline, camera, orbit, gizmo, grid, shadow: stage.shadow, setShading, resize, refresh: unitChanged, toast });
   setTool("translate");
@@ -2452,5 +2493,5 @@ export function startEditor() {
   renderProps();
   renderHistory();
   renderConn();
-  setTimeout(() => void tutorial.firstTime(), 900);
+  setTimeout(() => void tutorial.firstTime().then(() => idle.keep(1)), 900);
 }
