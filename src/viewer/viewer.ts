@@ -1,5 +1,4 @@
 import { startEditor } from "./editor.js";
-import { startRenderMode } from "./render-mode.js";
 import type { Exported, Format } from "../formats.js";
 
 export interface ToolResult {
@@ -53,13 +52,7 @@ declare global {
   }
 }
 
-const mode = new URLSearchParams(location.search).get("mode") ?? "viewer";
-if (mode === "render") {
-  document.body.classList.add("render-mode");
-  startRenderMode();
-} else {
-  startEditor();
-}
+startEditor();
 
 export interface ExportChoice {
   format?: Format;

@@ -32,7 +32,6 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg-0); color: var(--text); font: 12px/1.4 var(--font); overflow: hidden; -webkit-font-smoothing: antialiased; user-select: none; }
-body.render-mode #app { display: none; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: default; }
 kbd { font: 10.5px var(--mono); color: var(--text-3); padding: 1px 5px; border: 1px solid var(--line-strong); border-radius: var(--r-1); margin-left: 6px; }

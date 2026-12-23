@@ -5,7 +5,7 @@
   "main": "dist/main.js",
   "scripts": {
     "test": "npm run build && electron --version && node test/run.mjs",
-    "build": "tsc --noEmit && tsc -p tsconfig.viewer.json && esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --external:electron --loader:.wasm=binary --minify-syntax --outfile=dist/main.js --log-level=warning \"--banner:js=import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\" && esbuild src/viewer/viewer.ts --bundle --format=esm --minify --outfile=dist/viewer.js --log-level=warning",
+    "build": "tsc --noEmit && tsc -p tsconfig.viewer.json && node scripts/montar.mjs",
     "start": "electron dist/main.js",
     "dev": "npm run build && electron dist/main.js",
     "test:godot": "sh test/godot.sh",

@@ -13,8 +13,6 @@ import { simplifyReady } from "../simplify.js";
 import { exportWith } from "./export-extra.js";
 import { colliderLines } from "./collision-view.js";
 import type { PictureSet } from "../picture-types.js";
-import { convert } from "./formats/convert.js";
-import { bring } from "./formats/bring.js";
 
 export interface RenderJob {
   id: number;
@@ -94,6 +92,7 @@ export function startRenderMode() {
         }
       });
       const out = await exportWith(root, { textures, textureSize });
+      const { convert } = await import("./formats/convert.js");
       window.creator.exported(id, await convert(out, { format, base, sizeMm }));
     } catch (err) {
       window.creator.exported(id, { error: err instanceof Error ? err.message : String(err) });
@@ -103,23 +102,28 @@ export function startRenderMode() {
   // Modelo de fora em .fbx, .stl, .ply ou .dae: vira .glb aqui, longe do processo principal, e o importador segue dele.
   window.creator.onConvert(async ({ id, kind, bytes }) => {
     try {
+      const { bring } = await import("./formats/bring.js");
       window.creator.converted(id, await bring(kind, bytes));
     } catch (err) {
       window.creator.converted(id, { error: err instanceof Error ? err.message : String(err) });
     }
   });
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-  const stage = makeStage(renderer);
-  const { world, content, grid } = stage;
+  // O estúdio (luz, sombra, placa de vídeo) só é montado na primeira foto: exportar e converter não precisam dele.
   const day = new THREE.Color("#141416");
-  world.background = day;
+  let studio: { renderer: THREE.WebGLRenderer; stage: ReturnType<typeof makeStage> } | null = null;
+  function openStudio() {
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    return { renderer, stage: makeStage(renderer) };
+  }
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
 
   window.creator.onRender(async (job: RenderJob) => {
     let helper: THREE.SkeletonHelper | null = null;
     const extra: THREE.Object3D[] = [];
     try {
+      const { renderer, stage } = (studio ??= openStudio());
+      const { world, content, grid } = stage;
       await receivePictures(job.scene);
       const clips = loadInto(content, job.scene);
       applyTextures(content);

@@ -1,6 +1,5 @@
 import * as THREE from "three";
-import Module, { type Manifold as Solid, type ManifoldToplevel } from "manifold-3d";
-import wasmBinary from "manifold-3d/manifold.wasm";
+import type { Manifold as Solid, ManifoldToplevel } from "manifold-3d";
 import { deleteObject, editMesh, find, scene } from "./scene.js";
 import * as ops from "./meshops.js";
 import * as topo from "./topology.js";
@@ -13,7 +12,9 @@ export type CombineOp = "subtract" | "union" | "intersect";
 
 let lib: Promise<ManifoldToplevel> | null = null;
 const load = () =>
-  (lib ??= Module({ wasmBinary } as any).then((m) => {
+  // Só carrega no primeiro corte: é a parte mais pesada do app.
+  (lib ??= Promise.all([import("manifold-3d"), import("manifold-3d/manifold.wasm")]).then(async ([make, wasm]) => {
+    const m = await make.default({ wasmBinary: wasm.default } as any);
     m.setup();
     return m;
   }));
