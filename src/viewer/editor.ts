@@ -159,9 +159,10 @@ export function startEditor() {
   const idle = createIdle(renderer, camera, host);
   (window as unknown as { __idle: unknown }).__idle = idle;
   // Pro medidor de gasto (test/gasto.ts) e pras fotos de comparação.
-  (window as unknown as { __view: unknown }).__view = { renderer, composer, camera, world, content, orbit, draw: () => draw(), lots: () => batch.lots };
+  (window as unknown as { __view: unknown }).__view = { renderer, composer, camera, world, content, orbit, draw: () => draw(), lots: () => batch.lots, apart: (yes: boolean) => (noLots = yes) };
   const viewHelper = new ViewHelper(camera, renderer.domElement);
   viewHelper.center = orbit.target;
+  let noLots = false;
   const drawCorner = createCorner(viewHelper, renderer.domElement);
   const batch = createBatch(world, content, camera);
   renderer.autoClear = false;
@@ -2516,7 +2517,7 @@ export function startEditor() {
     world.updateMatrixWorld();
     renderer.clear();
     const apart = gizmo.object && gizmo.object !== pivot ? [...outline.selectedObjects, gizmo.object] : outline.selectedObjects;
-    batch.draw(focus.active || edit.active || brushing() || shading === "wire", apart, () => composer.render());
+    batch.draw(noLots || focus.active || edit.active || brushing() || shading === "wire", apart, () => composer.render());
     drawCorner(renderer);
     // O contorno usa sete imagens do tamanho da tela: sem nada escolhido, devolve a memória.
     if (outline.selectedObjects.length) outlined = true;

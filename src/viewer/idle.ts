@@ -2,7 +2,6 @@ import type * as THREE from "three";
 
 // Desenha só quando algo muda, e o laço para de verdade: parada, a janela não acorda nem o processador nem a placa de vídeo.
 // Volta a andar com o mouse, o teclado, a cena nova ou quem chamar wake() e changed().
-const AWAKE = 700;
 const DRAG = 120;
 const SETTLE = 1500;
 
@@ -10,6 +9,8 @@ const SETTLE = 1500;
 export const redraw = () => dispatchEvent(new Event("redraw"));
 
 export function createIdle(renderer: THREE.WebGLRenderer, camera: THREE.Camera, dom: HTMLElement) {
+  let awake = 700;
+  let settling = true;
   let drawUntil = 0;
   let loopUntil = 0;
   let frames = 0;
@@ -23,6 +24,7 @@ export function createIdle(renderer: THREE.WebGLRenderer, camera: THREE.Camera, 
   let frugal = false;
   let owed = false;
   let turned = false;
+  let tail = 0;
   let drawn = 0;
   const seen = new Float64Array(32);
 
@@ -44,8 +46,10 @@ export function createIdle(renderer: THREE.WebGLRenderer, camera: THREE.Camera, 
     loopUntil = Math.max(loopUntil, performance.now() + ms);
     schedule();
   }
-  function wake(ms = AWAKE) {
+  function wake(ms = awake) {
     drawUntil = Math.max(drawUntil, performance.now() + ms);
+    // Mesmo com o computador engasgado, cada aviso rende pelo menos um quadro.
+    owed = true;
     keep(ms);
   }
   // As peças mudaram de lugar ou de forma: a sombra também.
@@ -54,6 +58,7 @@ export function createIdle(renderer: THREE.WebGLRenderer, camera: THREE.Camera, 
     wake();
     // Um último quadro depois que tudo assentou, pro que chegou atrasado.
     clearTimeout(settle);
+    if (!settling) return;
     settle = window.setTimeout(() => {
       shadows = true;
       wake(1);
@@ -61,12 +66,12 @@ export function createIdle(renderer: THREE.WebGLRenderer, camera: THREE.Camera, 
   }
 
   for (const type of ["pointerdown", "pointerup", "keydown", "keyup", "input", "change", "click", "drop", "redraw"]) addEventListener(type, changed, { capture: true, passive: true });
-  addEventListener("wheel", () => keep(AWAKE), { capture: true, passive: true });
+  addEventListener("wheel", () => keep(awake), { capture: true, passive: true });
   addEventListener("scroll", () => keep(DRAG), { capture: true, passive: true });
   addEventListener(
     "pointermove",
     (e) => {
-      const onScene = dom.contains(e.target as Node);
+      const onScene = e.target === renderer.domElement;
       // Arrastando um campo do painel ou com uma ferramenta na mão, a peça muda junto. Só girar a câmera não mexe na sombra.
       if (e.buttons && (!onScene || hovering())) shadows = true;
       if (e.buttons || (onScene && hovering())) wake(DRAG);
@@ -95,6 +100,17 @@ export function createIdle(renderer: THREE.WebGLRenderer, camera: THREE.Camera, 
     wake,
     changed,
     keep,
+    // O laço está parado, sem nenhum quadro pra sair.
+    get resting() {
+      return !raf;
+    },
+    // A câmera do último desenho.
+    seen,
+    // Só no teste: sem folga nenhuma, pra pegar quem muda a cena e esquece de avisar.
+    strict() {
+      awake = 30;
+      settling = false;
+    },
     // O passo de cada quadro devolve true enquanto algo se mexe sozinho. hover diz se o mouse solto muda o desenho.
     start(fn: (dt: number) => boolean, hover: () => boolean) {
       step = fn;
@@ -112,8 +128,16 @@ export function createIdle(renderer: THREE.WebGLRenderer, camera: THREE.Camera, 
       }
       turned = moved();
       if (turned) keep(DRAG);
-      if (!turned && !busy && !shadows && !owed && now > drawUntil) return false;
-      if (shadows || busy) renderer.shadowMap.needsUpdate = true;
+      if (!turned && !busy && !shadows && !owed && now > drawUntil) {
+        // As setas e as luzes novas só assentam no quadro seguinte: o último sai repetido.
+        if (!tail) return false;
+        if (tail === 2) renderer.shadowMap.needsUpdate = true;
+        tail = 0;
+      } else {
+        if (shadows || busy) renderer.shadowMap.needsUpdate = true;
+        tail = shadows || busy ? 2 : Math.max(tail, 1);
+        keep(1);
+      }
       shadows = owed = false;
       drawn = now;
       frames++;

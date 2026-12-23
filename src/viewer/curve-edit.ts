@@ -1,3 +1,4 @@
+import { redraw } from "./idle.js";
 import * as THREE from "three";
 import type { TransformControls } from "three/addons/controls/TransformControls.js";
 import { anchors, buildCurve, type CurveSpec } from "../curve.js";
@@ -126,6 +127,7 @@ export function createCurveEdit(ctx: Ctx) {
       if (m.userData.livePreview) m.geometry.dispose();
       else m.userData.livePreview = m.geometry;
       m.geometry = geo;
+      redraw();
     } catch {
       // Dois pontos no mesmo lugar no meio do arrasto: fica a última forma boa.
     }
@@ -137,6 +139,7 @@ export function createCurveEdit(ctx: Ctx) {
     m.geometry.dispose();
     m.geometry = old;
     delete m.userData.livePreview;
+    redraw();
   }
 
   async function save(changes: Partial<CurveSpec>) {
