@@ -251,8 +251,8 @@ const recipes: Record<string, { label: string; build: (ctx: Ctx) => Promise<void
         ["cabeca", [0.26, 0.28, 0.26], [0, 1.68, 0], skin, "neck"],
         ["braco_e", [0.11, 0.52, 0.11], [0.27, 1.2, 0], shirt, "shoulder_l"],
         ["braco_d", [0.11, 0.52, 0.11], [-0.27, 1.2, 0], shirt, "shoulder_r"],
-        ["perna_e", [0.15, 0.85, 0.15], [0.1, 0.475, 0], pants, "leg_l"],
-        ["perna_d", [0.15, 0.85, 0.15], [-0.1, 0.475, 0], pants, "leg_r"],
+        ["perna_e", [0.15, 0.9, 0.15], [0.1, 0.45, 0], pants, "leg_l"],
+        ["perna_d", [0.15, 0.9, 0.15], [-0.1, 0.45, 0], pants, "leg_r"],
       ];
       const bones: Record<string, string> = {};
       for (const b of ["hips", "spine", "neck", "shoulder_l", "shoulder_r", "leg_l", "leg_r"]) bones[b] = boneName(ctx, b);
