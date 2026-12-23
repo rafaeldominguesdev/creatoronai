@@ -1,6 +1,6 @@
 {
   "name": "creatoronai",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Modelador 3D que o Claude Code opera sozinho via MCP",
   "main": "dist/main.js",
   "scripts": {

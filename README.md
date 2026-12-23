@@ -165,7 +165,10 @@ Dentro da pasta do projeto, o `.mcp.json` já liga a versão de desenvolvimento 
 | `add_bone`, `bind_skin`, `bind_to_bone`, `unbind` | Esqueleto: `bind_skin` prende a pele que dobra, `bind_to_bone` prende peça dura num osso só |
 | `add_ready_animation`, `add_animation`, `delete_animation` | Animações prontas ou quadro a quadro |
 | `get_rig`, `pose_ik`, `get_animation`, `edit_animation`, `shape_key` | Mão e pé que seguem um alvo, editar movimento e expressões |
-| `render_view`, `describe_scene` | Fotos e medidas, pra IA conferir o que fez |
+| `set_person_detail` | Pessoa leve pra celular, normal ou alta |
+| `render_view`, `describe_scene` | Fotos e um resumo da cena com medidas, pra IA conferir o que fez |
+| `check_fit`, `allow_fit` | Peças que se atravessam, e marcar as que são de propósito |
+| `check_file` | Abre de novo o arquivo exportado e diz se saiu certo |
 | `undo`, `redo`, `get_selection`, `select_object` | Histórico e o que a pessoa selecionou na janela |
 | `save_project`, `open_project`, `new_project`, `get_project`, `recover_last_scene` | Salvar e abrir o projeto (.creator) e recuperar a cena se o app fechou sem salvar |
 | `export_glb`, `export_model` | Arquivo pra Godot e Unity, ou qualquer um dos outros formatos: a cena inteira, só alguns objetos ou um arquivo por objeto |
@@ -211,6 +214,7 @@ Os `.glb` passam pelo validador oficial do glTF. `CREATORONAI_HEADLESS=1` roda s
 | Pasta ou arquivo | O que tem |
 | :--- | :--- |
 | `src/main.ts` | Processo principal do Electron. É o próprio servidor MCP e abre as janelas. |
+| `src/espera.ts`, `build/lancador.c` | A espera leve: 14 MB por sessão até alguém pedir algo em 3D. |
 | `src/tools.ts` | Registro único das ferramentas, usado pela IA e pela janela. |
 | `src/scene.ts` | A cena: formas, grupos, ossos, animações, histórico e exportação. |
 | `src/topology.ts` | Modo de edição: vértices, arestas, faces e as operações. |
@@ -222,6 +226,7 @@ Os `.glb` passam pelo validador oficial do glTF. `CREATORONAI_HEADLESS=1` roda s
 | `src/uv.ts`, `src/images.ts`, `src/detail.ts` | Abrir no plano, imagens e detalhe passado pra leve. |
 | `src/shapes.ts`, `src/animedit.ts` | Expressões e edição de movimento. |
 | `src/viewer/formats/` | Os outros formatos de arquivo. |
+| `src/history.ts`, `src/changes.ts` | Desfazer e janela só com o que mudou. |
 | `src/mirror.ts` | Espelhar peça, grupo e membro com ossos, sem escala negativa. |
 | `src/prefabs.ts` | Receitas da biblioteca de modelos prontos. |
 | `src/scatter.ts` | Espalhar modelos em cima de uma superfície. |

@@ -41,6 +41,7 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 
 22/12: as dez melhorias pedidas estão prontas: escolher várias peças, espalhar no cenário, luzes, espelhar, furar e recortar, trazer modelos de fora, versão leve com o desgaste pintado, personagem com pele que dobra e animações prontas, pintar com o mouse e tutorial de 1 minuto. 20 suítes, 157 passos de interface.
 22/12, versão 1.1.0: as seis partes juntas. 36 suítes, incluindo uma que mistura as funções na mesma peça (`test/together.ts`), e os arquivos abrem na Godot.
+23/12, versão 1.2.0: app mais leve (parado, escondido, desfazer e memória), pessoa leve, lista da cena curta pra IA, peças atravessadas, conferência do arquivo exportado e Ajustes na barra. 43 suítes.
 
 ## Decisões
 - 2026-12-21 — projeto criado

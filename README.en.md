@@ -168,7 +168,10 @@ Inside the project folder, `.mcp.json` already connects the development version 
 | `add_bone`, `bind_skin`, `bind_to_bone`, `unbind` | Skeleton: `bind_skin` attaches skin that bends, `bind_to_bone` attaches a rigid part to a single bone |
 | `add_ready_animation`, `add_animation`, `delete_animation` | Ready-made or keyframe animations |
 | `get_rig`, `pose_ik`, `get_animation`, `edit_animation`, `shape_key` | Hands and feet that follow a target, motion editing and expressions |
-| `render_view`, `describe_scene` | Pictures and measurements, so the AI can check its work |
+| `set_person_detail` | Light person for mobile, normal or high |
+| `render_view`, `describe_scene` | Pictures and a scene summary with measurements, so the AI can check its work |
+| `check_fit`, `allow_fit` | Parts that go through each other, and marking the ones that are on purpose |
+| `check_file` | Opens the exported file again and says whether it came out right |
 | `undo`, `redo`, `get_selection`, `select_object` | History and what the person selected in the window |
 | `save_project`, `open_project`, `new_project`, `get_project`, `recover_last_scene` | Save and open projects (`.creator`) and recover the scene if the app closed without saving |
 | `export_glb`, `export_model` | File for Godot and Unity, or any other format: the whole scene, some objects or one file per object |
