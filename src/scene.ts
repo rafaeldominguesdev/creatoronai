@@ -18,6 +18,7 @@ import { applyModifiers, asShown, hasMods, modsOf, notesText, resultOf, shownGeo
 import { modText } from "./mod-specs.js";
 import { attachColliders, collisionOf, takeColliders } from "./collision.js";
 import { lodOf } from "./lod.js";
+import { mergeLooks } from "./merge-looks.js";
 import { shareGeometries } from "./share.js";
 import { lighter, simplifyReady } from "./simplify.js";
 import { keepClips, keepOnly, type Only } from "./only.js";
@@ -1176,6 +1177,8 @@ export function compile(forExport = false, light = false, only?: Only): THREE.Sc
       delete o.userData.modifiers;
       delete o.userData.modSource;
       delete o.userData.modNotes;
+      delete o.userData.person;
+      delete o.userData.part;
     });
     for (const skeleton of skeletons.values()) mergeSkinned(out, skeleton).forEach((to, from) => moved.set(from, to));
     shareGeometries(out);
@@ -1344,6 +1347,7 @@ function mergeStill(out: THREE.Scene, skeleton: THREE.Skeleton) {
   if (!merged) return;
   const mesh = new THREE.SkinnedMesh(merged, parts.map((p) => p.material as THREE.Material));
   mesh.name = `${holder.name || "personagem"}_mesh`;
+  mergeLooks(mesh);
   for (const p of parts) p.removeFromParent();
   holder.add(mesh);
   mesh.updateMatrixWorld(true);

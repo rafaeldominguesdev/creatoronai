@@ -2,6 +2,7 @@
 // A peça guarda só o nome, o valor e um código; os deslocamentos ficam aqui, uma vez pra todas as cópias,
 // e viram "morph targets" em compile(). Assim a malha original nunca muda.
 import * as THREE from "three";
+import { mergeLooks } from "./merge-looks.js";
 import { finder } from "./nearby.js";
 import { trackParts } from "./tracks.js";
 
@@ -341,6 +342,7 @@ export function splitShaped(meshes: THREE.SkinnedMesh[], clips: THREE.AnimationC
     joined.morphTargetsRelative = true;
     for (const kind of ["position", "normal"] as const) joined.morphAttributes[kind]?.forEach((a, i) => (a.name = names[i]));
     const mesh = new THREE.SkinnedMesh(joined, list.length > 1 ? list.map((x) => x.mesh.material as THREE.Material) : first.material);
+    mergeLooks(mesh);
     mesh.name = list.length > 1 ? `${label}${groups.length > 1 && moved.size ? `_${groups.findIndex((g) => g.list === list) + 1}` : ""}` : first.name;
     if (list.length === 1 && still.some((s) => s.name === first.name)) mesh.name = `${first.name}_formas`;
     mesh.userData = list.length > 1 ? {} : { ...first.userData };
