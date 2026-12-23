@@ -235,7 +235,7 @@ await must("add_shape", { name: "parede", parent: "casa/nova", shape: { type: "b
 await must("add_shape", { name: "Pedra", shape: { type: "sphere", radius: 0.3 }, position: [5, 0.3, 0] });
 await must("add_shape", { name: "pedra", shape: { type: "sphere", radius: 0.4 }, position: [6, 0.4, 0] });
 await must("add_light", { name: "sol", type: "sun" });
-const before = await must("describe_scene");
+const before = await must("describe_scene", { levels: 99 });
 await must("export_model", { path: at("um.glb"), names: ["parede"] });
 {
   const { json } = await validate(at("um.glb"));
@@ -254,7 +254,7 @@ assert.deepEqual((await readdir(at("varios"))).sort(), ["Pedra.fbx", "casa_nova.
   assert.ok(Math.abs(box.min.x + box.max.x) < 0.1 && Math.abs(box.min.y) < 0.06, `personagem na origem: ${JSON.stringify(box)}`);
   assert.ok(hero.animations.length > 0);
 }
-assert.equal(await must("describe_scene"), before, "exportar não muda a cena");
+assert.equal(await must("describe_scene", { levels: 99 }), before, "exportar não muda a cena");
 await mustFail("export_model", { path: at("x.glb"), names: ["sol"] }, "Não há malha");
 await mustFail("export_model", { path: at("x.glb"), names: ["nada"] }, "nada");
 

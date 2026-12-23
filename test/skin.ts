@@ -65,11 +65,11 @@ await must("add_shape", { name: "relogio", parent: "bicho", shape: { type: "box"
 await must("bind_to_bone", { target: "relogio", bone: "cotovelo" });
 assert.match(await must("bind_skin", { target: "bicho" }), /Pele presa no esqueleto "ombro": braco\. Já presas num osso só, ficaram como estão: relogio\./);
 await must("add_animation", { name: "dobra", duration: 1, tracks: [{ bone: "cotovelo", keyframes: [{ time: 0, rotation: [0, 0, 0] }, { time: 1, rotation: [0, 0, 90] }] }] });
-assert.match(await must("describe_scene"), /braco \(loft\).*pele que dobra no esqueleto ombro/);
+assert.match(await must("describe_scene", { levels: 99 }), /braco \(loft\).*pele que dobra no esqueleto ombro/);
 
 // Dobrado, o antebraço sobe e a pele acompanha.
 const pose = async (name: string, animation = "dobra", time = 1) => {
-  const m = new RegExp(`- ${name}: de \\[([^\\]]+)\\] a \\[([^\\]]+)\\]`).exec(await must("describe_scene", { animation, time }))!;
+  const m = new RegExp(`- ${name}: de \\[([^\\]]+)\\] a \\[([^\\]]+)\\]`).exec(await must("describe_scene", { animation, time, target: name.replaceAll("\\", "") }))!;
   return [m[1].split(",").map(Number), m[2].split(",").map(Number)];
 };
 const [, hi] = await pose("braco");
@@ -130,7 +130,7 @@ console.log(`pele: ${sorted.length} cortes, pesos na dobra ${weights.filter((w) 
 // Mudar a malha ou mover o osso em repouso refaz os pesos sozinho.
 const before = JSON.stringify(await pose("braco"));
 await must("subdivide", { name: "braco", levels: 1, smooth: false });
-assert.match(await must("describe_scene"), /braco \(malha editada de loft\).*pele que dobra/);
+assert.match(await must("describe_scene", { levels: 99 }), /braco \(malha editada de loft\).*pele que dobra/);
 const [, hi2] = await pose("braco");
 assert.ok(Math.abs(hi2[1] - 1.4) < 0.02, "a malha subdividida dobra igual");
 await must("update_object", { name: "cotovelo", position: [0.6, 0, 0] });

@@ -107,7 +107,7 @@ await validate(twoMats);
 
 const first = await must("import_model", { path: twoMats });
 assert.match(first, /^Criado "dois materiais" \(veio de fora\): 4 peças, 388 triângulos, 1 imagem\./);
-let desc = await must("describe_scene");
+let desc = await must("describe_scene", { levels: 99 });
 assert.match(desc, /textura de imagem do arquivo importado \(64x64\)/);
 assert.match(desc, /cor #ff0000/);
 assert.doesNotMatch(desc, /camera/, "nó vazio não vem");
@@ -148,7 +148,7 @@ assert.doesNotMatch((await must("describe_scene", { target: piece })), /imagem d
 await client.close();
 const next = await connect();
 await next.must("open_project", { path: saved });
-assert.match(await next.must("describe_scene"), /textura de imagem do arquivo importado/);
+assert.match(await next.must("describe_scene", { levels: 99 }), /textura de imagem do arquivo importado/);
 await next.shoot("importado-reaberto", { views: ["iso"] });
 
 // Esqueleto: rígido vira ossos com animação; com pesos suaves a pele dobra.
@@ -181,7 +181,7 @@ const rigid = await file("braco.glb", arm(false));
 await validate(rigid);
 const text = await next.must("import_model", { path: rigid });
 assert.match(text, /2 peças.*2 ossos, animações dobra/);
-assert.match(await next.must("describe_scene"), /presa no osso Ombro_L_1/);
+assert.match(await next.must("describe_scene", { levels: 99 }), /presa no osso Ombro_L_1/);
 await next.shoot("importado-braco", { views: ["front"], animation: "dobra", time: 0.5 });
 const arms = resolve("out/importado-braco.glb");
 await next.must("export_glb", { path: arms });
@@ -189,10 +189,10 @@ const back = await validate(arms);
 assert.equal(back.json.skins[0].joints.length, 2);
 assert.equal(back.json.animations[0].name, "dobra");
 await next.must("undo");
-assert.match(await next.must("describe_scene"), /vazia/);
+assert.match(await next.must("describe_scene", { levels: 99 }), /vazia/);
 const softText = await next.must("import_model", { path: await file("mole.glb", arm(true)) });
 assert.match(softText, /2 ossos, animações dobra/);
-assert.match(await next.must("describe_scene"), /pele que dobra no esqueleto Ombro_L/);
+assert.match(await next.must("describe_scene", { levels: 99 }), /pele que dobra no esqueleto Ombro_L/);
 
 // Ida e volta do que o app exporta: mesmas medidas, imagens e animações.
 await next.must("new_project");
@@ -200,14 +200,14 @@ await next.must("add_prefab", { kind: "chest", name: "bau" });
 await next.must("set_smart_material", { name: "bau", preset: "old_wood" });
 await next.must("add_prefab", { kind: "character", name: "heroi", position: [1.5, 0, 0] });
 const size = (t: string) => /Cena inteira: .*?tamanho (\[[^\]]+\])/.exec(t)![1];
-const before = size(await next.must("describe_scene"));
+const before = size(await next.must("describe_scene", { levels: 99 }));
 await next.shoot("ida", { views: ["iso"], animation: "walk", time: 0.2 });
 await next.must("export_glb", { path: join(dir, "ida.glb") });
 await next.must("new_project");
 const round = await next.must("import_model", { path: join(dir, "ida.glb") });
 assert.match(round, /animações .*open/);
 assert.match(round, /walk/);
-const after = JSON.parse(size(await next.must("describe_scene")));
+const after = JSON.parse(size(await next.must("describe_scene", { levels: 99 })));
 JSON.parse(before).forEach((v: number, i: number) => assert.ok(Math.abs(v - after[i]) < 0.01, `${before} virou ${after}`));
 await next.shoot("volta", { views: ["iso"], animation: "walk", time: 0.2 });
 await next.must("export_glb", { path: resolve("out/volta.glb") });
@@ -276,7 +276,7 @@ await broken((j) => (j.accessors[3].byteOffset = 1e6), "faltam dados");
 await broken((j) => (j.bufferViews[0].byteLength = 1e9), "faltam dados");
 await broken((j) => (j.nodes[0].children = [0]), "não fecha");
 await broken((j) => (j.nodes = Array.from({ length: 6000 }, () => ({ mesh: 0 }))), "o limite é 5000");
-assert.match(await next.must("describe_scene"), /vazia/);
+assert.match(await next.must("describe_scene", { levels: 99 }), /vazia/);
 
 await next.client.close();
 await rm(dir, { recursive: true, force: true });

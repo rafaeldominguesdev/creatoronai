@@ -24,7 +24,7 @@ const logo = await save("logo.png", png(128, 64, (u, v) => (F(u, v) ? [255, 255,
 const { client, must, mustFail, shoot } = await connect();
 await must("add_shape", { name: "caixa", shape: { type: "box" }, color: "#336699", position: [0, 0.5, 0] });
 assert.match(await must("set_image", { name: "caixa", path: cor }), /cor\.png \(128x128\) como cor.*1 peça/);
-assert.match(await must("describe_scene"), /imagem em cor 128x128 \(inteira em cada lado\)/);
+assert.match(await must("describe_scene", { levels: 99 }), /imagem em cor 128x128 \(inteira em cada lado\)/);
 await must("add_shape", { name: "chao", shape: { type: "plane", width: 4, depth: 2 }, position: [0, 0, 2] });
 await must("set_image", { name: "chao", path: cor, size: 0.5, rotation: 30 });
 await must("add_shape", { name: "bola", shape: { type: "box" }, position: [1.5, 0.5, 0] });
@@ -62,10 +62,10 @@ await shoot("imagem-editada", { views: ["front", "iso"], width: 700, height: 500
 
 const project = join(dir, "p.creator");
 await must("save_project", { path: project });
-const before = await must("describe_scene");
+const before = await must("describe_scene", { levels: 99 });
 await must("new_project");
 await must("open_project", { path: project });
-assert.equal(await must("describe_scene"), before);
+assert.equal(await must("describe_scene", { levels: 99 }), before);
 assert.equal(Object.keys(JSON.parse(await readFile(project, "utf8")).pictures).length, 4);
 await must("export_glb", { path: resolve("out/imagens-leve.glb"), light: true });
 await validate(resolve("out/imagens-leve.glb"));

@@ -1277,14 +1277,20 @@ export function describePose(animation: string, time: number, target?: string): 
   posed.updateMatrixWorld(true);
   const lines = [`Pose de "${animation}" em ${fmt(Math.min(time, clip.duration))}s (limites no mundo, em metros):`];
   const all = new THREE.Box3();
+  // Sem target, só o que a animação mexe: a casa e a floresta em volta não mudam com a pose.
+  const moving = new Set<THREE.Object3D>();
+  if (!target) for (const t of clip.tracks) posed.getObjectByName(trackParts(t.name).node)?.traverse((o) => void moving.add(o));
+  const still = (o: THREE.Mesh) => !target && moving.size > 0 && !moving.has(o) && !(o instanceof THREE.SkinnedMesh && o.skeleton.bones.some((b) => moving.has(b)));
+  let left = 0;
   posed.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || (target && !only.has(o.name))) return;
+    if (still(o)) return void left++;
     // precise=true passa cada vértice pelos ossos, então a caixa segue a pose.
     const box = new THREE.Box3().expandByObject(o, true);
     all.union(box);
     lines.push(`- ${o.name}: de ${v3(box.min)} a ${v3(box.max)}`);
   });
-  lines.push("", `Ponto mais baixo: y = ${fmt(all.min.y)}. Ponto mais alto: y = ${fmt(all.max.y)}.`);
+  lines.push("", `Ponto mais baixo: y = ${fmt(all.min.y)}. Ponto mais alto: y = ${fmt(all.max.y)}.${left ? ` Fora da lista: ${left} ${left === 1 ? "peça parada" : "peças paradas"}.` : ""}`);
   return lines.join("\n");
 }
 
@@ -1504,26 +1510,43 @@ function compact(geo: THREE.BufferGeometry, index: number[]): THREE.BufferGeomet
   return out.setIndex(next);
 }
 
-const fmt = (n: number) => Number(n.toFixed(3));
-const v3 = (v: THREE.Vector3 | THREE.Euler, f = (n: number) => n) => `[${fmt(f(v.x))}, ${fmt(f(v.y))}, ${fmt(f(v.z))}]`;
+export const fmt = (n: number) => Number(n.toFixed(3));
+export const v3 = (v: THREE.Vector3 | THREE.Euler, f = (n: number) => n) => `[${fmt(f(v.x))}, ${fmt(f(v.y))}, ${fmt(f(v.z))}]`;
 
 // Caixa no mundo medida vértice por vértice: a rápida cresce quando a peça está girada.
-function worldBox(obj: THREE.Object3D): THREE.Box3 {
+export function worldBox(obj: THREE.Object3D): THREE.Box3 {
   return asShown(obj, () => withShapes(obj, () => new THREE.Box3().setFromObject(obj, true)));
 }
 
-function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): string[] {
-  const pad = "  ".repeat(depth);
+export function kindOf(obj: THREE.Object3D): string {
   const light = lightOf(obj);
-  const kind = light ? lightLabels[light.type] : obj instanceof THREE.Bone ? "osso" : obj instanceof THREE.Mesh ? (obj.userData.shape === "mesh" ? `malha editada de ${obj.userData.base ?? "forma"}` : obj.userData.shape ?? "mesh") : "grupo";
-  const parts = [`${pad}- ${obj.name} (${kind}) pos ${v3(obj.position)}`];
+  return light ? lightLabels[light.type] : obj instanceof THREE.Bone ? "osso" : obj instanceof THREE.Mesh ? (obj.userData.shape === "mesh" ? `malha editada de ${obj.userData.base ?? "forma"}` : obj.userData.shape ?? "mesh") : "grupo";
+}
+
+export function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity, box = worldBox(obj)): string[] {
+  const parts = [`${"  ".repeat(depth)}- ${obj.name} (${kindOf(obj)}) pos ${v3(obj.position)}`];
   if (obj.rotation.x || obj.rotation.y || obj.rotation.z) parts.push(`rot ${v3(obj.rotation, rad)}°`);
   if ([obj.scale.x, obj.scale.y, obj.scale.z].some((n) => fmt(n) !== 1)) parts.push(`escala ${v3(obj.scale)}`);
-  const box = worldBox(obj);
-  if (!box.isEmpty()) {
-    const size = box.getSize(new THREE.Vector3());
-    parts.push(`tamanho ${v3(size)} de ${v3(box.min)} a ${v3(box.max)}`);
+  if (!box.isEmpty()) parts.push(limits(box));
+  parts.push(...traits(obj));
+  if (obj instanceof THREE.Mesh) parts.push(trianglesText(shownTriangles(obj)));
+  const lines = [parts.join(", ")];
+  if (levels <= 0) {
+    if (obj.children.length) lines[0] += `, ${obj.children.length} dentro`;
+    return lines;
   }
+  for (const child of obj.children) lines.push(...describeOne(child, depth + 1, levels - 1));
+  return lines;
+}
+
+export const limits = (box: THREE.Box3) => `tamanho ${v3(box.getSize(new THREE.Vector3()))} de ${v3(box.min)} a ${v3(box.max)}`;
+export const trianglesText = (n: number) => `${Math.round(n).toLocaleString("pt-BR")} triângulos`;
+export const shownTriangles = (m: THREE.Mesh) => ops.triangleCount(shownGeometry(m));
+
+// O que a peça é, sem lugar nem medidas.
+export function traits(obj: THREE.Object3D): string[] {
+  const parts: string[] = [];
+  const light = lightOf(obj);
   if (light) parts.push(describeLight(light));
   const hit = collisionOf(obj);
   if (hit) parts.push(`colisão ${hit.shape}`);
@@ -1565,19 +1588,11 @@ function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): str
       const notes = hasMods(obj) ? resultOf(obj).notes : [];
       parts.push(`modificadores: ${mods.map((m, i) => `${i + 1}. ${modText(m)}`).join("; ")}${notes.length ? ` (atenção: ${notesText(notes, mods)})` : ""}`);
     }
-    parts.push(`${Math.round(ops.triangleCount(shownGeometry(obj))).toLocaleString("pt-BR")} triângulos`);
   }
-  const lines = [parts.join(", ")];
-  if (levels <= 0) {
-    if (obj.children.length) lines[0] += `, ${obj.children.length} dentro`;
-    return lines;
-  }
-  for (const child of obj.children) lines.push(...describeOne(child, depth + 1, levels - 1));
-  return lines;
+  return parts;
 }
 
-function sceneTotals(): string {
-  const all = worldBox(scene);
+export function sceneTotals(all = worldBox(scene)): string {
   let pieces = 0;
   let tris = 0;
   scene.traverse((o) => {
@@ -1590,11 +1605,35 @@ function sceneTotals(): string {
   return `Cena inteira: ${count}, tamanho ${v3(all.getSize(new THREE.Vector3()))} (m), de ${v3(all.min)} a ${v3(all.max)}. Tamanhos e limites no espaço do mundo.`;
 }
 
-// Resposta das ferramentas que mudam um objeto: só ele e o total. A lista inteira a cada chamada
-// custava centenas de milhares de caracteres pra IA numa cena de 70 peças.
-export function describeChange(name: string): string {
+// Resposta das ferramentas que mudam um objeto: só o que a IA não tinha como saber, que é a medida pronta no mundo.
+// sent = o que ela mandou na chamada, e não precisa voltar.
+export function describeChange(name: string, sent: { position?: number[]; rotation?: number[] } = {}, added = false): string {
   scene.updateMatrixWorld(true);
-  return `${describeOne(find(name), 0, 0)[0]}\n${sceneTotals()}`;
+  const obj = find(name);
+  const same = (v: THREE.Vector3 | THREE.Euler, asked: number[] | undefined, f = (n: number) => n) => [v.x, v.y, v.z].every((n, i) => Math.abs(f(n) - (asked?.[i] ?? 0)) < 1e-3);
+  const parts: string[] = [];
+  if (!same(obj.position, sent.position)) parts.push(`pos ${v3(obj.position)}`);
+  if (!same(obj.rotation, sent.rotation, rad)) parts.push(`rot ${v3(obj.rotation, rad)}°`);
+  const box = worldBox(obj);
+  if (!box.isEmpty()) parts.push(limits(box));
+  const light = lightOf(obj);
+  if (light) parts.push(describeLight(light));
+  let own = 0;
+  let pieces = 0;
+  obj.traverse((o) => o instanceof THREE.Mesh && (pieces++, (own += shownTriangles(o))));
+  if (pieces) parts.push(pieces > 1 ? `${pieces} peças com ${trianglesText(own)}` : trianglesText(own));
+  // O total da cena só interessa quando entrou peça nova.
+  let all = 0;
+  if (added) scene.traverse((o) => o instanceof THREE.Mesh && (all += shownTriangles(o)));
+  if (all > own) parts.push(`cena com ${trianglesText(all)}`);
+  return parts.length ? `${parts.join(", ")}.` : "";
+}
+
+export function boxText(names?: string[]): string {
+  scene.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  for (const o of names ? names.map(find) : [scene]) box.union(worldBox(o));
+  return box.isEmpty() ? "sem malha" : limits(box);
 }
 
 export function describeScene(target?: string, levels = Infinity): string {

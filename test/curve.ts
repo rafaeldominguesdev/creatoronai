@@ -55,7 +55,7 @@ await must("delete_object", { name: "fio" });
 await mustFail("repeat_on_curve", { name: "corrente", count: 5 }, "apagada");
 await mustFail("repeat_on_curve", { name: "chifre", curve: "poste" }, "não é uma curva");
 await mustFail("repeat_on_curve", { name: "chifre", curve: "cabo", spacing: 0.0001 }, "limite");
-assert.match(await must("describe_scene", {}), /chifre \(curve\).*4 pontos \(smooth\)/);
+assert.match(await must("describe_scene", { levels: 99 }), /chifre \(curve\).*4 pontos \(smooth\)/);
 await shoot("curvas", { views: ["iso", "front"], width: 1024, height: 700 });
 
 const dir = tmpdir();

@@ -14,8 +14,8 @@ const { client, call, must, mustFail } = await connect();
 await must("add_group", { name: "bau" });
 for (let i = 0; i < 12; i++) await must("add_shape", { name: `tabua_${i}`, parent: "bau", shape: { type: "box", width: 1, height: 0.1, depth: 0.03 }, position: [0, 0.05 + i * 0.1, 0] });
 const added = await must("add_shape", { name: "rebite", parent: "bau", shape: { type: "sphere", radius: 0.02 }, position: [0, 0.5, 0.03] });
-assert.match(added, /^"rebite" criado\.\n- rebite \(sphere\).*tamanho/);
-assert.match(added, /Cena inteira: 13 peças, [\d.]+ triângulos, tamanho \[1, 1\.2,/);
+assert.match(added, /^"rebite" criado: tamanho \[0\.04, 0\.04, 0\.04\] de \[-0\.02, 0\.48, 0\.01\]/);
+assert.match(added, /224 triângulos, cena com 368 triângulos/);
 assert.doesNotMatch(added, /tabua_/, "as outras peças não voltam na resposta");
 for (const [tool, args] of [
   ["update_object", { name: "rebite", position: [0.1, 0.5, 0.03] }],
@@ -33,7 +33,7 @@ assert.doesNotMatch(only, /outro/);
 await mustFail("describe_scene", { target: "nada" }, "Não existe objeto");
 
 // Modelo da biblioteca já responde com o tamanho.
-assert.match(await must("add_prefab", { kind: "pine", position: [3, 0, 0] }), /^Criado "pinheiro" \(Pinheiro\)\.\n- pinheiro \(grupo\).*tamanho \[/);
+assert.match(await must("add_prefab", { kind: "pine", position: [3, 0, 0] }), /^Criado "pinheiro" \(Pinheiro\): tamanho \[2\.069, 3\.1,/);
 
 // Sem janela aberta, pôr material inteligente não monta a cena: responde na hora.
 const t0 = Date.now();
@@ -49,7 +49,7 @@ assert.ok(existsSync(file));
 // Peça de um ponto a outro, sem a IA calcular ângulo.
 await must("clear_scene");
 const limits = (text: string, name: string) => {
-  const m = new RegExp(`- ${name} \\([^)]*\\).*de \\[([^\\]]+)\\] a \\[([^\\]]+)\\]`).exec(text)!;
+  const m = new RegExp(`(?:- ${name} \\([^)]*\\)|"${name}" [^:]*:).*de \\[([^\\]]+)\\] a \\[([^\\]]+)\\]`).exec(text)!;
   return [m[1], m[2]].map((p) => p.split(",").map(Number));
 };
 const near = (a: number, b: number, tol: number, msg: string) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} longe de ${b}`);
@@ -67,13 +67,13 @@ await must("clear_scene");
 await must("add_group", { name: "fogueira", position: [5, 0, 0] });
 await must("add_shape", { name: "pedra_0", parent: "fogueira", shape: { type: "box", width: 0.1, height: 0.1, depth: 0.2 }, position: [1, 0, 0] });
 const ring = await must("duplicate_object", { name: "pedra_0", count: 7, turn: 45 });
-assert.match(ring, /^7 cópia\(s\) de "pedra_0": pedra_1, .*pedra_7/);
-const wheel = await must("describe_scene");
+assert.match(ring, /^7 cópia\(s\) de "pedra_0": pedra_1 a pedra_7\./);
+const wheel = await must("describe_scene", { levels: 99 });
 assert.match(wheel, /pedra_4 \(box\) pos \[-1, 0, 0\]/);
 assert.match(wheel, /pedra_2 \(box\) pos \[0, 0, -1\]/);
 await must("add_shape", { name: "poste", shape: { type: "box", width: 0.1, height: 1, depth: 0.1 }, position: [0, 0.5, 3] });
 await must("duplicate_object", { name: "poste", count: 3, step: [0.5, 0, 0] });
-assert.match(await must("describe_scene"), /poste_3 \(box\) pos \[1\.5, 0\.5, 3\]/);
+assert.match(await must("describe_scene", { levels: 99 }), /poste_3 \(box\) pos \[1\.5, 0\.5, 3\]/);
 await mustFail("duplicate_object", { name: "poste", count: 3 }, "diga o espaçamento");
 
 // A cópia de um grupo troca o nome do grupo no começo dos nomes de dentro.
@@ -86,16 +86,16 @@ assert.match(await must("describe_scene", { target: "tronco_2" }), /- tronco_2_c
 await must("clear_scene");
 await must("add_prefab", { kind: "terrain", seed: 3 });
 await must("add_shape", { name: "marco", shape: { type: "box", width: 0.02, height: 1, depth: 0.02 }, position: [2, 9, 2], rest_on: "terreno" });
-const ground = limits(await must("describe_scene"), "marco")[0][1];
+const ground = limits(await must("describe_scene", { levels: 99 }), "marco")[0][1];
 const pine = await must("add_prefab", { kind: "pine", position: [2, 50, 2], rest_on: "terreno" });
 near(limits(pine, "pinheiro")[0][1], ground, 0.02, "base do pinheiro");
 assert.ok(ground < 1 && ground > -1);
-const before = await must("describe_scene");
+const before = await must("describe_scene", { levels: 99 });
 await mustFail("add_prefab", { kind: "pine", position: [40, 0, 0], rest_on: "terreno" }, "não passa por ali");
 await mustFail("update_object", { name: "marco", position: [40, 0, 0], rest_on: "terreno" }, "não passa por ali");
-assert.equal(await must("describe_scene"), before, "erro no meio volta a cena");
+assert.equal(await must("describe_scene", { levels: 99 }), before, "erro no meio volta a cena");
 await must("undo");
-assert.doesNotMatch(await must("describe_scene"), /pinheiro/, "o erro não estraga o desfazer");
+assert.doesNotMatch(await must("describe_scene", { levels: 99 }), /pinheiro/, "o erro não estraga o desfazer");
 
 // Pedra da biblioteca encosta no chão em qualquer variação.
 await must("clear_scene");
@@ -103,9 +103,11 @@ for (let seed = 1; seed <= 4; seed++) near(limits(await must("add_prefab", { kin
 
 // Luz própria e transparência vão no .glb.
 await must("clear_scene");
-assert.match(await must("add_shape", { name: "chama", shape: { type: "cone" }, color: "#ff8800", emissive: "#ff6600" }), /luz própria #ff6600/);
+await must("add_shape", { name: "chama", shape: { type: "cone" }, color: "#ff8800", emissive: "#ff6600" });
+assert.match(await must("describe_scene", { target: "chama" }), /luz própria #ff6600/);
 await must("add_shape", { name: "vidro", shape: { type: "box" }, position: [2, 0, 0] });
-assert.match(await must("update_object", { name: "vidro", opacity: 0.4 }), /opacidade 0\.4/);
+await must("update_object", { name: "vidro", opacity: 0.4 });
+assert.match(await must("describe_scene", { target: "vidro" }), /opacidade 0\.4/);
 const glb = join(dir, "luz.glb");
 await must("export_glb", { path: glb });
 const { json } = await validate(glb);
@@ -163,7 +165,7 @@ assert.equal(a2.json.meshes.length, 3, "2 malhas da cerca e o vaso");
 // O validador conta cada malha uma vez; aqui conta cada vez que ela aparece.
 const drawn = (j: any) => j.nodes.filter((n: any) => n.mesh !== undefined).reduce((sum: number, n: any) => sum + j.meshes[n.mesh].primitives.reduce((t: number, p: any) => t + j.accessors[p.indices ?? p.attributes.POSITION].count / 3, 0), 0);
 assert.equal(drawn(a2.json), drawn(a1.json));
-assert.match(await must("describe_scene"), /t11/, "a cena no app continua com as peças");
+assert.match(await must("describe_scene", { levels: 99 }), /t11/, "a cena no app continua com as peças");
 // Faces escondidas: caixas iguais empilhadas perdem as 4 do encosto; a enterrada some; atrás de vidro nada some; a só encostada em parte fica.
 const caixa = (name: string, y: number, w: number, o: object = {}) => must("add_shape", { name, parent: "pilha", shape: { type: "box", width: w, height: 1, depth: w }, position: [0, y, 0], ...o });
 const conta = async () => {
@@ -192,7 +194,7 @@ assert.match(await must("remove_hidden_faces"), /14 faces escondidas tiradas: de
 assert.match(await must("remove_hidden_faces"), /Nada pra tirar/);
 await must("undo");
 await must("undo");
-assert.match(await must("describe_scene"), /36 triângulos/);
+assert.match(await must("describe_scene", { levels: 99 }), /36 triângulos/);
 
 // Várias peças de uma vez, inclusive dentro de grupo girado: andam o mesmo tanto no mundo, e a ordem e o lugar dos outros não mudam.
 await must("new_project", { discard: true });
@@ -205,18 +207,18 @@ await must("transform_objects", { names: ["p2", "p3"], move: [1, 0, 2] });
 assert.equal(await lugar("p2"), "[2.5, 0, 0.5]");
 assert.equal(await lugar("p3"), "[-1.5, 0, 1.5]");
 assert.equal(await lugar("p1"), "[1.5, 0, -0.5]");
-const antes = await must("describe_scene");
+const antes = await must("describe_scene", { levels: 99 });
 await must("duplicate_objects", { names: ["p1", "p3"], newName: "par" });
 await must("delete_objects", { names: ["par"] });
-assert.equal(await must("describe_scene"), antes, "copiar e apagar a cópia não mexe nos originais");
+assert.equal(await must("describe_scene", { levels: 99 }), antes, "copiar e apagar a cópia não mexe nos originais");
 await must("group_objects", { names: ["p1", "p3", "girado"], newName: "junto" });
 assert.equal(await lugar("p2"), "[2.5, 0, 0.5]", "agrupar não tira do lugar, e p1 vai dentro do grupo dele");
 await must("paint_objects", { names: ["junto"], color: "#00ff00" });
-assert.equal((await must("describe_scene")).match(/cor #00ff00/g)!.length, 3);
+assert.equal((await must("describe_scene", { levels: 99 })).match(/cor #00ff00/g)!.length, 3);
 await must("delete_objects", { names: ["p4", "p3"] });
-assert.doesNotMatch(await must("describe_scene"), /p3|p4/);
+assert.doesNotMatch(await must("describe_scene", { levels: 99 }), /p3|p4/);
 await mustFail("delete_objects", { names: ["p1", "nada"] }, "Não existe");
-assert.match(await must("describe_scene"), /p1/, "nome errado não apaga nada");
+assert.match(await must("describe_scene", { levels: 99 }), /p1/, "nome errado não apaga nada");
 await must("select_object", { names: ["p1", "p2"] });
 assert.equal(await must("get_selection"), "Selecionados (2): p1, p2");
 

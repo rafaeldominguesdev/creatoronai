@@ -8,18 +8,18 @@ const tris = (text: string, name: string) => Number(new RegExp(`- ${name.replace
 
 // Pedra: esfera low-poly, subdividida e com relevo.
 await must("add_shape", { name: "pedra", shape: { type: "sphere", radius: 0.5, segments: 10 }, color: "#8a8f96", roughness: 0.95, flat: true, position: [-1.4, 0.45, 0], scale: [1.3, 0.8, 1] });
-const before = tris(await must("describe_scene"), "pedra");
+const before = tris(await must("describe_scene", { levels: 99 }), "pedra");
 await must("subdivide", { name: "pedra", levels: 2, smooth: true });
-const after = tris(await must("describe_scene"), "pedra");
+const after = tris(await must("describe_scene", { levels: 99 }), "pedra");
 assert.ok(after >= before * 15, `subdividir 2x deveria multiplicar os triângulos (${before} -> ${after})`);
 await must("add_detail", { name: "pedra", amount: 0.08, frequency: 2.5, octaves: 5, seed: 7 });
-assert.match(await must("describe_scene"), /pedra \(malha editada de sphere\)/);
+assert.match(await must("describe_scene", { levels: 99 }), /pedra \(malha editada de sphere\)/);
 
 // Caixa com botão saindo em cima e buraco na frente.
 await must("add_shape", { name: "bloco", shape: { type: "box", width: 0.8, height: 0.6, depth: 0.8 }, color: "#c9a26b", roughness: 0.7, flat: true, position: [0, 0.3, 0] });
 const up = await must("extrude_faces", { name: "bloco", direction: [0, 1, 0], distance: 0.15, inset: 0.5 });
 assert.match(up, /2 face\(s\) de "bloco" puxadas pra fora 0.15 m/);
-const box = /bloco \(malha editada de box\).*tamanho \[([\d.]+), ([\d.]+), ([\d.]+)\]/.exec(await must("describe_scene"))!;
+const box = /bloco \(malha editada de box\).*tamanho \[([\d.]+), ([\d.]+), ([\d.]+)\]/.exec(await must("describe_scene", { levels: 99 }))!;
 assert.equal(Number(box[2]), 0.75, "o bloco deveria crescer 0.15 m pra cima");
 await must("extrude_faces", { name: "bloco", direction: [0, 0, 1], distance: -0.12, inset: 0.6 });
 await mustFail("extrude_faces", { name: "bloco", direction: [0, -1, 0], angle: 1, min: [5, 5, 5], max: [6, 6, 6], distance: 0.1 }, "Nenhuma face");
@@ -30,14 +30,14 @@ await must("add_shape", { name: "chao", shape: { type: "box", width: 2, height: 
 await must("subdivide", { name: "chao", levels: 3, smooth: false });
 const pulled = await must("deform_mesh", { name: "chao", center: [1.6, 0.05, 0], radius: 0.8, offset: [0, 0.5, 0] });
 assert.match(pulled, /vértices de "chao" puxados/);
-const hill = /chao \(malha editada de box\).*tamanho \[[\d.]+, ([\d.]+),/.exec(await must("describe_scene"))!;
+const hill = /chao \(malha editada de box\).*tamanho \[[\d.]+, ([\d.]+),/.exec(await must("describe_scene", { levels: 99 }))!;
 assert.ok(Number(hill[1]) > 0.5, `o morro deveria subir (altura ${hill[1]})`);
 await must("smooth_mesh", { name: "chao", iterations: 2 });
 
 // Simplificar e limite de polígonos.
-const big = tris(await must("describe_scene"), "pedra");
+const big = tris(await must("describe_scene", { levels: 99 }), "pedra");
 await must("simplify_mesh", { name: "pedra", ratio: 0.3 });
-const small = tris(await must("describe_scene"), "pedra");
+const small = tris(await must("describe_scene", { levels: 99 }), "pedra");
 assert.ok(small < big * 0.5, `simplificar deveria tirar polígonos (${big} -> ${small})`);
 await must("add_shape", { name: "densa", shape: { type: "sphere", radius: 0.1, segments: 128 }, position: [0, 3, 0] });
 await mustFail("subdivide", { name: "densa", levels: 5 }, "limite");
@@ -47,7 +47,7 @@ await must("delete_object", { name: "densa" });
 await must("undo");
 await must("undo");
 await must("undo");
-assert.equal(tris(await must("describe_scene"), "pedra"), big);
+assert.equal(tris(await must("describe_scene", { levels: 99 }), "pedra"), big);
 
 await shoot("malha", { views: ["iso", "front"], width: 640, height: 640 });
 const out = resolve("out/malha.glb");

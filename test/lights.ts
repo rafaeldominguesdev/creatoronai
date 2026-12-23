@@ -17,13 +17,13 @@ const dark = await photo();
 assert.notEqual(dark, day);
 await must("set_ambient", { night: false });
 assert.equal(await photo(), day, "voltar pro dia deixa a foto igual");
-assert.doesNotMatch(await must("describe_scene"), /Ambiente/);
+assert.doesNotMatch(await must("describe_scene", { levels: 99 }), /Ambiente/);
 
 // A luz não conta como peça, não muda a caixa de medidas nem o Otimizar.
-const totals = (await must("describe_scene")).match(/Cena inteira:.*/)![0];
+const totals = (await must("describe_scene", { levels: 99 })).match(/Cena inteira:.*/)![0];
 assert.match(await must("add_light", { type: "point", name: "lampada", position: [0, 9, 4] }), /^"lampada" criado/);
-assert.equal((await must("describe_scene")).match(/Cena inteira:.*/)![0], totals);
-assert.match(await must("describe_scene"), /- lampada \(ponto de luz\) pos \[0, 9, 4\], luz #ffb46b, força 12, alcance 12 m/);
+assert.equal((await must("describe_scene", { levels: 99 })).match(/Cena inteira:.*/)![0], totals);
+assert.match(await must("describe_scene", { levels: 99 }), /- lampada \(ponto de luz\) pos \[0, 9, 4\], luz #ffb46b, força 12, alcance 12 m/);
 assert.match(await must("remove_hidden_faces"), /^4 faces escondidas tiradas: de 24 pra 20/);
 await must("undo");
 
@@ -47,14 +47,14 @@ await mustFail("add_prefab", { kind: "tree", light: true }, "tocha");
 await must("set_ambient", { night: true });
 const path = resolve("out/luzes.creator");
 await must("save_project", { path });
-const kept = await must("describe_scene");
+const kept = await must("describe_scene", { levels: 99 });
 await must("new_project");
 await must("add_shape", { name: "x", shape: { type: "box" } });
-assert.doesNotMatch(await must("describe_scene"), /Ambiente/, "projeto novo começa de dia");
+assert.doesNotMatch(await must("describe_scene", { levels: 99 }), /Ambiente/, "projeto novo começa de dia");
 await must("undo");
-assert.equal(await must("describe_scene"), "A cena está vazia.");
+assert.equal(await must("describe_scene", { levels: 99 }), "A cena está vazia.");
 await must("open_project", { path });
-assert.equal(await must("describe_scene"), kept);
+assert.equal(await must("describe_scene", { levels: 99 }), kept);
 
 // Foto só do alvo: a luz de fora continua iluminando.
 await must("new_project");

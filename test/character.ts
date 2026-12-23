@@ -66,7 +66,7 @@ await must("add_animation", {
 await mustFail("add_animation", { name: "walk", duration: 1, tracks: [{ bone: "hips", keyframes: [{ time: 0, rotation: [0, 0, 0] }] }] }, "Já existe");
 await mustFail("add_animation", { name: "x", duration: 1, tracks: [{ bone: "hips", keyframes: [{ time: 2, rotation: [0, 0, 0] }] }] }, "fora da animação");
 
-const desc = await must("describe_scene");
+const desc = await must("describe_scene", { levels: 99 });
 assert.match(desc, /hips \(osso\)/);
 assert.match(desc, /perna_e \(box\).*presa no osso leg_l/);
 assert.match(desc, /walk: 1s, ossos leg_l, leg_r, shoulder_l, shoulder_r/);
@@ -106,11 +106,11 @@ console.log(`boneco: ${json.skins.length} skin(s), ${joints.length} ossos, anima
 
 // Renomear osso leva junto peças e animação; apagar osso tira as trilhas dele.
 await must("update_object", { name: "leg_l", newName: "thigh_l" });
-const renamed = await must("describe_scene");
+const renamed = await must("describe_scene", { levels: 99 });
 assert.match(renamed, /perna_e \(box\).*presa no osso thigh_l/);
 assert.match(renamed, /walk: 1s, ossos thigh_l, leg_r/);
 await must("delete_object", { name: "shoulder_r" });
-assert.match(await must("describe_scene"), /walk: 1s, ossos thigh_l, leg_r, shoulder_l\n|walk: 1s, ossos thigh_l, leg_r, shoulder_l$/m);
+assert.match(await must("describe_scene", { levels: 99 }), /walk: 1s, ossos thigh_l, leg_r, shoulder_l\n|walk: 1s, ossos thigh_l, leg_r, shoulder_l$/m);
 
 // Mexer na cena inteira com osso solto: a animação acompanha, e a cópia tem o próprio esqueleto.
 await must("new_project", { discard: true });
@@ -121,12 +121,12 @@ await must("add_animation", { name: "sobe", duration: 1, tracks: [{ bone: "raiz"
 await must("transform_objects", { move: [0, 0, 3], scale: 2, rotate: [0, 90, 0], pivot: [0, 0, 0] });
 const fim = await must("describe_scene", { animation: "sobe", time: 1 });
 assert.match(fim, /haste.*de \[-0\.2, 2, 0\.8\] a \[0\.2, 4, 1\.2\]/, fim);
-const rep = await must("describe_scene");
+const rep = await must("describe_scene", { levels: 99 });
 assert.match(rep, /haste.*de \[-0\.2, 0, 0\.8\] a \[0\.2, 2, 1\.2\]/, rep);
 await must("duplicate_objects", { newName: "outra" });
 const dupla = await must("describe_scene", { target: "outra" });
 assert.match(dupla, /presa no osso raiz_outra/, dupla);
-assert.doesNotMatch(await must("describe_scene"), /escolhidos/);
+assert.doesNotMatch(await must("describe_scene", { levels: 99 }), /escolhidos/);
 await mustFail("transform_objects", {}, "Diga o que mudar");
 await must("select_object", { name: "*" });
 assert.match(await must("get_selection"), /Tudo selecionado/);

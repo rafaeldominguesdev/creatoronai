@@ -7,12 +7,12 @@ import { png } from "./png.js";
 
 const app = await connect();
 const { client, must } = app;
-const clip = async (part: string) => new RegExp(`[\\w.|-]*${part}[\\w.|-]*`).exec(await must("describe_scene"))![0];
+const clip = async (part: string) => new RegExp(`[\\w.|-]*${part}[\\w.|-]*`).exec(await must("describe_scene", { levels: 99 }))![0];
 
 // Peça com modificador: colisão, versões de longe e raio-x olham o resultado, não a malha original.
 await must("add_shape", { name: "tabua", shape: { type: "box", width: 0.2, height: 1, depth: 0.05 } });
 await must("set_modifiers", { name: "tabua", modifiers: [{ type: "bevel" }, { type: "array", count: 10, offset: [0.3, 0, 0] }] });
-const text = await must("describe_scene");
+const text = await must("describe_scene", { levels: 99 });
 const tris = Number(/- tabua .*?([\d.]+) triângulos/.exec(text)![1].replace(".", ""));
 assert.ok(tris > 120, text);
 const weight = JSON.parse(await must("check_weight", { json: true }));
@@ -48,10 +48,10 @@ await must("unwrap_uv", { name: "haste", method: "auto" });
 await must("set_image", { name: "haste", path: resolve("out/juntos.png") });
 assert.match(await must("check_textures", { name: "haste" }), /haste/);
 // Entortada, a ponta sai do lugar da malha original: o adesivo tem que achar a curva.
-const seen = /- haste .*? de \[([^\]]+)\] a \[([^\]]+)\]/.exec(await must("describe_scene"))!;
+const seen = /- haste .*? de \[([^\]]+)\] a \[([^\]]+)\]/.exec(await must("describe_scene", { levels: 99 }))!;
 const [low, high] = [seen[1], seen[2]].map((t) => t.split(",").map(Number));
 await must("add_decal", { target: "haste", path: resolve("out/juntos.png"), at: [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, high[2]], size: 0.2, name: "selo" });
-assert.match(await must("describe_scene"), /selo/);
+assert.match(await must("describe_scene", { levels: 99 }), /selo/);
 assert.match(await must("bake_detail", { from: "haste", triangles: 100, size: 256, name: "haste_leve" }), /haste_leve/);
 await app.mustFail("bake_detail", { from: "haste_leve", to: "haste", size: 256 }, "tem modificadores");
 await app.shoot("juntos", { views: ["iso", "front"], width: 700, height: 600 });
@@ -78,7 +78,7 @@ for (const light of [false, true]) {
 assert.match(await must("set_modifiers", { name: "viva", modifiers: [{ type: "bend", angle: 60 }] }), /expressões/);
 await must("set_modifiers", { name: "viva", modifiers: [{ type: "decimate", ratio: 0.5 }] });
 await must("apply_modifiers", { name: "viva" });
-const width = async () => Number(/- viva .*?tamanho \[([\d.]+)/.exec(await must("describe_scene"))![1]);
+const width = async () => Number(/- viva .*?tamanho \[([\d.]+)/.exec(await must("describe_scene", { levels: 99 }))![1]);
 const calm = await width();
 await must("shape_key", { name: "viva", key: "incha", value: 1 });
 assert.ok((await width()) > calm + 0.2, "a forma continua valendo na malha simplificada");
@@ -89,7 +89,7 @@ await must("add_prefab", { kind: "person", name: "ana" });
 await must("export_model", { path: resolve("out/ana.fbx") });
 await must("new_project");
 await must("import_model", { path: resolve("out/ana.fbx"), name: "volta" });
-assert.match(await must("describe_scene"), /walk/);
+assert.match(await must("describe_scene", { levels: 99 }), /walk/);
 await app.shoot("volta-fbx", { views: ["front"], target: "volta", animation: await clip("walk"), time: 0.25, width: 500, height: 600 });
 
 // Curva, texto, fila e escultura com o resto.

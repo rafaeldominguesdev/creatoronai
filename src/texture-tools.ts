@@ -47,7 +47,7 @@ export function textureTools(define: Define, hooks: { work: Work }) {
       const pic = path ? await readImage(path) : null;
       const parts = setImage(root, pic?.id ?? null, { use, size, scale, rotation, offset, wrap, strength, greenDown: green_down, transparency });
       const what = pic ? `Imagem ${pic.label} (${pic.width}x${pic.height}) como ${imageLabels[use]}` : `Imagem de ${imageLabels[use]} ajustada`;
-      return `${what} em ${parts.length} peça(s) de "${name}".\n${describeChange(name)}`;
+      return `${what} em ${parts.length} peça(s) de "${name}".`;
     },
   );
 
@@ -71,7 +71,7 @@ export function textureTools(define: Define, hooks: { work: Work }) {
       if (name && freeName(name) !== name) throw new Error(`Já existe um objeto chamado "${name}"`);
       const pic = await readImage(path);
       const { mesh, on } = addDecal(root, { name: name ?? freeName("adesivo"), at, direction, width: size, aspect: pic.width / pic.height, rotation, picture: pic.id });
-      return `Criado "${mesh.name}" colado em "${on}" (${pic.label}, ${size} x ${Number((size / (pic.width / pic.height)).toPrecision(3))} m).\n${describeChange(mesh.name)}`;
+      return `Criado "${mesh.name}" colado em "${on}" (${pic.label}, ${size} x ${Number((size / (pic.width / pic.height)).toPrecision(3))} m): ${describeChange(mesh.name)}`;
     },
   );
 

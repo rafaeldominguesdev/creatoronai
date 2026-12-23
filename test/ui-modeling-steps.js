@@ -164,7 +164,7 @@
   $("#tx-text").value = "Pão de açúcar";
   $("#tx-text").dispatchEvent(new Event("change"));
   await wait(400);
-  check("escrever no painel muda o texto 3D", /escrito "Pão de açúcar"/.test(await text("describe_scene")), await text("describe_scene"));
+  check("escrever no painel muda o texto 3D", /escrito "Pão de açúcar"/.test(await text("describe_scene", { levels: 99 })), await text("describe_scene", { levels: 99 }));
   $("#tx-weight").value = "regular";
   $("#tx-weight").dispatchEvent(new Event("change"));
   await wait(400);

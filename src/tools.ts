@@ -21,6 +21,7 @@ import {
   clearScene,
   deleteAnimation,
   deleteObject,
+  boxText,
   describePose,
   describeChange,
   describeScene,
@@ -70,6 +71,7 @@ import { modsOf } from "./modifiers.js";
 import { registerOptimize } from "./optimize-tools.js";
 import { textureTools } from "./texture-tools.js";
 import { defineAnimationTools } from "./tools-anim.js";
+import { nameList, sceneState, summarizeScene, whatChanged } from "./summary.js";
 import * as THREE from "three";
 
 // Todas as ações do app moram aqui. A IA chama pelo MCP e a janela chama pelo invoke():
@@ -286,6 +288,11 @@ export function createToolbox(hooks: Hooks): Toolbox {
   );
 
   const entries = new Map<string, Entry>();
+  // Lugar e giro que a chamada não mexeu: não precisam voltar na resposta.
+  const asIs = (name: string) => {
+    const o = find(name);
+    return { position: o.position.toArray(), rotation: [o.rotation.x, o.rotation.y, o.rotation.z].map(THREE.MathUtils.radToDeg) };
+  };
   const agentField = z
     .string()
     .max(24)
@@ -313,6 +320,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
     try {
       const out = await entry.run(args);
       if (entry.kind === "change") followCurves();
+      // As contas da próxima chamada partem do lugar no mundo de cada peça.
+      if (entry.kind !== "read") scene.updateMatrixWorld(true);
       if (entry.kind !== "read") hooks.changed(source);
       hooks.activity({ source, agent: args.agent, tool: name, summary: summarize(name, args, out), ok: true, at: Date.now() });
       return { content: typeof out === "string" ? [{ type: "text", text: out }] : out };
@@ -379,7 +388,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       }
       addShape({ name: finalName, shape, material: { color, metalness, roughness, flat, emissive, opacity }, parent, position, rotation, scale });
       if (rest_on) restOn(finalName, rest_on);
-      return `"${finalName}" criado.\n${describeChange(finalName)}`;
+      return `"${finalName}" criado: ${describeChange(finalName, { position, rotation }, true)}`;
     },
   );
 
@@ -394,7 +403,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
     async ({ name, changes, flat }) => {
       await updateShape(name, changes, flat);
-      return `Medidas de "${name}" atualizadas.\n${describeChange(name)}`;
+      return `Medidas de "${name}" atualizadas: ${describeChange(name, asIs(name))}`;
     },
   );
 
@@ -905,7 +914,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       if (args.light) addLight({ type: "point", name: freeName(`${name}_luz`), parent: name, position: [0, 0.82, 0], color: "#ff9a4a", power: 8, range: 9 });
       if (args.face_to) faceTo(name, args.face_to as string | [number, number, number]);
       if (args.rest_on) restOn(name, args.rest_on);
-      return `Criado "${name}" (${prefabLabels[args.kind]}).\n${describeChange(name)}`;
+      return `Criado "${name}" (${prefabLabels[args.kind]}): ${describeChange(name, args, true)}`;
     },
   );
 
@@ -928,7 +937,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     { type: z.enum(["point", "spot", "sun"]), name: z.string().optional(), parent: z.string().optional().describe("Grupo pai, ex.: a fogueira, pra luz andar junto"), ...lightFields },
     ({ agent: _agent, ...args }: any) => {
       const name = addLight(args);
-      return `"${name}" criado.\n${describeChange(name)}`;
+      return `"${name}" criado: ${describeChange(name, args)}`;
     },
   );
 
@@ -939,7 +948,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     { name: z.string(), type: z.enum(["point", "spot", "sun"]).optional(), ...lightFields },
     ({ name, agent: _agent, ...args }: any) => {
       updateLight(name, args);
-      return `"${name}" atualizado.\n${describeChange(name)}`;
+      return `"${name}" atualizada: ${describeChange(name, args.position || args.rotation || args.point_to ? args : asIs(name))}`;
     },
   );
 
@@ -1029,7 +1038,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       const total = r.placed.reduce((n, p) => n + p.got, 0);
       const missing = r.placed.some((p) => p.got < p.wanted);
       const tip = missing ? ` Não coube tudo: ${r.why.slope > r.why.busy ? "o relevo é inclinado demais em boa parte da área (max_slope)" : "a área está cheia (aumente a área ou diminua spacing)"}.` : "";
-      return `"${r.name}" criado com ${total} ${total === 1 ? "item" : "itens"}: ${r.placed.map((p) => (p.got < p.wanted ? `${p.got} de ${p.wanted} ${p.label}` : `${p.got} ${p.label}`)).join(", ")}.${tip}\n${describeChange(r.name)}`;
+      return `"${r.name}" criado com ${total} ${total === 1 ? "item" : "itens"}: ${r.placed.map((p) => (p.got < p.wanted ? `${p.got} de ${p.wanted} ${p.label}` : `${p.got} ${p.label}`)).join(", ")}.${tip}\n${describeChange(r.name, {}, true)}`;
     },
   );
 
@@ -1057,7 +1066,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       const scaled = r.factor !== 1 ? ` O arquivo media ${was} m; o tamanho foi ajustado (x${Number(r.factor.toPrecision(3))}).` : "";
       if (r.shapes.length) parts.push(`formas ${r.shapes.slice(0, 12).join(", ")}${r.shapes.length > 12 ? ` e mais ${r.shapes.length - 12}` : ""}`);
       const notes = r.notes.length ? `\nAtenção: ${r.notes.join(". ")}.` : "";
-      return `Criado "${r.name}" (veio de fora): ${parts.join(", ")}.${scaled}${notes}\n${describeChange(r.name)}`;
+      return `Criado "${r.name}" (veio de fora): ${parts.join(", ")}.${scaled}${notes}\n${describeChange(r.name, { position }, true)}`;
     },
   );
 
@@ -1094,7 +1103,10 @@ export function createToolbox(hooks: Hooks): Toolbox {
       updateObject(args);
       if (args.face_to) faceTo(args.newName ?? args.name, args.face_to as string | [number, number, number]);
       if (args.rest_on) restOn(args.newName ?? args.name, args.rest_on);
-      return `"${args.newName ?? args.name}" atualizado.\n${describeChange(args.newName ?? args.name)}`;
+      const name = args.newName ?? args.name;
+      // Cor e nome não mudam medida: não há o que contar de volta.
+      const moved = args.position || args.rotation || args.scale || args.parent !== undefined || args.face_to || args.rest_on;
+      return moved ? `"${name}" atualizado: ${describeChange(name, args)}` : `"${name}" atualizado.`;
     },
   );
 
@@ -1124,13 +1136,13 @@ export function createToolbox(hooks: Hooks): Toolbox {
         repeatObject({ ...args, names });
         if (args.rest_on) for (const n of names) restOn(n, args.rest_on);
         const last = names[names.length - 1];
-        return `${names.length} cópia(s) de "${args.name}": ${names.join(", ")}. A última:\n${describeChange(last)}`;
+        return `${names.length} cópia(s) de "${args.name}": ${nameList(names, 40)}. A última: ${describeChange(last, {}, true)}`;
       }
       const newName = args.newName ?? freeName(args.name.replace(/\.\d{3}$/, ""));
       duplicateObject({ ...args, newName });
       const moves = copiedClips.list.length ? ` As animações vieram junto: ${copiedClips.list.join(", ")}.` : "";
       if (args.rest_on) restOn(newName, args.rest_on);
-      return `"${newName}" criado a partir de "${args.name}".${moves}\n${describeChange(newName)}`;
+      return `"${newName}" criado a partir de "${args.name}".${moves}\n${describeChange(newName, args, true)}`;
     },
   );
 
@@ -1157,7 +1169,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     async ({ name, mode, axis, at, keep, newName }) => {
       if (mode === "symmetric") {
         const r = await makeSymmetric({ name, axis, keep, at });
-        return `"${name}" ficou igual dos dois lados.${r.info}\n${describeChange(name)}`;
+        return `"${name}" ficou igual dos dois lados.${r.info}\n${describeChange(name, asIs(name))}`;
       }
       const r = mirrorCopy({ name, axis, at, newName });
       const notes = r.notes.map((n) => `${n}.\n`).join("");
@@ -1187,7 +1199,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       const missed = r.missed.length ? ` Não encostam nela e ficaram de fora: ${r.missed.join(", ")}.` : "";
       const split = r.parts > 1 ? ` A peça ficou em ${r.parts} pedaços soltos.` : "";
       const baked = r.baked ? ` Os modificadores de "${name}" foram aplicados antes.` : "";
-      return `${done}.${baked}${missed}${split}\n${describeChange(name)}`;
+      return `${done}.${baked}${missed}${split}\n${describeChange(name, asIs(name))}`;
     },
   );
 
@@ -1205,7 +1217,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       "Ex.: viga torcida em fila: [{type:'bevel',width:0.01},{type:'twist',angle:180},{type:'array',count:5,offset:[0.5,0,0]}]. " +
       "update_shape e edit_mesh continuam mexendo na malha de origem, e o efeito se refaz. Pinte com paint_strokes por último: a tinta fica no lugar onde foi posta.",
     { name: z.string().describe("Peça (não grupo)"), modifiers: modifierList },
-    async ({ name, modifiers }) => `${await setModifiers(name, modifiers)}\n${describeChange(name)}`,
+    async ({ name, modifiers }) => `${await setModifiers(name, modifiers)}\n${describeChange(name, asIs(name))}`,
   );
 
   define(
@@ -1213,7 +1225,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "change",
     "Transforma o resultado dos modificadores em malha de verdade, pra editar as partes novas com edit_mesh. A peça perde as medidas de forma. Não precisa aplicar pra exportar. Num grupo, vale pra todas as peças dentro.",
     { name: z.string(), up_to: z.number().int().min(1).optional().describe("Só até este número da lista; os de baixo continuam como modificadores") },
-    async ({ name, up_to }) => `${await applyAll(name, up_to)}\n${describeChange(name)}`,
+    async ({ name, up_to }) => applyAll(name, up_to),
   );
 
   define("delete_object", "change", "Apaga um objeto ou grupo, com tudo que estiver dentro.", { name: z.string() }, ({ name }) => {
@@ -1239,7 +1251,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     (args) => {
       if (!args.move && !args.rotate && args.scale === undefined) throw new Error("Diga o que mudar: move, rotate ou scale");
       const n = transformMany(args);
-      return `${args.names ? plural(n) : "Cena inteira"} no lugar novo.\n${describeScene(undefined, 0)}`;
+      return `${args.names ? plural(n) : "Cena inteira"} no lugar novo: ${boxText(args.names)}.`;
     },
   );
 
@@ -1358,7 +1370,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     (args) => {
       const name = args.name ?? freeName("osso").replace(".", "_");
       addBone({ ...args, name });
-      return `Osso "${name}" criado.\n${describeChange(name)}`;
+      return `Osso "${name}" criado.`;
     },
   );
 
@@ -1368,7 +1380,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "Prende uma peça (ou todas as peças de um grupo) num osso: quando o osso gira, a peça vai junto. A peça não sai do lugar. " +
       "Cada peça segue um osso só (peça rígida, bom pra low-poly). Pra malha contínua que dobra, use bind_skin.",
     { target: z.string().describe("Peça ou grupo"), bone: z.string() },
-    ({ target, bone }) => `Presas no osso "${bone}": ${bindToBone(target, bone).join(", ")}`,
+    ({ target, bone }) => `Presas no osso "${bone}": ${nameList(bindToBone(target, bone))}`,
   );
 
   define(
@@ -1385,9 +1397,9 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
     ({ target, bone, softness }) => {
       const r = bindSkin(target, bone, softness);
-      const kept = r.kept.length ? ` Já presas num osso só, ficaram como estão: ${r.kept.join(", ")}.` : "";
+      const kept = r.kept.length ? ` Já presas num osso só, ficaram como estão: ${nameList(r.kept)}.` : "";
       const weak = r.weak.length ? ` Poucos pontos pra dobrar bem: ${r.weak.join(", ")} (use subdivide com smooth false antes).` : "";
-      return `Pele presa no esqueleto "${r.root}": ${r.bound.join(", ")}.${kept}${weak}`;
+      return `Pele presa no esqueleto "${r.root}": ${nameList(r.bound)}.${kept}${weak}`;
     },
   );
 
@@ -1447,9 +1459,15 @@ export function createToolbox(hooks: Hooks): Toolbox {
 
   defineAnimationTools(define, keyframe.shape);
 
-  define("undo", "history", "Desfaz a última mudança na cena, seja sua ou da pessoa na janela.", {}, () => `Desfeito: ${undo()}\n\n${describeScene()}`);
+  define("undo", "history", "Desfaz a última mudança na cena, seja sua ou da pessoa na janela.", {}, () => {
+    const before = sceneState();
+    return `Desfeito: ${undo()}. ${whatChanged(before)}`.trim();
+  });
 
-  define("redo", "history", "Refaz a última mudança desfeita.", {}, () => `Refeito: ${redo()}\n\n${describeScene()}`);
+  define("redo", "history", "Refaz a última mudança desfeita.", {}, () => {
+    const before = sceneState();
+    return `Refeito: ${redo()}. ${whatChanged(before)}`.trim();
+  });
 
   define("get_selection", "read", "Diz qual objeto a pessoa selecionou na janela (ou nenhum).", {}, () => {
     const sel = hooks.getSelection();
@@ -1490,7 +1508,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       animation: z.string().optional(),
       time: z.number().min(0).default(0),
     },
-    ({ target, levels, animation, time }) => (animation ? describePose(animation, time, target) : describeScene(target, levels)),
+    ({ target, levels, animation, time }) => (animation ? describePose(animation, time, target) : target || levels !== undefined ? describeScene(target, levels) : summarizeScene(hooks.getSelection())),
   );
 
   define(

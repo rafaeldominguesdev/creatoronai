@@ -23,7 +23,7 @@ assert.equal(cap.length, 1, "a tampa fica selecionada");
 out = await must("edit_mesh", { name: "cubo", op: "scale", faces: cap, factor: [0.5, 1, 0.5] });
 mesh = await must("get_mesh", { name: "cubo" });
 assert.deepEqual(counts(mesh), { v: 12, e: 20, f: 10, q: 10 });
-assert.match(await must("describe_scene"), /cubo \(malha editada de box\).*tamanho \[1, 1\.5, 1\]/);
+assert.match(await must("describe_scene", { levels: 99 }), /cubo \(malha editada de box\).*tamanho \[1, 1\.5, 1\]/);
 
 // Inserir na tampa e afundar: um buraco quadrado.
 top = faceUp(mesh);
@@ -65,7 +65,7 @@ const sides = await must("get_mesh", { name: "pilar", direction: [0, 1, 0], angl
 const sideFaces = [...sides.matchAll(/f(\d+) \[[^\]]+\] centro \([^)]*\) normal \(([-\d.]+), ([-\d.]+), ([-\d.]+)\)/g)].filter((m) => Math.abs(Number(m[3])) < 0.01).map((m) => Number(m[1]));
 assert.equal(sideFaces.length, 12, "12 faces na lateral do cilindro");
 await must("edit_mesh", { name: "pilar", op: "extrude", faces: sideFaces, distance: 0.1, along_normals: true });
-const pilar = /pilar \(malha editada de cylinder\).*tamanho \[([\d.]+), [\d.]+, ([\d.]+)\]/.exec(await must("describe_scene"))!;
+const pilar = /pilar \(malha editada de cylinder\).*tamanho \[([\d.]+), [\d.]+, ([\d.]+)\]/.exec(await must("describe_scene", { levels: 99 }))!;
 assert.ok(Math.abs(Number(pilar[1]) - 0.8) < 0.01 && Math.abs(Number(pilar[2]) - Number(pilar[1])) < 0.01, `cilindro cresce por igual (${pilar[1]} x ${pilar[2]})`);
 
 // Chanfro em todas as arestas de cima de uma caixa.
@@ -84,7 +84,7 @@ assert.equal(dado.f, 26, "chanfro em todas as arestas: 6 faces + 12 faixas + 8 c
 await must("add_shape", { name: "rosto", shape: { type: "sphere", radius: 0.4, segments: 16 }, position: [0, 0.5, 2], flat: false });
 await must("deform_mesh", { name: "rosto", center: [0.3, 0.5, 2.25], radius: 0.25, offset: [0.12, 0, 0.1] });
 await must("edit_mesh", { name: "rosto", op: "mirror", axis: "x", keep: "+" });
-const rosto = /rosto \(malha editada de sphere\).*de \[([-\d.]+), [-\d.]+, [-\d.]+\] a \[([-\d.]+),/.exec(await must("describe_scene"))!;
+const rosto = /rosto \(malha editada de sphere\).*de \[([-\d.]+), [-\d.]+, [-\d.]+\] a \[([-\d.]+),/.exec(await must("describe_scene", { levels: 99 }))!;
 assert.ok(Math.abs(Number(rosto[1]) + Number(rosto[2])) < 0.002, `espelhado fica simétrico (${rosto[1]} a ${rosto[2]})`);
 
 // Subdividir só uma face, apagar, juntar, preencher, virar.

@@ -32,7 +32,7 @@ for (let i = 1; i <= 16; i++) arch.push([0.5 * Math.cos((i / 16) * Math.PI), 0.8
 await must("add_shape", { name: "vao_arco", parent: "furos", shape: { type: "extrude", points: arch, depth: 0.6 }, position: [1.5, 0.9, 0] });
 let out = await must("combine", { name: "parede", with: "furos" });
 assert.match(out, /"parede" furada com "vao_porta", "vao_janela", "vao_arco"/);
-assert.doesNotMatch(await must("describe_scene"), /vao_|furos/, "as peças que furam somem");
+assert.doesNotMatch(await must("describe_scene", { levels: 99 }), /vao_|furos/, "as peças que furam somem");
 await check("parede", (15 - 0.9 * 2.1 - 0.64 - (0.8 + poly(32, 0.5) / 2)) * 0.2, "parede");
 // 6 lados (o de baixo em 2 por causa da porta) + 3 da porta + 4 da janela + 19 do arco.
 assert.equal(await faces("parede"), 7 + 3 + 4 + 19, "faces planas grandes, sem triângulos soltos");
@@ -70,7 +70,7 @@ for (const [i, position] of spots.entries()) {
 await must("combine", { name: "dado", with: dots, keep: true });
 let s = solid(await piece("dado"));
 assert.ok(s.closed && s.volume < 1 - 6 * 0.0033 && s.volume > 1 - 6 * 0.0037, `dado: ${s.volume}`);
-assert.match(await must("describe_scene"), /bola_5/, "keep deixa as peças");
+assert.match(await must("describe_scene", { levels: 99 }), /bola_5/, "keep deixa as peças");
 for (const n of dots) await must("delete_object", { name: n });
 
 // Juntar: caixas encostadas viram uma só, mesmo quando uma só encosta na outra que também vai entrar.
@@ -94,7 +94,7 @@ await mustFail("combine", { name: "longe", with: "piso" }, "peça aberta");
 await mustFail("combine", { name: "longe", with: "gigante" }, "Não sobraria nada");
 await mustFail("combine", { name: "longe", with: "longe" }, "ela mesma");
 await mustFail("combine", { name: "torto", with: "longe" }, "é um grupo");
-assert.match(await must("describe_scene"), /longe \(box\)/);
+assert.match(await must("describe_scene", { levels: 99 }), /longe \(box\)/);
 for (const n of ["longe", "piso", "gigante"]) await must("delete_object", { name: n });
 
 // O modo de edição continua valendo em cima do resultado: chanfro na borda da janela, corte, extrusão, simetria.

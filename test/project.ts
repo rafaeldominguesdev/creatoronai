@@ -23,7 +23,7 @@ await app.must("add_bone", { name: "pescoco", parent: "robo", position: [0, 1.4,
 await app.must("bind_to_bone", { target: "cabeca", bone: "pescoco" });
 await app.must("add_animation", { name: "olhar", duration: 1, tracks: [{ bone: "pescoco", keyframes: [{ time: 0, rotation: [0, -30, 0] }, { time: 1, rotation: [0, 30, 0] }] }] });
 assert.match(await app.must("get_project"), /com alterações não salvas/);
-const before = await app.must("describe_scene");
+const before = await app.must("describe_scene", { levels: 99 });
 
 await app.mustFail("save_project", { path: "relativo.creator" }, "caminho absoluto");
 const saved = await app.must("save_project", { path: join(dir, "robo") });
@@ -41,17 +41,17 @@ assert.match(await app.must("save_project"), /robo\.creator/);
 
 await app.must("new_project");
 assert.match(await app.must("get_project"), /"Sem título" \(sem arquivo\), nada salvo ainda/);
-assert.doesNotMatch(await app.must("describe_scene"), /corpo/);
+assert.doesNotMatch(await app.must("describe_scene", { levels: 99 }), /corpo/);
 
 assert.match(await app.must("open_project", { path: join(dir, "robo.creator") }), /Projeto aberto: .*robo\.creator \(\d+ peças, 1 animação/);
-assert.equal(await app.must("describe_scene"), before, "a cena aberta tem que ser igual à salva");
+assert.equal(await app.must("describe_scene", { levels: 99 }), before, "a cena aberta tem que ser igual à salva");
 assert.match(await app.must("get_project"), /tudo salvo/);
 
 // Desfazer o abrir volta pra cena anterior (vazia).
 await app.must("undo");
-assert.doesNotMatch(await app.must("describe_scene"), /corpo/);
+assert.doesNotMatch(await app.must("describe_scene", { levels: 99 }), /corpo/);
 await app.must("redo");
-assert.match(await app.must("describe_scene"), /corpo/);
+assert.match(await app.must("describe_scene", { levels: 99 }), /corpo/);
 
 await app.mustFail("open_project", { path: join(dir, "nao-existe.creator") }, "não encontrado");
 await writeFile(join(dir, "estragado.creator"), "{ nada disso");
@@ -71,7 +71,7 @@ const other = await connect();
 await other.must("add_shape", { name: "da_outra", shape: { type: "box" } });
 await new Promise((r) => setTimeout(r, process.env.CI ? 9000 : 2600));
 assert.match(await app.must("recover_last_scene"), /Cena recuperada \(\d+ peças\)/);
-assert.match(await app.must("describe_scene"), /nao_salvo/);
+assert.match(await app.must("describe_scene", { levels: 99 }), /nao_salvo/);
 assert.match(await app.must("get_project"), /"Sem título" \(sem arquivo\), com alterações não salvas/);
 // Recuperou: não oferece a mesma cópia de novo. A da outra sessão só vale depois que ela fechar.
 await app.mustFail("recover_last_scene", {}, "Não há cena");
