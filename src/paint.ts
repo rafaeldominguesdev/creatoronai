@@ -164,6 +164,8 @@ export function applyPaint(out: THREE.Object3D) {
     cache.set(key, hit);
     if (cache.size > 48) cache.delete(cache.keys().next().value!);
     const next = m.clone();
+    // Código fixo: sem mudança na peça, o material não volta pra janela.
+    Object.assign(next, { uuid: o.uuid });
     next.userData = { ...m.userData, painted: { color: `#${m.color.getHexString()}`, roughness: m.roughness, metalness: m.metalness } };
     o.geometry = hit.geometry;
     o.material = next;

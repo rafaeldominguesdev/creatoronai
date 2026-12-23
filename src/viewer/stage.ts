@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { receiveScene } from "../changes.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
 export type Vec3 = [number, number, number];
@@ -218,7 +219,7 @@ export function makeStage(renderer: THREE.WebGLRenderer): Stage {
 // Troca o conteúdo e devolve as animações que vieram junto.
 export function loadInto(content: THREE.Group, data: unknown): THREE.AnimationClip[] {
   for (const child of [...content.children]) child.removeFromParent();
-  const loaded = loader.parse(data as any);
+  const loaded = loader.parse(receiveScene(data));
   for (const child of [...loaded.children]) content.add(child);
   content.traverse((o) => {
     if (o instanceof THREE.Mesh) {

@@ -4,8 +4,10 @@ import { dirname, resolve } from "node:path";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as ops from "./meshops.js";
-import { plainGeometries, seedGeometryJson } from "./geomcache.js";
+import { plainGeometries } from "./geomcache.js";
+import { putBack, sceneJson, takeShot, type Shot } from "./history.js";
 import { buildLights, describeAmbient, describeLight, lightLabels, lightOf } from "./lights.js";
+import { exactBox } from "./boxes.js";
 import { visibleFaces } from "./hidden.js";
 import { skinWeights, type SkinRef, type SkinWeights } from "./skin.js";
 import * as topo from "./topology.js";
@@ -447,38 +449,26 @@ export function getShape(name: string): { spec: ShapeSpec; flat: boolean } | nul
   return obj.userData.spec ? { spec: obj.userData.spec, flat: Boolean(obj.userData.flat) } : null;
 }
 
-// Histórico pra desfazer: a cena inteira e as animações, antes de cada mudança.
-interface Snapshot {
+// Histórico pra desfazer: uma foto da cena e das animações antes de cada mudança (history.ts).
+interface Snapshot extends Shot {
   label: string;
-  scene: unknown;
-  animations: unknown[];
 }
 const undoStack: Snapshot[] = [];
 const redoStack: Snapshot[] = [];
 const HISTORY = 60;
+// Teto do que o histórico prende além da cena de agora. Passou disso, os passos mais antigos saem.
+const HISTORY_BYTES = 256 * 1024 * 1024;
+const HISTORY_MIN = 3;
+let lastShot: Shot | null = null;
 
 function capture(label: string): Snapshot {
-  const data = scene.toJSON() as any;
-  // toJSON guarda o userData por referência: sem a cópia, desfazer traria as medidas e o osso já mudados.
-  const own = (o: any) => {
-    if (o.userData) o.userData = { ...o.userData };
-    o.children?.forEach(own);
-  };
-  own(data.object);
-  return { label, scene: data, animations: [...animations.values()].map((c) => THREE.AnimationClip.toJSON(c)) };
+  lastShot = takeShot(scene, animations.values(), lastShot);
+  return Object.assign(lastShot, { label });
 }
 
-function restore(snap: Snapshot) {
-  for (const child of [...scene.children]) child.removeFromParent();
-  const loaded = new THREE.ObjectLoader().parse(snap.scene as any);
-  seedGeometryJson(loaded, snap.scene);
-  for (const child of [...loaded.children]) scene.add(child);
-  scene.userData = loaded.userData;
-  animations.clear();
-  for (const json of snap.animations) {
-    const clip = THREE.AnimationClip.parse(json as THREE.AnimationClipJSON);
-    animations.set(clip.name, clip);
-  }
+function restore(snap: Snapshot, now: Shot = capture("")) {
+  putBack(scene, animations, snap, now);
+  lastShot = snap;
 }
 
 // Projeto salvo em arquivo: a cena de origem (não a compilada) e as animações.
@@ -507,7 +497,8 @@ export function loadProjectState(data: { scene: unknown; animations: unknown[]; 
 export function checkpoint(label: string): object {
   const snap = capture(label);
   undoStack.push(snap);
-  if (undoStack.length > HISTORY) undoStack.shift();
+  let held = undoStack.reduce((n, s) => n + s.freed, 0);
+  while (undoStack.length > HISTORY || (held > HISTORY_BYTES && undoStack.length > HISTORY_MIN)) held -= undoStack.shift()!.freed;
   redoStack.length = 0;
   return snap;
 }
@@ -524,16 +515,18 @@ export function dropCheckpoint(snap: object) {
 export function undo(): string {
   const snap = undoStack.pop();
   if (!snap) throw new Error("Nada pra desfazer");
-  redoStack.push(capture(snap.label));
-  restore(snap);
+  const now = capture(snap.label);
+  redoStack.push(now);
+  restore(snap, now);
   return snap.label;
 }
 
 export function redo(): string {
   const snap = redoStack.pop();
   if (!snap) throw new Error("Nada pra refazer");
-  undoStack.push(capture(snap.label));
-  restore(snap);
+  const now = capture(snap.label);
+  undoStack.push(now);
+  restore(snap, now);
   return snap.label;
 }
 
@@ -764,8 +757,12 @@ export function seatPart(name: string, y: number) {
 }
 
 // Formato que a janela usa pra reconstruir a cena com o ObjectLoader do three.js.
+let lastSnapshot: any;
 export function snapshot(): unknown {
-  const data = withPictures(compile()) as any;
+  const ready = compile();
+  // O que não mudou desde a última vez continua sendo o mesmo pedaço: é assim que se sabe o que mandar.
+  const json = sceneJson(ready, lastSnapshot);
+  const data = { ...json, geometries: [...(json.geometries ?? [])], pictures: usedPictures(ready) };
   // A janela também precisa das malhas de origem, pro modo de edição e pra prévia dos modificadores.
   const have = new Set((data.geometries ?? []).map((g: any) => g.uuid));
   scene.traverse((o) => {
@@ -773,6 +770,7 @@ export function snapshot(): unknown {
     have.add(o.geometry.uuid);
     data.geometries.push(o.geometry.toJSON());
   });
+  lastSnapshot = json;
   return data;
 }
 
@@ -1094,11 +1092,30 @@ function rootBone(bone: THREE.Bone): THREE.Bone {
   return root;
 }
 
+// Cópia com os mesmos códigos. O userData é copiado só por fora: o three passaria ele inteiro por JSON a cada mudança.
+function copyTree<T extends THREE.Object3D>(root: T): T {
+  const from: THREE.Object3D[] = [];
+  root.traverse((o) => from.push(o));
+  const data = from.map((o) => o.userData);
+  for (const o of from) o.userData = {};
+  try {
+    const out = root.clone(true) as T;
+    let i = 0;
+    out.traverse((o) => {
+      o.uuid = from[i].uuid;
+      o.userData = { ...data[i++] };
+    });
+    return out;
+  } finally {
+    from.forEach((o, i) => (o.userData = data[i]));
+  }
+}
+
 // Cópia da cena pronta pra exportar ou desenhar: peças presas em ossos viram SkinnedMesh.
 // Na exportação, as peças de cada esqueleto viram uma malha só (um esqueleto, como personagem de jogo).
 export function compile(forExport = false, light = false, only?: Only): THREE.Scene {
   scene.updateMatrixWorld(true);
-  const out = scene.clone(true);
+  const out = copyTree(scene);
   if (only) keepOnly(out, only);
   buildLights(out);
   if (forExport) delete out.userData.ambient;
@@ -1127,6 +1144,7 @@ export function compile(forExport = false, light = false, only?: Only): THREE.Sc
         if (b instanceof THREE.Bone) bones.push(b);
       });
       skeleton = new THREE.Skeleton(bones);
+      skeleton.uuid = root.uuid;
       skeletons.set(root, skeleton);
     }
     const holder = root.parent ?? out;
@@ -1149,6 +1167,7 @@ export function compile(forExport = false, light = false, only?: Only): THREE.Sc
 
     const skinned = new THREE.SkinnedMesh(geo, mesh.material);
     skinned.name = mesh.name;
+    skinned.uuid = mesh.uuid;
     // A janela mostra e edita a transformação original da peça, não a da malha de pele.
     skinned.userData = {
       ...mesh.userData,
@@ -1509,7 +1528,7 @@ const v3 = (v: THREE.Vector3 | THREE.Euler, f = (n: number) => n) => `[${fmt(f(v
 
 // Caixa no mundo medida vértice por vértice: a rápida cresce quando a peça está girada.
 function worldBox(obj: THREE.Object3D): THREE.Box3 {
-  return asShown(obj, () => withShapes(obj, () => new THREE.Box3().setFromObject(obj, true)));
+  return asShown(obj, () => withShapes(obj, () => exactBox(obj)));
 }
 
 function describeOne(obj: THREE.Object3D, depth: number, levels = Infinity): string[] {

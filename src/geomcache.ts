@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { packScene } from "./changes.js";
+import { boxUV } from "./meshops.js";
 
 // Converter uma malha pesada pra JSON custa caro, e a cena é convertida a cada mudança (desfazer e janela).
 // Malha que não mudou devolve o mesmo JSON de antes: fica rápido e o histórico não guarda cópias repetidas.
@@ -15,19 +17,23 @@ function parts(geo: THREE.BufferGeometry) {
   return { attrs: list as unknown[], versions: list.map((a) => a.version ?? 0) };
 }
 
-// Lista de números guardada compacta: ocupa metade da memória e vai pra janela de uma vez. No arquivo do projeto sai como sempre.
+// A lista de números é a própria lista da malha, sem cópia: nenhuma ferramenta muda uma malha que já está na cena,
+// todas trocam por outra. No arquivo do projeto sai como sempre.
 const packed = new WeakMap<object, { version: number; json: any }>();
 function pack(attr: THREE.BufferAttribute): any {
   const hit = packed.get(attr);
   if (hit && hit.version === attr.version) return hit.json;
-  const array = attr.array.slice();
-  Object.defineProperty(array, "toJSON", { value: () => Array.from(array) });
+  // Pedaço de um arquivo maior ganha lista própria: mandar o pedaço levaria o arquivo inteiro junto.
+  const array = attr.array.byteLength === attr.array.buffer.byteLength ? attr.array : attr.array.slice();
+  if (!Object.hasOwn(array, "toJSON")) Object.defineProperty(array, "toJSON", { value: () => Array.from(array) });
   const json = { itemSize: attr.itemSize, type: array.constructor.name, array, normalized: attr.normalized, name: attr.name, usage: attr.usage, gpuType: attr.gpuType };
   packed.set(attr, { version: attr.version, json });
   return json;
 }
+// Forma pronta que foi virada ou movida (plano, contorno) já não é só as medidas: vale a malha.
+const byNumbers = (geo: THREE.BufferGeometry) => !(geo as { parameters?: unknown }).parameters || (geo as { _transformed?: boolean })._transformed === true;
 const simple = (geo: THREE.BufferGeometry) =>
-  !(geo as { parameters?: unknown }).parameters && !Object.keys(geo.morphAttributes).length && Object.values(geo.attributes).every((a) => a.constructor !== THREE.InterleavedBufferAttribute && !("data" in a) && !("meshPerAttribute" in a));
+  byNumbers(geo) && !Object.keys(geo.morphAttributes).length && Object.values(geo.attributes).every((a) => a.constructor !== THREE.InterleavedBufferAttribute && !("data" in a) && !("meshPerAttribute" in a));
 
 const original = THREE.BufferGeometry.prototype.toJSON;
 const plain = THREE.BufferAttribute.prototype.toJSON;
@@ -65,30 +71,62 @@ THREE.BufferGeometry.prototype.toJSON = function (this: THREE.BufferGeometry) {
     if (this.index) data.index = { type: this.index.array.constructor.name, array: pack(this.index).array };
     if (this.groups.length) data.groups = this.groups.map((g) => ({ ...g }));
     if (this.boundingSphere) data.boundingSphere = this.boundingSphere.toJSON();
-    json = { metadata: { version: 4.7, type: "BufferGeometry", generator: "BufferGeometry.toJSON" }, uuid: this.uuid, type: this.type, name: this.name, data };
+    json = { metadata: { version: 4.7, type: "BufferGeometry", generator: "BufferGeometry.toJSON" }, uuid: this.uuid, type: (this as { parameters?: unknown }).parameters ? "BufferGeometry" : this.type, name: this.name, data };
     if (Object.keys(this.userData).length) json.userData = this.userData;
   } else json = compact(this);
   cache.set(this, { ...now, json });
+  alive.set(json, new WeakRef(this));
   return json;
 } as typeof original;
 
-// Malhas lidas de um ponto do histórico já têm o JSON pronto.
-export function seedGeometryJson(root: THREE.Object3D, data: any) {
-  const byId = new Map<string, any>((data?.geometries ?? []).map((g: any) => [g.uuid, g]));
-  root.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const json = byId.get(o.geometry.uuid);
-    if (json) cache.set(o.geometry, { ...parts(o.geometry), json });
-  });
+// Quanto a malha ocupa no histórico.
+export function geometryBytes(json: any): number {
+  let n = 0;
+  const add = (a: any) => (n += a?.array?.byteLength ?? (a?.array?.length ?? 0) * 8);
+  Object.values(json.data?.attributes ?? {}).forEach(add);
+  Object.values(json.data?.morphAttributes ?? {}).forEach((list) => (list as unknown[]).forEach(add));
+  add(json.data?.index);
+  return n;
 }
 
-// Troca as malhas que a janela já tem por um aviso curto. Devolve a cena leve e a lista do que a janela passa a ter.
+// Malha de um ponto do histórico, com as mesmas listas de números do JSON.
+const alive = new WeakMap<object, WeakRef<THREE.BufferGeometry>>();
+const loader = new THREE.ObjectLoader();
+export function geometryFrom(json: any): THREE.BufferGeometry {
+  const known = alive.get(json)?.deref();
+  if (known && known.toJSON() === json) return known;
+  let geo: THREE.BufferGeometry;
+  if (json.type === "BufferGeometry" && !json.data.morphAttributes) {
+    geo = new THREE.BufferGeometry();
+    const build = (a: any) => {
+      const attr = new THREE.BufferAttribute(a.array, a.itemSize ?? 1, a.normalized);
+      if (a.name !== undefined) attr.name = a.name;
+      if (a.usage !== undefined) attr.setUsage(a.usage);
+      if (a.gpuType !== undefined) attr.gpuType = a.gpuType;
+      return attr;
+    };
+    if (json.data.index) geo.setIndex(build(json.data.index));
+    for (const [k, a] of Object.entries(json.data.attributes)) geo.setAttribute(k, build(a));
+    for (const g of json.data.groups ?? []) geo.addGroup(g.start, g.count ?? Infinity, g.materialIndex);
+    if (json.data.boundingSphere) geo.boundingSphere = new THREE.Sphere().fromJSON(json.data.boundingSphere);
+    geo.uuid = json.uuid;
+    if (json.name !== undefined) geo.name = json.name;
+    if (json.userData) geo.userData = json.userData;
+  } else {
+    geo = ((loader as any).parseGeometries([json], {}) as Record<string, THREE.BufferGeometry>)[json.uuid];
+    // Forma simples guarda só as medidas; o encaixe da textura em metros é refeito.
+    if (json.type !== "BufferGeometry") boxUV(geo);
+  }
+  cache.set(geo, { ...parts(geo), json });
+  alive.set(json, new WeakRef(geo));
+  return geo;
+}
+
+// Deixa na cena só o que a janela ainda não tem. "sent" vazio = janela nova, que recebe tudo.
 export function onlyNew(data: any, sent: Map<string, unknown>): { data: any; sent: Map<string, unknown> } {
-  const list = (data.geometries ?? []) as any[];
+  const last = sent.get("cena") as any;
   // Imagens de modelo importado também só vão uma vez.
   const pictures = Object.entries(data.pictures ?? {});
-  return {
-    data: { ...data, geometries: list.map((g) => (sent.get(g.uuid) === g ? { uuid: g.uuid, known: true } : g)), pictures: Object.fromEntries(pictures.filter(([id, p]) => sent.get(`imagem ${id}`) !== p)) },
-    sent: new Map([...list.map((g) => [g.uuid, g] as [string, unknown]), ...pictures.map(([id, p]) => [`imagem ${id}`, p] as [string, unknown])]),
-  };
+  const now = { ...data, pictures: Object.fromEntries(pictures.filter(([id, p]) => sent.get(`imagem ${id}`) !== p)) };
+  return { data: last ? packScene(now, last) : now, sent: new Map([["cena", now] as [string, unknown], ...pictures.map(([id, p]) => [`imagem ${id}`, p] as [string, unknown])]) };
 }
