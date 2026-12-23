@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { atOnce } from "./slices.js";
 
 // Acha as faces que ninguém vê: as que encostam em outra peça sólida ou ficam enterradas nela.
 // Pra cada face, pontos logo na frente dela precisam estar todos dentro de uma mesma peça fechada e opaca.
@@ -82,7 +83,7 @@ class Solid {
   private sy: number;
   private sz: number;
   constructor(private t: Float64Array, readonly box: THREE.Box3) {
-    const n = (this.n = Math.min(128, Math.max(1, Math.ceil(Math.sqrt(t.length / 18)))));
+    const n = (this.n = Math.min(384, Math.max(1, Math.ceil(Math.sqrt(t.length / 2.25)))));
     const size = box.getSize(new THREE.Vector3());
     this.sy = n / (size.y || 1);
     this.sz = n / (size.z || 1);
@@ -146,39 +147,69 @@ const PULL = 0.002;
 for (let i = 0; i <= 5; i++)
   for (let j = 0; j <= 5 - i; j++) SAMPLES.push([(i / 5) * (1 - PULL) + PULL * 0.3331, (j / 5) * (1 - PULL) + PULL * 0.3337, ((5 - i - j) / 5) * (1 - PULL) + PULL * 0.3332]);
 
+// Um trecho das faces de uma peça: as que aparecem vão pra "keep"; devolve quantas ficaram de fora.
+function scan(geo: THREE.BufferGeometry, t: Float64Array, from: number, to: number, near: Solid[], eps: number, keep: number[]): number {
+  let cut = 0;
+  for (let i = from; i < to; i += 9) {
+    const e1 = [t[i + 3] - t[i], t[i + 4] - t[i + 1], t[i + 5] - t[i + 2]];
+    const e2 = [t[i + 6] - t[i], t[i + 7] - t[i + 1], t[i + 8] - t[i + 2]];
+    const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+    const len = Math.hypot(n[0], n[1], n[2]);
+    const ox = (n[0] / len) * eps, oy = (n[1] / len) * eps, oz = (n[2] / len) * eps;
+    const covers = (s: Solid) => {
+      for (const [wa, wb, wc] of SAMPLES)
+        if (!s.contains(t[i] * wa + t[i + 3] * wb + t[i + 6] * wc + ox, t[i + 1] * wa + t[i + 4] * wb + t[i + 7] * wc + oy, t[i + 2] * wa + t[i + 5] * wb + t[i + 8] * wc + oz)) return false;
+      return true;
+    };
+    let hidden = false;
+    for (let s = 0; len > 0 && s < near.length && !hidden; s++) {
+      hidden = covers(near[s]);
+      // A face do lado costuma estar dentro da mesma peça: ela vira a primeira da fila.
+      if (hidden && s) near.unshift(...near.splice(s, 1));
+    }
+    if (hidden) cut++;
+    else for (let c = 0; c < 3; c++) keep.push(geo.index ? geo.index.getX(i / 3 + c) : i / 3 + c);
+  }
+  return cut;
+}
+
 // Devolve, por peça, o índice só com as faces que aparecem (null = nada mudou).
-export function visibleFaces(pieces: Piece[]): { index: (number[] | null)[]; removed: number } {
+export interface Seen {
+  index: (number[] | null)[];
+  removed: number;
+}
+export const visibleFaces = (pieces: Piece[]): Seen => atOnce(findVisible(pieces));
+
+// A mesma conta, com paradas no caminho (slices.ts).
+export function* findVisible(pieces: Piece[]): Generator<void, Seen> {
   const all = new THREE.Box3();
   const tris = pieces.map((p) => triangles(p.geo));
   const boxes = tris.map((t) => new THREE.Box3().setFromArray(t as unknown as number[]));
   for (const b of boxes) all.union(b);
   const diag = all.getSize(new THREE.Vector3()).length();
   const eps = Math.max(2e-5, diag * 2e-6);
-  const solids = pieces.map((p, i) => (p.solid && closed(tris[i], Math.max(1e-6, diag * 1e-7)) ? new Solid(tris[i], boxes[i]) : null));
+  const solids: (Solid | null)[] = [];
+  for (const [i, p] of pieces.entries()) {
+    solids.push(p.solid && closed(tris[i], Math.max(1e-6, diag * 1e-7)) ? new Solid(tris[i], boxes[i]) : null);
+    yield;
+  }
   let removed = 0;
-  const index = pieces.map((p, k) => {
+  const index: (number[] | null)[] = [];
+  for (const [k, p] of pieces.entries()) {
     const near = solids.filter((s, i) => s && i !== k && s.box.clone().expandByScalar(eps).intersectsBox(boxes[k])) as Solid[];
-    if (p.keep || !near.length) return null;
+    if (p.keep || !near.length) {
+      index.push(null);
+      continue;
+    }
     const t = tris[k];
     const keep: number[] = [];
     let cut = 0;
-    for (let i = 0; i < t.length; i += 9) {
-      const e1 = [t[i + 3] - t[i], t[i + 4] - t[i + 1], t[i + 5] - t[i + 2]];
-      const e2 = [t[i + 6] - t[i], t[i + 7] - t[i + 1], t[i + 8] - t[i + 2]];
-      const n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
-      const len = Math.hypot(n[0], n[1], n[2]);
-      const ox = (n[0] / len) * eps, oy = (n[1] / len) * eps, oz = (n[2] / len) * eps;
-      const covers = (s: Solid) => {
-        for (const [wa, wb, wc] of SAMPLES)
-          if (!s.contains(t[i] * wa + t[i + 3] * wb + t[i + 6] * wc + ox, t[i + 1] * wa + t[i + 4] * wb + t[i + 7] * wc + oy, t[i + 2] * wa + t[i + 5] * wb + t[i + 8] * wc + oz)) return false;
-        return true;
-      };
-      const hidden = len > 0 && near.some(covers);
-      if (hidden) cut++;
-      else for (let c = 0; c < 3; c++) keep.push(p.geo.index ? p.geo.index.getX(i / 3 + c) : i / 3 + c);
+    for (let i = 0; i < t.length; i += 18432) {
+      cut += scan(p.geo, t, i, Math.min(t.length, i + 18432), near, eps, keep);
+      yield;
     }
     removed += cut;
-    return cut ? keep : null;
-  });
+    index.push(cut ? keep : null);
+  }
   return { index, removed };
 }

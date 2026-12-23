@@ -8,7 +8,8 @@ import { plainGeometries } from "./geomcache.js";
 import { putBack, sceneJson, takeShot, type Shot } from "./history.js";
 import { buildLights, describeAmbient, describeLight, lightLabels, lightOf } from "./lights.js";
 import { exactBox } from "./boxes.js";
-import { visibleFaces } from "./hidden.js";
+import { findVisible, visibleFaces, type Seen } from "./hidden.js";
+import { inSlices } from "./slices.js";
 import { skinWeights, type SkinRef, type SkinWeights } from "./skin.js";
 import * as topo from "./topology.js";
 import { applySmart } from "./smart.js";
@@ -1461,10 +1462,20 @@ function shownFaces(full: THREE.BufferAttribute, cut: number[]): number[] {
 
 // Tira da própria cena as faces que ninguém vê, onde as peças se encostam ou se atravessam.
 // dry = só conta, sem mexer na cena.
-export function removeHiddenFaces(target?: string, dry = false): { before: number; removed: number; edited: number; buried: string[] } {
+// Em fatias: numa cena de 1 milhão de triângulos a conta passa de um segundo.
+export async function removeHiddenSoon(target?: string) {
+  const pieces = hiddenPieces(target);
+  const seen = await inSlices(findVisible(pieces));
+  // Alguém mexeu na cena no meio da conta: faz de novo, agora sem parar.
+  const now = hiddenPieces(target);
+  const still = now.length === pieces.length && now.every((p, i) => p.from === pieces[i].from && p.solid === pieces[i].solid && p.keep === pieces[i].keep && p.mesh === pieces[i].mesh && p.at.equals(pieces[i].at));
+  return removeHiddenFaces(target, false, still ? seen : undefined);
+}
+
+function hiddenPieces(target?: string) {
   const root = target ? find(target) : scene;
   scene.updateMatrixWorld(true);
-  const pieces: { mesh: THREE.Mesh; geo: THREE.BufferGeometry; solid: boolean; keep: boolean }[] = [];
+  const pieces: { mesh: THREE.Mesh; geo: THREE.BufferGeometry; from: THREE.BufferGeometry; at: THREE.Matrix4; solid: boolean; keep: boolean }[] = [];
   const visit = (o: THREE.Object3D) => {
     // O desgaste do material inteligente é desenhado pela forma da peça: cortar faces mudaria as manchas.
     // Com modificadores, a malha de origem não tem as faces que aparecem: ela fica inteira.
@@ -1475,13 +1486,18 @@ export function removeHiddenFaces(target?: string, dry = false): { before: numbe
       const shape = shownGeometry(o);
       const geo = new THREE.BufferGeometry().setAttribute("position", shape.getAttribute("position").clone());
       geo.setIndex(shape.index ?? Array.from({ length: geo.getAttribute("position").count }, (_, i) => i));
-      pieces.push({ mesh: o, geo: geo.applyMatrix4(o.matrixWorld), solid: !m.transparent && m.opacity >= 1 && !m.alphaTest, keep: Boolean(m.userData?.smart) || hasMods(o) });
+      pieces.push({ mesh: o, from: shape, at: o.matrixWorld.clone(), geo: geo.applyMatrix4(o.matrixWorld), solid: !m.transparent && m.opacity >= 1 && !m.alphaTest, keep: Boolean(m.userData?.smart) || hasMods(o) });
     }
     for (const c of o.children) visit(c);
   };
   visit(root);
+  return pieces;
+}
+
+export function removeHiddenFaces(target?: string, dry = false, seen?: Seen): { before: number; removed: number; edited: number; buried: string[] } {
+  const pieces = hiddenPieces(target);
   const before = pieces.reduce((n, p) => n + p.geo.index!.count / 3, 0);
-  const { index, removed } = visibleFaces(pieces);
+  const { index, removed } = seen ?? visibleFaces(pieces);
   if (dry) return { before, removed, edited: 0, buried: [] };
   const buried: string[] = [];
   let edited = 0;
