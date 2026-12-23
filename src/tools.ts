@@ -1475,7 +1475,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       "o que foge do padrão, tem defeito ou está selecionado vem sempre em linha própria. Peça o detalhe só do que for mexer, com target. " +
       "Com animation e time, dá os limites de cada peça naquela pose (ex.: se o pé encosta em y=0).",
     {
-      target: z.string().optional().describe("Só este objeto ou grupo, com tudo que tem dentro, peça por peça"),
+      target: z.string().optional().describe("Só este objeto ou grupo, peça por peça; em grupo grande, levels 1 traz menos"),
       levels: z.number().int().min(0).optional().describe("Sem resumo, até este nível: 0 = só o topo, 99 = tudo"),
       animation: z.string().optional(),
       time: z.number().min(0).default(0),
