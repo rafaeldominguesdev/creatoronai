@@ -12,7 +12,9 @@
     renderer.readRenderTargetPixels(t, 0, 0, t.width, t.height, px);
     return px;
   };
-  document.querySelector('#tutorial .btn[data-tut="close"]')?.click();
+  // O tutorial abre sozinho na cena vazia; aberto, ele olha os botões quatro vezes por segundo.
+  await wait(1500);
+  document.querySelector('#tutorial [data-tut="close"]')?.click();
   await run("set_ambient", { night: false });
   await run("add_shape", { name: "um", shape: { type: "box" }, position: [0, 0.5, 0] });
   await wait(4500);
