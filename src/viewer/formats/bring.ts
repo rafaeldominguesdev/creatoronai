@@ -75,7 +75,7 @@ export async function bring(kind: string, bytes: Uint8Array<ArrayBuffer>): Promi
 
 class Friendly extends Error {}
 
-function read(kind: string, bytes: Uint8Array<ArrayBuffer>, notes: string[]): THREE.Object3D {
+export function read(kind: string, bytes: Uint8Array<ArrayBuffer>, notes: string[]): THREE.Object3D {
   const buffer = bytes.buffer.byteLength === bytes.byteLength ? bytes.buffer : bytes.slice().buffer;
   if (kind === "fbx") {
     const root = new FBXLoader().parse(buffer, "");

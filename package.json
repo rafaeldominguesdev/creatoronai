@@ -5,7 +5,7 @@
   "main": "dist/main.js",
   "scripts": {
     "test": "npm run build && electron --version && node test/run.mjs",
-    "build": "tsc --noEmit && tsc -p tsconfig.viewer.json && esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --external:electron --loader:.wasm=binary --minify-syntax --outfile=dist/main.js --log-level=warning \"--banner:js=import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\" && esbuild src/viewer/viewer.ts --bundle --format=esm --minify --outfile=dist/viewer.js --log-level=warning",
+    "build": "tsc --noEmit && tsc -p tsconfig.viewer.json && esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --external:electron --loader:.wasm=binary --minify-syntax --outfile=dist/main.js --log-level=warning \"--banner:js=import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);\" && esbuild src/viewer/viewer.ts --bundle --format=esm --minify --outfile=dist/viewer.js --log-level=warning && esbuild src/viewer/check/validator.ts --bundle --format=esm --minify --outfile=dist/validator.js --log-level=warning && cat node_modules/gltf-validator/LICENSE node_modules/gltf-validator/NOTICES > dist/LICENCA-gltf-validator.txt",
     "start": "electron dist/main.js",
     "dev": "npm run build && electron dist/main.js",
     "test:godot": "sh test/godot.sh",
@@ -29,6 +29,7 @@
   "type": "module",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "gltf-validator": "^2.0.0-dev.3.10",
     "manifold-3d": "^4.0.0",
     "three": "^0.188.0",
     "three-subdivide": "^1.1.5",
@@ -40,7 +41,6 @@
     "@types/three": "^0.187.0",
     "electron": "^45.8.2",
     "esbuild": "^0.28.2",
-    "gltf-validator": "^2.0.0-dev.3.10",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"
   },

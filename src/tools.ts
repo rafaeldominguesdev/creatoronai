@@ -1,5 +1,6 @@
 import pkg from "../package.json" with { type: "json" };
-import { exportTool, lightNote, sceneNote, type ExportDone, type ExportRequest } from "./export-tool.js";
+import { checked, checkNotes, exportTool, lightNote, sceneNote, type ExportDone, type ExportRequest } from "./export-tool.js";
+import { checkOne } from "./check-files.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z, type ZodRawShape } from "zod";
 import {
@@ -1423,7 +1424,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "Põe uma animação pronta num personagem com esqueleto humanoide, de qualquer tamanho e proporção: " +
       readyKinds.map((k) => `${k} (${readyLabels[k].toLowerCase()})`).join(", ") +
       ". Acha os ossos pelo nome, em português ou inglês (hips/quadril, spine/coluna, upper_arm_l/braco_e, forearm_l/antebraco_e, thigh_l/coxa_e, shin_l/canela_e, foot_l/pe_e...), e pela posição, e avisa quais faltaram. " +
-      "idle, walk e run repetem sem tranco; as outras tocam uma vez. O personagem anda sem sair do lugar: a resposta diz a velocidade pra usar no jogo sem o pé patinar. " +
+      "idle, walk, run, crouch, swim, sit, aim e block já saem repetindo no jogo; as outras tocam uma vez (edit_animation op loop muda). O personagem anda sem sair do lugar: a resposta diz a velocidade pra usar no jogo sem o pé patinar. " +
       "Pedir de novo a mesma no mesmo personagem troca a anterior.",
     {
       target: z.string().describe("O personagem: o grupo dele, uma peça ou um osso"),
@@ -1522,7 +1523,23 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
     async ({ path, light, textures, texture_size }) => {
       const out = await hooks.exportModel({ path, format: "glb", light, textures, textureSize: texture_size });
-      return `Exportado: ${out.files[0].path} (${out.files[0].bytes} bytes)${light ? lightNote() : ""}${sceneNote(out)}`;
+      return [`Exportado: ${out.files[0].path} (${out.files[0].bytes} bytes). ${checked(out)}${light ? lightNote() : ""}${sceneNote(out)}`, ...checkNotes(out)].join("\n");
+    },
+  );
+
+  define(
+    "check_file",
+    "read",
+    "Confere um modelo 3D que já está no computador, exportado daqui ou baixado, sem trazer pra cena: diz se abre, o que tem dentro (malhas, triângulos, medidas, ossos, animações com duração, expressões, colisões, imagens), o que está estragado e o que muda na Godot. " +
+      "Exportar já confere sozinho; use depois de mexer no arquivo, antes de import_model, ou com photo pra ver como ficou.",
+    {
+      path: z.string().describe("Caminho completo do arquivo .glb, .gltf, .fbx, .obj, .stl, .ply, .usdz ou .dae"),
+      photo: z.boolean().default(false).describe("Manda também fotos do que está no arquivo"),
+      views: z.array(z.enum(["front", "back", "left", "right", "top", "bottom", "iso"])).min(1).max(6).default(["iso"]).describe("Vistas das fotos"),
+    },
+    async ({ path, photo, views }) => {
+      const { text, photos } = await checkOne(hooks.work, path, photo ? views : undefined);
+      return [{ type: "text", text }, ...photos.map((data) => ({ type: "image" as const, data, mimeType: "image/png" }))];
     },
   );
 

@@ -7,7 +7,8 @@ import { appendFileSync, existsSync, fstatSync, mkdirSync, readdirSync, readFile
 import { simplifyReady } from "./simplify.js";
 import { godotScene } from "./godot-scene.js";
 import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
-import { exportSnapshot, find, historyState, lightStats, scene, snapshot, writeExport } from "./scene.js";
+import { checkExport } from "./check-files.js";
+import { animations, exportSnapshot, find, historyState, lightStats, scene, snapshot, writeExport } from "./scene.js";
 import { onlyNew } from "./geomcache.js";
 import { formats, importable, type Exported, type Format } from "./formats.js";
 import type { ExportRequest } from "./export-tool.js";
@@ -317,14 +318,19 @@ async function exportModel({ path, format, light, only, sizeMm, textures, textur
   const base = basename(path, extname(path));
   const out = await ask<Exported>("export", "exported", { scene: exportSnapshot(light, only), light, format, base, sizeMm, textures, textureSize }, 120, "A exportação passou de 2 minutos. Simplifique as malhas pesadas ou exporte por partes com names.");
   if (light) lightStats.after = out.meshes;
-  const files = [];
+  const files: Awaited<ReturnType<typeof writeExport>>[] = [];
+  // O .stl junta pontos e tira triângulo sem área: vale a conta de quem gravou.
+  const want = { ...out.want, ...(format === "stl" ? { triangles: out.triangles } : {}) };
+  // Animação que se perdeu antes de a cena chegar na janela escondida também conta.
+  if (!only) for (const c of animations.values()) if (!want.animations.some((a) => a.name.replace(/-loop$/, "") === c.name)) want.animations.push({ name: c.name, duration: c.duration, nodes: 1 });
+  const done = async () => ({ ...out, files, check: await checkExport(work, files[0].path, want) });
   for (const f of out.files) files.push(await writeExport(f.name ? join(dirname(resolve(path)), f.name) : path, f.data));
   // Com níveis de longe, vai junto a cena da Godot que liga cada um na distância certa.
   const godot = format === "glb" ? godotScene(new Uint8Array(out.files[0].data).buffer, basename(files[0].path)) : null;
-  if (!godot) return { ...out, files };
+  if (!godot) return done();
   const file = `${files[0].path.replace(/\.glb$/i, "")}.tscn`;
   await writeFile(file, godot);
-  return { ...out, files, scene: file };
+  return { ...(await done()), scene: file };
 }
 
 // .fbx, .stl, .ply e .dae viram .glb na janela escondida, e o importador segue dele.

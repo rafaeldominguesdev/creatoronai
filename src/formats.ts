@@ -1,3 +1,5 @@
+import type { Facts } from "./check.js";
+
 // Formatos de exportação, sem dependências: o processo principal, a janela e a janela escondida importam daqui.
 export const formats = {
   glb: { label: "GLB", use: "jogo na Godot e na Unity (o melhor pra maioria)" },
@@ -24,6 +26,8 @@ export interface ExportedFile {
 
 export interface Exported {
   files: ExportedFile[];
+  // O que o arquivo tem que ter, medido na cena pronta antes de gravar.
+  want: Facts;
   meshes: number;
   triangles: number;
   notes: string[];

@@ -18,7 +18,7 @@ export interface ConvertOptions {
 const n = (v: number) => v.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
 
 // Transforma o .glb pronto no formato pedido.
-export async function convert(glb: ArrayBuffer, o: ConvertOptions): Promise<Exported> {
+export async function convert(glb: ArrayBuffer, o: ConvertOptions): Promise<Omit<Exported, "want">> {
   const model = readModel(glb);
   const base = fileName(o.base);
   const notes: string[] = [];
