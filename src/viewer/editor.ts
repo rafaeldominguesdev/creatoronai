@@ -9,6 +9,9 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { createFocus } from "./focus.js";
 import { createGamePanel } from "./game-panel.js";
 import { createIdle } from "./idle.js";
+import { createBatch } from "./batch.js";
+import { createCorner } from "./corner.js";
+import { createPace } from "./pace.js";
 import { createTrash } from "./trash.js";
 import { createLightIcons, isLight, lightInfo, lightPanel, nightBox, wireLightPanel } from "./lights-view.js";
 import { createScatterPanel } from "./scatter-panel.js";
@@ -110,7 +113,7 @@ export function startEditor() {
 
   // Área 3D
   const host = $("canvas-host");
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: false, depth: false });
   renderer.setPixelRatio(window.devicePixelRatio);
   host.appendChild(renderer.domElement);
   const stage = makeStage(renderer);
@@ -156,9 +159,11 @@ export function startEditor() {
   const idle = createIdle(renderer, camera, host);
   (window as unknown as { __idle: unknown }).__idle = idle;
   // Pro medidor de gasto (test/gasto.ts) e pras fotos de comparação.
-  (window as unknown as { __view: unknown }).__view = { renderer, composer, camera, world, content, orbit };
+  (window as unknown as { __view: unknown }).__view = { renderer, composer, camera, world, content, orbit, draw: () => draw(), lots: () => batch.lots };
   const viewHelper = new ViewHelper(camera, renderer.domElement);
   viewHelper.center = orbit.target;
+  const drawCorner = createCorner(viewHelper, renderer.domElement);
+  const batch = createBatch(world, content, camera);
   renderer.autoClear = false;
 
   const gizmo = new TransformControls(camera, renderer.domElement);
@@ -710,6 +715,8 @@ export function startEditor() {
     stage.setAmbient((content.userData.ambient as number | undefined) ?? 1);
     applyShading();
     trash.after();
+    batch.changed();
+    pace.reset();
     for (const c of cursors.values()) c.goal = undefined;
     idle.changed();
     edit.sceneChanged();
@@ -2478,21 +2485,45 @@ export function startEditor() {
     lightIcons.frame();
     curve.frame();
     edit.frame();
-    if (idle.needed(playing || gizmo.dragging)) draw();
+    const now = performance.now();
+    if (pace.rested(now)) idle.wake(1);
+    if (idle.needed(playing || gizmo.dragging)) {
+      if (idle.turned || playing) pace.moving(now);
+      draw();
+    }
     return playing || gizmo.dragging || turning || viewHelper.animating || camGoal.active || spinning || flying;
   }
+  const pace = createPace(
+    (k) => composer.setPixelRatio(renderer.getPixelRatio() * k),
+    (ms) => idle.keep(ms),
+  );
+  (window as unknown as { __pace: unknown }).__pace = pace;
+  let outlined = false;
+  const outlineTargets = Object.values(outline).filter((t) => t instanceof THREE.WebGLRenderTarget);
   function draw() {
     // Uma vez por quadro basta: cada passada do desenho recalculava a posição de todas as peças.
     world.updateMatrixWorld();
     renderer.clear();
-    composer.render();
-    viewHelper.render(renderer);
+    const apart = gizmo.object && gizmo.object !== pivot ? [...outline.selectedObjects, gizmo.object] : outline.selectedObjects;
+    batch.draw(focus.active || edit.active || brushing() || shading === "wire", apart, () => composer.render());
+    drawCorner(renderer);
+    // O contorno usa sete imagens do tamanho da tela: sem nada escolhido, devolve a memória.
+    if (outline.selectedObjects.length) outlined = true;
+    else if (outlined) {
+      outlined = false;
+      for (const t of outlineTargets) t.dispose();
+    }
     trash.empty();
   }
   // Com uma ferramenta na mão, passar o mouse já muda o desenho.
   idle.start(step, () => brushing() || edit.active || cut.active || animPanel.active || curve.ownsGizmo());
 
-  startSettings({ renderer, composer, outline, camera, orbit, gizmo, grid, shadow: stage.shadow, setShading, resize, refresh: unitChanged, toast });
+  function saving(q: "low" | "normal" | "high") {
+    idle.frugal = q === "low";
+    // Em Alta a pessoa pediu a imagem inteira sempre.
+    pace.enable(q !== "high");
+  }
+  startSettings({ renderer, composer, outline, camera, orbit, gizmo, grid, shadow: stage.shadow, setShading, resize, refresh: unitChanged, toast, saving });
   setTool("translate");
   renderOutliner();
   renderProps();

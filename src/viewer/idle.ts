@@ -20,6 +20,10 @@ export function createIdle(renderer: THREE.WebGLRenderer, camera: THREE.Camera, 
   let step: ((dt: number) => boolean) | null = null;
   let hovering: () => boolean = () => false;
   let settle = 0;
+  let frugal = false;
+  let owed = false;
+  let turned = false;
+  let drawn = 0;
   const seen = new Float64Array(32);
 
   function tick(at: number) {
@@ -99,13 +103,28 @@ export function createIdle(renderer: THREE.WebGLRenderer, camera: THREE.Camera, 
     },
     // Diz se este quadro precisa ser desenhado. busy = as peças se mexem (animação, setas na mão).
     needed(busy: boolean): boolean {
-      const turned = moved();
+      const now = performance.now();
+      // No modo Economia saem 30 quadros por segundo. O que ficou devendo sai no próximo.
+      if (frugal && now - drawn < 30) {
+        owed ||= busy || now <= drawUntil;
+        keep(DRAG);
+        return false;
+      }
+      turned = moved();
       if (turned) keep(DRAG);
-      if (!turned && !busy && !shadows && performance.now() > drawUntil) return false;
+      if (!turned && !busy && !shadows && !owed && now > drawUntil) return false;
       if (shadows || busy) renderer.shadowMap.needsUpdate = true;
-      shadows = false;
+      shadows = owed = false;
+      drawn = now;
       frames++;
       return true;
+    },
+    set frugal(yes: boolean) {
+      frugal = yes;
+    },
+    // A câmera andou no último quadro.
+    get turned() {
+      return turned;
     },
     get frames() {
       return frames;

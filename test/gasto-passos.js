@@ -5,6 +5,13 @@
   const say = (kind, name, extra = {}) => console.warn(`GASTO ${JSON.stringify({ kind, name, frames: window.__idle.frames, loops: window.__idle.loops, ...extra })}`);
   const { renderer, composer } = window.__view;
   const canvas = renderer.domElement;
+  // Versões antigas do app não têm draw: monta o quadro como elas montavam.
+  const paint = () => {
+    if (window.__view.draw) return window.__view.draw();
+    window.__view.world.updateMatrixWorld();
+    renderer.clear();
+    composer.render();
+  };
   Element.prototype.setPointerCapture = Element.prototype.releasePointerCapture = () => {};
   // O pedido chega antes da cena estar montada: espera ela aparecer.
   for (let i = 0; i < 200 && EMPTY !== !window.__content.children.length; i++) await wait(50);
@@ -40,9 +47,7 @@
     const times = [];
     for (let i = 0; i < 12; i++) {
       const t = performance.now();
-      window.__view.world.updateMatrixWorld();
-      renderer.clear();
-      composer.render();
+      paint();
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
       times.push(performance.now() - t);
     }
@@ -62,7 +67,7 @@
   const ms = cost();
   renderer.info.autoReset = false;
   renderer.info.reset();
-  composer.render();
+  paint();
   say("custo", "quadro", { ms, draws: renderer.info.render.calls, tris: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures });
   // Deixa o medidor ler a memória antes de fechar.
   await wait(3000);

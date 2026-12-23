@@ -129,6 +129,7 @@ export interface SettingsHooks {
   resize(): void;
   refresh(): void;
   toast(text: string): void;
+  saving(quality: Quality): void;
 }
 
 let openFn: () => void = () => {};
@@ -274,8 +275,8 @@ export function startSettings(h: SettingsHooks) {
             {
               key: "quality",
               label: "Qualidade",
-              hint: "Economia desenha em resolução menor; alta suaviza as bordas e pesa mais.",
-              control: { kind: "seg", options: [["low", "Economia"], ["normal", "Normal"], ["high", "Alta"]] },
+              hint: "Automática serve pra quase todo mundo: se a cena pesar, simplifica só enquanto ela se mexe. Economia poupa bateria. Alta suaviza as bordas e gasta mais.",
+              control: { kind: "seg", options: [["low", "Economia"], ["normal", "Automática"], ["high", "Alta"]] },
             },
           ],
         },
@@ -507,6 +508,7 @@ export function startSettings(h: SettingsHooks) {
     const ratio = prefs.quality === "low" ? 1 : prefs.quality === "high" ? dpr : Math.min(dpr, 2);
     const q = `${prefs.quality}:${ratio}`;
     if (q !== appliedQuality) {
+      h.saving(prefs.quality);
       appliedQuality = q;
       h.renderer.setPixelRatio(ratio);
       const rt = h.composer.renderTarget1.clone();
