@@ -1,7 +1,8 @@
 // Monta o app em dist/. O principal e as janelas são divididos em pedaços, e o que é pesado e pouco usado só carrega na hora.
 import { build } from "esbuild";
-import { rmSync } from "node:fs";
-import { resolve } from "node:path";
+import { rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 rmSync("dist", { recursive: true, force: true });
 const node = {
@@ -18,6 +19,7 @@ const node = {
 const esm = { ...node, format: "esm", splitting: true, banner: { js: "import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);" } };
 
 await build({ ...esm, entryPoints: { main: "src/entrada.ts", app: "src/main.ts" }, outdir: "dist", chunkNames: "partes/[name]-[hash]" });
+await build({ ...node, format: "cjs", entryPoints: ["src/espera.ts"], outfile: "dist/espera.cjs", minify: true });
 await build({
   entryPoints: { viewer: "src/viewer/viewer.ts", render: "src/viewer/render.ts" },
   bundle: true,
@@ -28,3 +30,10 @@ await build({
   chunkNames: "janela/[name]-[hash]",
   logLevel: "warning",
 });
+
+// A lista de ferramentas que a espera leve mostra sai do servidor de verdade.
+const temp = resolve("dist/lista.mjs");
+await build({ ...esm, splitting: false, entryPoints: ["src/lista.ts"], outfile: temp });
+const { waitingAnswers } = await import(pathToFileURL(temp));
+writeFileSync(join("dist", "espera.json"), JSON.stringify(await waitingAnswers()));
+rmSync(temp);
