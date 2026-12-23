@@ -2,7 +2,7 @@
 (async () => {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const T = 2500;
-  const say = (kind, name, extra = {}) => console.warn(`GASTO ${JSON.stringify({ kind, name, frames: window.__idle.frames, loops: window.__idle.loops, ...extra })}`);
+  const say = (kind, name, extra = {}) => console.warn(`GASTO ${JSON.stringify({ kind, name, hidden: document.hidden, frames: window.__idle.frames, loops: window.__idle.loops, ...extra })}`);
   const { renderer, composer } = window.__view;
   const canvas = renderer.domElement;
   // Versões antigas do app não têm draw: monta o quadro como elas montavam.
@@ -14,7 +14,7 @@
   };
   Element.prototype.setPointerCapture = Element.prototype.releasePointerCapture = () => {};
   // O pedido chega antes da cena estar montada: espera ela aparecer.
-  for (let i = 0; i < 200 && EMPTY !== !window.__content.children.length; i++) await wait(50);
+  for (let i = 0; i < 200 && !document.hidden && EMPTY !== !window.__content.children.length; i++) await wait(50);
   await wait(3500);
   const during = async (name, ms, body) => {
     say("inicio", name);
@@ -56,14 +56,18 @@
   };
   await during("parado", T);
   if (EMPTY) return [];
-  await during("mouse passando", T, () => drag(T, 0));
-  await during("girando a câmera", T, () => drag(T, 1));
+  // Escondida de verdade não tem quadro nenhum: mouse e câmera não fazem sentido.
+  if (!document.hidden) {
+    await during("mouse passando", T, () => drag(T, 0));
+    await during("girando a câmera", T, () => drag(T, 1));
+  }
   document.getElementById("tl-play")?.click();
   await during("tocando animação", T);
   document.getElementById("tl-play")?.click();
   await wait(500);
   await during("animação pausada", T);
   await during("IA modelando", T);
+  if (document.hidden) return [];
   const ms = cost();
   renderer.info.autoReset = false;
   renderer.info.reset();

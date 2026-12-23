@@ -764,7 +764,11 @@ export function startEditor() {
   function effectiveChildren(): Map<THREE.Object3D, THREE.Object3D[]> {
     // Peças presas em osso aparecem dentro do grupo original, não da malha de pele.
     const map = new Map<THREE.Object3D, THREE.Object3D[]>();
-    const add = (p: THREE.Object3D, c: THREE.Object3D) => map.set(p, [...(map.get(p) ?? []), c]);
+    const add = (p: THREE.Object3D, c: THREE.Object3D) => {
+      const list = map.get(p);
+      if (list) list.push(c);
+      else map.set(p, [c]);
+    };
     content.traverse((o) => {
       if (o === content) return;
       const srcParent = o.userData.source?.parent as string | undefined;
@@ -774,6 +778,7 @@ export function startEditor() {
     return map;
   }
 
+  let treeHtml = "";
   function renderOutliner() {
     const tree = $("outliner");
     const kids = effectiveChildren();
@@ -794,7 +799,11 @@ export function startEditor() {
       if (open) for (const c of children) walk(c, depth + 1);
     };
     for (const c of kids.get(content) ?? []) walk(c, 0);
-    tree.innerHTML = rows.length ? rows.join("") : `<div class="tree-empty">Nenhum objeto ainda.</div>`;
+    // Mover ou pintar não muda a lista: refazer milhares de linhas custava mais que desenhar a cena.
+    const html = rows.length ? rows.join("") : `<div class="tree-empty">Nenhum objeto ainda.</div>`;
+    if (html === treeHtml) return;
+    treeHtml = html;
+    tree.innerHTML = html;
   }
 
   $("outliner").addEventListener("click", (e) => {
@@ -2119,11 +2128,12 @@ export function startEditor() {
     c.pulse.classList.add("go");
   }
 
+  // Perguntar o tamanho pra página a cada quadro fazia ela arrumar tudo de novo: vale o do último ajuste.
+  const hostSize = new THREE.Vector2();
   // Devolve true enquanto alguma seta ainda está voando.
   function updateCursors(dt: number): boolean {
     let flying = false;
-    const w = host.clientWidth;
-    const h = host.clientHeight;
+    const { x: w, y: h } = hostSize;
     for (const c of cursors.values()) {
       if (!c.el.classList.contains("on")) continue;
       if (performance.now() - c.seen > prefs.cursorTime * 1000) {
@@ -2449,6 +2459,7 @@ export function startEditor() {
   function resize() {
     const w = host.clientWidth;
     const h = host.clientHeight;
+    hostSize.set(w, h);
     renderer.setSize(w, h, false);
     composer.setSize(w, h);
     outline.resolution.set(w, h);

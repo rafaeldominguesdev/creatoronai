@@ -118,7 +118,7 @@ kbd { font: 10.5px var(--mono); color: var(--text-3); padding: 1px 5px; border: 
 .count { color: var(--text-3); font: 10.5px var(--mono); }
 
 .tree { overflow: auto; padding: 4px 0 8px; flex: 1; }
-.row { display: flex; align-items: center; gap: 6px; height: 26px; padding-right: 10px; color: var(--text-2); white-space: nowrap; }
+.row { display: flex; align-items: center; gap: 6px; height: 26px; padding-right: 10px; color: var(--text-2); white-space: nowrap; content-visibility: auto; contain-intrinsic-height: 26px; }
 .row:hover { background: var(--bg-2); color: var(--text); }
 .row.sel { background: var(--accent-weak); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
 .row .tw { width: 16px; height: 16px; display: grid; place-items: center; color: var(--text-3); border: 0; background: none; padding: 0; }

@@ -171,6 +171,7 @@ async function measure(name: string) {
       const e = JSON.parse(m[1]);
       if (e.kind === "inicio") {
         base = e;
+        if (flag("--escondida") && !e.hidden) console.log("aviso: a janela não está escondida de verdade");
         start = snap(app.transport.pid!);
         if (e.name !== "IA modelando") continue;
         busy = true;
