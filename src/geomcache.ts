@@ -68,6 +68,8 @@ THREE.BufferGeometry.prototype.toJSON = function (this: THREE.BufferGeometry) {
   let json: any;
   if (simple(this)) {
     const data: any = { attributes: Object.fromEntries(Object.entries(this.attributes).map(([k, a]) => [k, pack(a as THREE.BufferAttribute)])) };
+    // Estas sempre foram gravadas só com os números, sem os outros campos.
+    if ((this as { parameters?: unknown }).parameters) for (const k in data.attributes) data.attributes[k] = (({ itemSize, type, array, normalized }) => ({ itemSize, type, array, normalized }))(data.attributes[k]);
     if (this.index) data.index = { type: this.index.array.constructor.name, array: pack(this.index).array };
     if (this.groups.length) data.groups = this.groups.map((g) => ({ ...g }));
     if (this.boundingSphere) data.boundingSphere = this.boundingSphere.toJSON();
