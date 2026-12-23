@@ -74,7 +74,7 @@ for (let id = 6; id < 26; id++) {
 }
 for (let id = 3; id < 26; id++) assert.ok(!(await light.answer(id)).result.isError, `pedido ${id}`);
 assert.equal(new Set(light.seen.map((m) => m.id)).size, light.seen.length, "nenhuma resposta repetida");
-light.send(tool(30, "describe_scene"));
+light.send(tool(30, "describe_scene", { levels: 99 }));
 const scene = (await light.answer(30)).result.content[0].text;
 for (const n of ["a", "grande", "b", "c6", "c25"]) assert.match(scene, new RegExp(`- ${n} \\(`));
 

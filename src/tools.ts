@@ -14,7 +14,7 @@ import {
   bindSkin,
   skeletonFor,
   checkpoint,
-  removeHiddenFaces,
+  removeHiddenSoon,
   transformMany,
   duplicateMany,
   groupMany,
@@ -515,8 +515,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
       "Peça transparente ou aberta (plane) não esconde nada; peça com material inteligente, com modificadores ou presa em osso fica inteira. " +
       "Rode no fim, com tudo no lugar: se mover uma peça depois, aparece o buraco.",
     { target: z.string().optional().describe("Só este grupo; sem ele, a cena inteira") },
-    ({ target }) => {
-      const r = removeHiddenFaces(target);
+    async ({ target }) => {
+      const r = await removeHiddenSoon(target);
       const pt = (n: number) => n.toLocaleString("pt-BR");
       if (!r.removed) return "Nada pra tirar: nenhuma face está escondida.";
       const gone = r.buried.length ? ` Peças enterradas apagadas (${r.buried.length}): ${r.buried.slice(0, 12).join(", ")}${r.buried.length > 12 ? "..." : ""}.` : "";

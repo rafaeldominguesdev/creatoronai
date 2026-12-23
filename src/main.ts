@@ -7,7 +7,7 @@ import { simplifyReady } from "./simplify.js";
 import { godotScene } from "./godot-scene.js";
 import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
 import { checkExport } from "./check-files.js";
-import { animations, exportSnapshot, find, historyState, lightStats, scene, snapshot, writeExport } from "./scene.js";
+import { animations, exportSnapshot, find, historyState, lightStats, scene, smartReady, snapshot, writeExport } from "./scene.js";
 import { onlyNew } from "./geomcache.js";
 import { hiddenWindow } from "./hidden-window.js";
 import { openSession } from "./sessao.js";
@@ -180,15 +180,25 @@ function pushScene() {
   send("scene", { data: light.data, history: historyState(), selection });
 }
 
+// Contas do material inteligente primeiro, em fatias. Mudança que chega no meio vai junto: a cena só é lida no fim.
+let pushing: Promise<void> | null = null;
+function pushSceneReady(): Promise<void> {
+  const open = viewer && !viewer.isDestroyed();
+  return (pushing ??= (open ? smartReady() : Promise.resolve()).catch(() => {}).then(() => {
+    pushing = null;
+    pushScene();
+  }));
+}
+
 // A IA manda várias mudanças de uma vez: a janela recebe a cena uma vez só por leva.
 // Cena cara de montar espera mais entre uma leva e outra, pra sobrar tempo pra IA trabalhar.
 let pushCost = 0;
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 function pushSceneSoon() {
-  pushTimer ??= setTimeout(() => {
-    pushTimer = null;
+  pushTimer ??= setTimeout(async () => {
     const start = performance.now();
-    pushScene();
+    await pushSceneReady();
+    pushTimer = null;
     pushCost = performance.now() - start;
   }, Math.min(3000, Math.max(80, pushCost * 3)));
 }
@@ -264,6 +274,7 @@ async function shoot(win: BrowserWindow, req: RenderRequest): Promise<string[]> 
   await ready(win);
   const id = ++renderSeq;
   // Montar a cena trava o processo: vem antes do relógio, senão o prazo estoura sem a foto nem ter começado.
+  await smartReady();
   const { data, sent } = onlyNew(snapshot(), sentToRenderer);
   sentToRenderer = sent;
   const result = new Promise<string[]>((res, rej) => {
@@ -324,6 +335,7 @@ async function askIn<T extends object>(win: BrowserWindow, channel: string, repl
 async function exportModel({ path, format, light, only, sizeMm, textures, textureSize }: ExportRequest) {
   await simplifyReady;
   const base = basename(path, extname(path));
+  await smartReady(only);
   const out = await ask<Exported>("export", "exported", { scene: exportSnapshot(light, only), light, format, base, sizeMm, textures, textureSize }, 120, "A exportação passou de 2 minutos. Simplifique as malhas pesadas ou exporte por partes com names.");
   if (light) lightStats.after = out.meshes;
   const files: Awaited<ReturnType<typeof writeExport>>[] = [];
@@ -353,7 +365,7 @@ const toolbox = createToolbox({
     if (pref("autoOpen", true)) openViewer();
     markDirty();
     scheduleRecovery();
-    if (source === "voce") pushScene();
+    if (source === "voce") void pushSceneReady();
     else pushSceneSoon();
   },
   projectSaved: addRecent,

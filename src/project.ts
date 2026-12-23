@@ -1,7 +1,8 @@
 // Salvar e abrir projeto: a cena de origem e as animações num arquivo .creator (JSON).
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { basename, dirname, extname, isAbsolute, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { basename, extname, isAbsolute, resolve } from "node:path";
 import { modifiersReady } from "./modifiers.js";
+import { writeGrowing, writeProject } from "./project-file.js";
 import { loadProjectState, projectState, scene } from "./scene.js";
 
 export const EXTENSION = "creator";
@@ -21,6 +22,9 @@ let savedAt: number | null = null;
 let listener: (s: ProjectStatus) => void = () => {};
 // Abrir ou começar um projeto também passa pelo aviso de "cena mudou"; esse aviso não pode marcar alteração.
 let skipDirty = false;
+// Quantas mudanças e quantos projetos já passaram: a gravação vai em fatias, e a cena pode mudar no meio.
+let changes = 0;
+let opened = 0;
 
 export function onProjectStatus(f: (s: ProjectStatus) => void) {
   listener = f;
@@ -40,6 +44,7 @@ export function markDirty() {
     skipDirty = false;
     return;
   }
+  changes++;
   if (dirty) return;
   dirty = true;
   emit();
@@ -59,28 +64,22 @@ function normalize(path: string): string {
   return extname(p).toLowerCase() === `.${EXTENSION}` ? p : `${p}.${EXTENSION}`;
 }
 
-export function projectData() {
-  return { format: FORMAT, version: VERSION, savedAt: new Date().toISOString(), ...projectState() };
-}
-
-// Grava num arquivo temporário e troca de nome: um erro no meio não estraga o projeto que já existia.
-async function writeAtomic(path: string, text: string) {
-  await mkdir(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp-${process.pid}`;
-  await writeFile(tmp, text);
-  await rename(tmp, path);
+export function projectData(raw = false) {
+  return { format: FORMAT, version: VERSION, savedAt: new Date().toISOString(), ...projectState(raw) };
 }
 
 export async function saveProject(path?: string): Promise<{ path: string; bytes: number }> {
   const target = path ? normalize(path) : current;
   if (!target) throw new Error("O projeto ainda não tem arquivo: passe o caminho (ex.: /Users/voce/Documentos/espada.creator)");
-  const text = JSON.stringify(projectData());
-  await writeAtomic(target, text);
+  const [at, which] = [changes, opened];
+  const bytes = await writeProject(target, projectData(true));
+  // Outro projeto foi aberto enquanto este era gravado: o arquivo está certo, mas já não é o atual.
+  if (which !== opened) return { path: target, bytes };
   current = target;
-  dirty = false;
+  dirty = changes !== at;
   savedAt = Date.now();
   emit();
-  return { path: target, bytes: Buffer.byteLength(text) };
+  return { path: target, bytes };
 }
 
 export async function readProject(path: string): Promise<{ scene: unknown; animations: unknown[] }> {
@@ -104,6 +103,7 @@ export async function openProject(path: string, opts: { recovery?: boolean } = {
   const data = await readProject(target);
   await modifiersReady;
   loadProjectState(data);
+  opened++;
   current = opts.recovery ? null : target;
   dirty = !!opts.recovery;
   skipDirty = !opts.recovery;
@@ -113,6 +113,7 @@ export async function openProject(path: string, opts: { recovery?: boolean } = {
 
 // Cena nova: o projeto volta a ser "Sem título".
 export function resetProject() {
+  opened++;
   current = null;
   dirty = false;
   skipDirty = true;
@@ -122,5 +123,5 @@ export function resetProject() {
 
 // Cópia de segurança automática, pra recuperar a cena se o app fechar sem salvar.
 export async function writeRecovery(path: string) {
-  await writeAtomic(path, JSON.stringify({ ...projectData(), pieces: countPieces(), project: current }));
+  await writeGrowing(path, () => ({ ...projectData(true), pieces: countPieces(), project: current }));
 }

@@ -292,67 +292,112 @@ function curvature(points: Float32Array, normals: Float32Array, areas: Float32Ar
   return out;
 }
 
-// BVH de triângulos pra os raios de oclusão.
-class BVH {
-  private nodes: number[] = [];
-  private flat = new Float64Array();
-  private stack = new Int32Array(128);
-  private order: Uint32Array;
-  private bounds: Float32Array;
+// Árvore de caixas: divide ao meio pelo lado mais comprido até sobrar "leaf" itens.
+// Nó: [minx miny minz maxx maxy maxz, esquerda (ou -início-1 se folha), direita (ou quantidade)]
+class Tree {
+  readonly flat: Float64Array;
+  readonly order: Uint32Array;
+  // Lado em que cada nó foi dividido.
+  readonly axis: Uint8Array;
+  readonly stack = new Int32Array(128);
+  constructor(bounds: Float32Array, leaf: number) {
+    const count = bounds.length / 6;
+    const order = (this.order = new Uint32Array(count));
+    for (let i = 0; i < count; i++) order[i] = i;
+    const flat = new Float64Array(Math.max(1, count * 2) * 8);
+    const axes = new Uint8Array(flat.length / 8);
+    const mid2 = new Float64Array(count);
+    let used = 0;
+    const build = (start: number, end: number): number => {
+      const at = used++;
+      const id = at * 8;
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+      for (let i = start; i < end; i++) {
+        const t = order[i] * 6;
+        if (bounds[t] < x0) x0 = bounds[t];
+        if (bounds[t + 1] < y0) y0 = bounds[t + 1];
+        if (bounds[t + 2] < z0) z0 = bounds[t + 2];
+        if (bounds[t + 3] > x1) x1 = bounds[t + 3];
+        if (bounds[t + 4] > y1) y1 = bounds[t + 4];
+        if (bounds[t + 5] > z1) z1 = bounds[t + 5];
+      }
+      flat[id] = x0;
+      flat[id + 1] = y0;
+      flat[id + 2] = z0;
+      flat[id + 3] = x1;
+      flat[id + 4] = y1;
+      flat[id + 5] = z1;
+      if (end - start <= leaf) {
+        flat[id + 6] = -start - 1;
+        flat[id + 7] = end - start;
+        return at;
+      }
+      const w = [x1 - x0, y1 - y0, z1 - z0];
+      const axis = w[1] > w[0] ? (w[2] > w[1] ? 2 : 1) : w[2] > w[0] ? 2 : 0;
+      axes[at] = axis;
+      for (let i = start; i < end; i++) mid2[order[i]] = bounds[order[i] * 6 + axis] + bounds[order[i] * 6 + 3 + axis];
+      const mid = (start + end) >> 1;
+      // Separa a metade de menor centro, sem pôr tudo em ordem.
+      let lo = start, hi = end - 1;
+      while (lo < hi) {
+        const pivot = mid2[order[(lo + hi) >> 1]];
+        let a = lo, b = hi;
+        while (a <= b) {
+          while (mid2[order[a]] < pivot) a++;
+          while (mid2[order[b]] > pivot) b--;
+          if (a <= b) {
+            const swap = order[a];
+            order[a++] = order[b];
+            order[b--] = swap;
+          }
+        }
+        if (mid <= b) hi = b;
+        else if (mid >= a) lo = a;
+        else break;
+      }
+      const left = build(start, mid);
+      const right = build(mid, end);
+      flat[id + 6] = left;
+      flat[id + 7] = right;
+      return at;
+    };
+    if (count) build(0, count);
+    this.flat = flat.slice(0, used * 8);
+    this.axis = axes;
+  }
+}
+
+// O que os raios de oclusão batem: os triângulos de uma peça, ou várias peças juntas.
+interface Target {
+  box: ArrayLike<number>;
+  hit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, far: number): number;
+}
+
+export class BVH implements Target {
+  private tree: Tree;
+  readonly box: ArrayLike<number>;
   constructor(private tris: Float32Array) {
-    const count = tris.length / 9;
-    this.order = new Uint32Array(count).map((_, i) => i);
-    this.bounds = new Float32Array(count * 6);
-    for (let t = 0; t < count; t++) {
+    const bounds = new Float32Array((tris.length / 9) * 6);
+    for (let t = 0, b = 0; t < tris.length; t += 9, b += 6)
       for (let a = 0; a < 3; a++) {
-        const v = [tris[t * 9 + a], tris[t * 9 + 3 + a], tris[t * 9 + 6 + a]];
-        this.bounds[t * 6 + a] = Math.min(...v);
-        this.bounds[t * 6 + 3 + a] = Math.max(...v);
+        bounds[b + a] = Math.min(tris[t + a], tris[t + 3 + a], tris[t + 6 + a]);
+        bounds[b + 3 + a] = Math.max(tris[t + a], tris[t + 3 + a], tris[t + 6 + a]);
       }
-    }
-    if (count) this.build(0, count);
-    this.flat = Float64Array.from(this.nodes);
+    this.tree = new Tree(bounds, 4);
+    this.box = this.tree.flat.slice(0, 6);
   }
-  // Nó: [minx miny minz maxx maxy maxz, esquerda (ou -início-1 se folha), direita (ou quantidade)]
-  private build(start: number, end: number): number {
-    const id = this.nodes.length / 8;
-    const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (let i = start; i < end; i++) {
-      const t = this.order[i];
-      for (let a = 0; a < 3; a++) {
-        b[a] = Math.min(b[a], this.bounds[t * 6 + a]);
-        b[3 + a] = Math.max(b[3 + a], this.bounds[t * 6 + 3 + a]);
-      }
-    }
-    this.nodes.push(...b, 0, 0);
-    if (end - start <= 4) {
-      this.nodes[id * 8 + 6] = -start - 1;
-      this.nodes[id * 8 + 7] = end - start;
-      return id;
-    }
-    const axis = [0, 1, 2].reduce((best, a) => (b[3 + a] - b[a] > b[3 + best] - b[best] ? a : best), 0);
-    const c = (t: number) => this.bounds[t * 6 + axis] + this.bounds[t * 6 + 3 + axis];
-    const slice = Array.from(this.order.subarray(start, end)).sort((x, y) => c(x) - c(y));
-    this.order.set(slice, start);
-    const mid = (start + end) >> 1;
-    const left = this.build(start, mid);
-    const right = this.build(mid, end);
-    this.nodes[id * 8 + 6] = left;
-    this.nodes[id * 8 + 7] = right;
-    return id;
-  }
-  // Distância até o primeiro triângulo na direção, ou Infinity.
+  // Distância até o primeiro triângulo na direção, ou far se não houver nenhum antes.
   hit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, far: number): number {
-    if (this.flat.length === 0) return Infinity;
-    const N = this.flat;
+    const { flat: N, order, axis, stack } = this.tree;
+    if (N.length === 0) return far;
     const T = this.tris;
     const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
     let best = far;
-    const stack = this.stack;
     stack[0] = 0;
     let depth = 1;
     while (depth) {
-      const id = stack[--depth] * 8;
+      const at = stack[--depth];
+      const id = at * 8;
       let t0 = 0, t1 = best;
       let a = (N[id] - ox) * ix, b = (N[id + 3] - ox) * ix;
       t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
@@ -365,7 +410,7 @@ class BVH {
       if (l < 0) {
         const start = -l - 1;
         for (let i = start; i < start + N[id + 7]; i++) {
-          const t = this.order[i] * 9;
+          const t = order[i] * 9;
           // Möller–Trumbore.
           const e1x = T[t + 3] - T[t], e1y = T[t + 4] - T[t + 1], e1z = T[t + 5] - T[t + 2];
           const e2x = T[t + 6] - T[t], e2y = T[t + 7] - T[t + 1], e2z = T[t + 8] - T[t + 2];
@@ -383,8 +428,47 @@ class BVH {
           if (d > 1e-5 && d < best) best = d;
         }
       } else {
-        stack[depth++] = l;
-        stack[depth++] = N[id + 7];
+        // Por último o lado de onde o raio vem: ele sai primeiro da pilha e encurta o resto da busca.
+        const back = (axis[at] === 0 ? dx : axis[at] === 1 ? dy : dz) < 0;
+        stack[depth++] = back ? l : N[id + 7];
+        stack[depth++] = back ? N[id + 7] : l;
+      }
+    }
+    return best;
+  }
+}
+
+// Peças vizinhas numa árvore só, com a árvore de cada uma feita uma vez pra todas que a usam.
+class Group {
+  private tree: Tree;
+  constructor(private items: Target[]) {
+    const bounds = new Float32Array(items.length * 6);
+    items.forEach((t, i) => bounds.set(t.box, i * 6));
+    this.tree = new Tree(bounds, 1);
+  }
+  hit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, far: number): number {
+    const { flat: N, order, axis, stack } = this.tree;
+    const ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;
+    let best = far;
+    stack[0] = 0;
+    let depth = 1;
+    while (depth) {
+      const at = stack[--depth];
+      const id = at * 8;
+      let t0 = 0, t1 = best;
+      let a = (N[id] - ox) * ix, b = (N[id + 3] - ox) * ix;
+      t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+      a = (N[id + 1] - oy) * iy; b = (N[id + 4] - oy) * iy;
+      t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+      a = (N[id + 2] - oz) * iz; b = (N[id + 5] - oz) * iz;
+      t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+      if (t0 > t1) continue;
+      const l = N[id + 6];
+      if (l < 0) best = this.items[order[-l - 1]].hit(ox, oy, oz, dx, dy, dz, best);
+      else {
+        const back = (axis[at] === 0 ? dx : axis[at] === 1 ? dy : dz) < 0;
+        stack[depth++] = back ? l : N[id + 7];
+        stack[depth++] = back ? N[id + 7] : l;
       }
     }
     return best;
@@ -392,7 +476,7 @@ class BVH {
 }
 
 // Oclusão de ambiente: raios num hemisfério (mais perto da normal pesa mais), contra a peça e as vizinhas.
-function occlusion(points: Float32Array, normals: Float32Array, bvh: BVH, rays: number, far: number, eps: number, only: Uint8Array): Float32Array {
+function occlusion(points: Float32Array, normals: Float32Array, bvh: Group, rays: number, far: number, eps: number, only: Uint8Array): Float32Array {
   const n = points.length / 3;
   const out = new Float32Array(n);
   const golden = Math.PI * (3 - Math.sqrt(5));
@@ -419,14 +503,14 @@ function occlusion(points: Float32Array, normals: Float32Array, bvh: BVH, rays: 
       const dy = ty * lx + by * ly + ny * lz;
       const dz = tz * lx + bz * ly + nz * lz;
       const t = bvh.hit(ox, oy, oz, dx, dy, dz, far);
-      open += t === Infinity || t >= far ? 1 : t / far;
+      open += t >= far ? 1 : t / far;
     }
     out[i] = open / rays;
   }
   return out;
 }
 
-export function bake(src: THREE.BufferGeometry, matrix: THREE.Matrix4, neighbors: Float32Array[], opts: BakeOptions): Baked {
+export function bake(src: THREE.BufferGeometry, matrix: THREE.Matrix4, neighbors: BVH[], opts: BakeOptions): Baked {
   src.computeBoundingBox();
   const size = src.boundingBox!.clone().applyMatrix4(matrix).getSize(new THREE.Vector3()).length();
   const coarse = THREE.MathUtils.clamp(size / 24, 0.02, 0.15);
@@ -514,14 +598,7 @@ export function bake(src: THREE.BufferGeometry, matrix: THREE.Matrix4, neighbors
   const cavity = cavC.map((c) => Math.min(1, Math.max(0, (-c - 0.1) / 0.9)));
 
   // Raios contra a malha original: é a mesma superfície, com muito menos triângulos.
-  const all = [trianglesOf(src, matrix), ...neighbors];
-  const merged = new Float32Array(all.reduce((s, a) => s + a.length, 0));
-  let off = 0;
-  for (const a of all) {
-    merged.set(a, off);
-    off += a.length;
-  }
-  const bvh = new BVH(merged);
+  const bvh = new Group([new BVH(trianglesOf(src, matrix)), ...neighbors.filter((n) => n.box.length)]);
   const raw = occlusion(points, normals, bvh, opts.aoRays, opts.aoDistance, Math.max(size * 1e-4, 1e-4), cast);
   for (let i = 0; i < n; i++) {
     if (cast[i]) continue;
