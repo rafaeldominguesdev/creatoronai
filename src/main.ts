@@ -7,7 +7,7 @@ import { appendFileSync, existsSync, fstatSync, mkdirSync, readdirSync, readFile
 import { simplifyReady } from "./simplify.js";
 import { godotScene } from "./godot-scene.js";
 import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
-import { exportSnapshot, find, historyState, lightStats, scene, smartReady, snapshot, writeExport } from "./scene.js";
+import { exportSnapshot, find, historyState, lightStats, hasSmart, scene, smartReady, snapshot, writeExport } from "./scene.js";
 import { onlyNew } from "./geomcache.js";
 import { formats, importable, type Exported, type Format } from "./formats.js";
 import type { ExportRequest } from "./export-tool.js";
@@ -180,11 +180,19 @@ function pushScene() {
 
 // Contas do material inteligente primeiro, em fatias. Mudança que chega no meio vai junto: a cena só é lida no fim.
 let pushing: Promise<void> | null = null;
-function pushSceneReady(): Promise<void> {
-  const open = viewer && !viewer.isDestroyed();
-  return (pushing ??= (open ? smartReady() : Promise.resolve()).catch(() => {}).then(() => {
+// A última remessa, até ela ter chegado.
+let arrived: Promise<void> | null = null;
+function pushSceneReady(): Promise<void> | null {
+  if (pushing) return pushing;
+  if (!viewer || viewer.isDestroyed() || !hasSmart()) {
+    pushScene();
+    return null;
+  }
+  return (arrived = pushing = smartReady().catch(() => {}).then(async () => {
     pushing = null;
     pushScene();
+    // A cena sai por um caminho e a resposta por outro: uma volta de folga, pra cena chegar antes.
+    await new Promise((r) => setTimeout(r, 5));
   }));
 }
 
@@ -194,9 +202,9 @@ let pushCost = 0;
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 function pushSceneSoon() {
   pushTimer ??= setTimeout(async () => {
+    pushTimer = null;
     const start = performance.now();
     await pushSceneReady();
-    pushTimer = null;
     pushCost = performance.now() - start;
   }, Math.min(3000, Math.max(80, pushCost * 3)));
 }
@@ -351,7 +359,7 @@ const toolbox = createToolbox({
     if (pref("autoOpen", true)) openViewer();
     markDirty();
     scheduleRecovery();
-    if (source === "voce") void pushSceneReady();
+    if (source === "voce") pushSceneReady();
     else pushSceneSoon();
   },
   projectSaved: addRecent,
@@ -379,7 +387,12 @@ const toolbox = createToolbox({
 });
 
 // A janela usa as mesmas ferramentas da IA: o que a pessoa faz, a IA também consegue.
-ipcMain.handle("invoke", (_e, req: { tool: string; args: unknown }) => toolbox.invoke(req.tool, req.args, "voce"));
+ipcMain.handle("invoke", async (_e, req: { tool: string; args: unknown }) => {
+  const out = await toolbox.invoke(req.tool, req.args, "voce");
+  // A janela conta com a cena nova já ter chegado quando vem a resposta.
+  await arrived;
+  return out;
+});
 
 ipcMain.on("selection", (_e, name: string | null) => {
   selection = name;
