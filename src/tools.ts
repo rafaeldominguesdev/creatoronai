@@ -1333,12 +1333,12 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "add_bone",
     "change",
-    "Cria um osso do esqueleto. Ponha o osso na junta onde a peça gira (ombro, cotovelo, quadril, pescoço). " +
-      "O osso raiz costuma ser o quadril ('hips'), dentro de um grupo do personagem; os outros ficam dentro dele em cadeia. " +
-      "A posição é relativa ao pai. Nome só com letras sem acento, números, _ e -.",
+    "Cria um osso na junta onde a peça gira (ombro, cotovelo, quadril). " +
+      "A raiz costuma ser o quadril ('hips'), num grupo do personagem; os outros ficam dentro dela em cadeia. " +
+      "Nome só com letras sem acento, números, _ e -.",
     {
       name: z.string().optional(),
-      parent: z.string().optional().describe("Osso pai, ou o grupo do personagem pro osso raiz"),
+      parent: z.string().optional().describe("Osso pai ou, na raiz, o grupo do personagem"),
       ...transform,
     },
     (args) => {
@@ -1351,8 +1351,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "bind_to_bone",
     "change",
-    "Prende uma peça (ou todas as peças de um grupo) num osso: quando o osso gira, a peça vai junto. A peça não sai do lugar. " +
-      "Cada peça segue um osso só (peça rígida, bom pra low-poly). Pra malha contínua que dobra, use bind_skin.",
+    "Prende uma peça (ou todas de um grupo) num osso só: ela gira junto, rígida, sem sair do lugar. Pra malha contínua que dobra, use bind_skin.",
     { target: z.string().describe("Peça ou grupo"), bone: z.string() },
     ({ target, bone }) => `Presas no osso "${bone}": ${nameList(bindToBone(target, bone))}`,
   );
@@ -1360,14 +1359,13 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "bind_skin",
     "change",
-    "Pele que dobra: prende uma malha contínua (ex.: feita com loft, com o braço inteiro numa peça só) no esqueleto inteiro. Cada ponto segue até 4 ossos com pesos calculados sozinhos, então cotovelo e joelho dobram sem quebrar. " +
-      "Num grupo, as peças soltas são presas juntas (as que se encostam nos mesmos pontos não abrem na emenda), e as já presas num osso só com bind_to_bone (olho, espada na mão) ficam como estão. " +
-      "Monte antes o esqueleto na posição de repouso, com os ossos dentro da malha. Os pesos se refazem sozinhos quando você muda a malha ou move um osso. " +
-      "A malha precisa de cortes perto das juntas (3 ou mais em volta do cotovelo). Confira com render_view numa pose dobrada.",
+    "Pele que dobra: prende uma malha contínua (ex.: loft com o braço inteiro) no esqueleto, com pesos calculados sozinhos e refeitos quando a malha ou o osso muda. " +
+      "Num grupo, as peças soltas são presas juntas, sem abrir na emenda; as já presas com bind_to_bone (olho, espada) ficam como estão. " +
+      "Monte antes o esqueleto em repouso, com os ossos dentro da malha, e deixe 3 cortes ou mais perto de cada junta. Confira com render_view numa pose dobrada.",
     {
       target: z.string().describe("Peça ou grupo"),
-      bone: z.string().optional().describe("Osso de cima do esqueleto (ou do pedaço dele que puxa a pele); sem ele, o esqueleto do mesmo grupo"),
-      softness: z.number().min(0.05).max(2).default(0.5).describe("Maciez das dobras: menor = dobra mais seca, maior = mais espalhada"),
+      bone: z.string().optional().describe("Osso de cima do esqueleto ou do pedaço que puxa a pele (padrão: o do mesmo grupo)"),
+      softness: z.number().min(0.05).max(2).default(0.5).describe("Maciez da dobra: menor = mais seca"),
     },
     ({ target, bone, softness }) => {
       const r = bindSkin(target, bone, softness);
@@ -1377,24 +1375,24 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
   );
 
-  define("unbind", "change", "Solta uma peça (ou as peças de um grupo) do osso.", { target: z.string() }, ({ target }) => `${unbind(target)} peça(s) soltas.`);
+  define("unbind", "change", "Solta uma peça ou um grupo do osso.", { target: z.string() }, ({ target }) => `${unbind(target)} peça(s) soltas.`);
 
   const keyframe = z.object({
     time: z.number().min(0).describe("Segundos"),
-    rotation: vec3.optional().describe("Rotação local do osso em graus (absoluta, não somada à de repouso)"),
-    position: vec3.optional().describe("Posição local do osso"),
+    rotation: vec3.optional().describe("Local, em graus (absoluta, não somada à de repouso)"),
+    position: vec3.optional().describe("Local"),
     scale: vec3.optional(),
-    shapes: z.record(z.string(), z.number().min(0).max(1)).optional().describe("Expressões e formas da peça ou do personagem inteiro, ex.: {\"sorrir\": 1}"),
+    shapes: z.record(z.string(), z.number().min(0).max(1)).optional().describe("Formas da peça ou do personagem, ex.: {\"sorrir\": 1}"),
   });
 
   define(
     "add_animation",
     "change",
-    "Cria uma animação com quadros-chave por osso. Pra repetir em loop sem pulo, o último quadro deve ser igual ao primeiro. " +
-      "Ex.: andar de 1s com pernas indo de +30° a -30° em X. Confira as poses com render_view usando animation e time.",
+    "Cria uma animação com quadros-chave por osso. Pra repetir sem pulo, o último quadro deve ser igual ao primeiro. " +
+      "Confira as poses com render_view (animation e time).",
     {
-      name: z.string().describe("Ex.: walk, idle, attack"),
-      duration: z.number().positive().describe("Duração em segundos"),
+      name: z.string(),
+      duration: z.number().positive().describe("Segundos"),
       tracks: z.array(z.object({ bone: z.string(), keyframes: z.array(keyframe).min(1) })).min(1),
     },
     (args) => {
@@ -1406,17 +1404,16 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "add_ready_animation",
     "change",
-    "Põe uma animação pronta num personagem com esqueleto humanoide, de qualquer tamanho e proporção: " +
+    "Põe uma animação pronta num personagem humanoide de qualquer proporção: " +
       readyKinds.map((k) => `${k} (${readyLabels[k].toLowerCase()})`).join(", ") +
       ". Acha os ossos pelo nome, em português ou inglês (hips/quadril, spine/coluna, upper_arm_l/braco_e, forearm_l/antebraco_e, thigh_l/coxa_e, shin_l/canela_e, foot_l/pe_e...), e pela posição, e avisa quais faltaram. " +
-      "idle, walk e run repetem sem tranco; as outras tocam uma vez. O personagem anda sem sair do lugar: a resposta diz a velocidade pra usar no jogo sem o pé patinar. " +
-      "Pedir de novo a mesma no mesmo personagem troca a anterior.",
+      "Só idle, walk e run repetem. Anda sem sair do lugar: a resposta diz a velocidade pro jogo. Pedir de novo troca a anterior.",
     {
-      target: z.string().describe("O personagem: o grupo dele, uma peça ou um osso"),
+      target: z.string().describe("O personagem: grupo, peça ou osso"),
       kind: z.enum(readyKinds as unknown as [string, ...string[]]),
-      name: z.string().optional().describe("Nome da animação no arquivo (padrão: o próprio tipo, ex.: walk)"),
-      speed: z.number().min(0.25).max(4).default(1).describe("1 = normal, 2 = duas vezes mais rápida"),
-      intensity: z.number().min(0.2).max(1.5).default(1).describe("Tamanho do movimento: 0.5 = discreto, 1.5 = exagerado"),
+      name: z.string().optional().describe("Padrão: o próprio tipo"),
+      speed: z.number().min(0.25).max(4).default(1).describe("2 = duas vezes mais rápida"),
+      intensity: z.number().min(0.2).max(1.5).default(1).describe("0.5 = discreto, 1.5 = exagerado"),
     },
     ({ target, kind, name, speed, intensity }) => {
       const r = addReadyAnimation({ root: skeletonFor(target).name, kind: kind as ReadyKind, name, speed, intensity });
@@ -1426,7 +1423,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
   );
 
-  define("delete_animation", "change", "Apaga uma animação (use antes de recriar com o mesmo nome).", { name: z.string() }, ({ name }) => {
+  define("delete_animation", "change", "Apaga uma animação (antes de recriar com o mesmo nome).", { name: z.string() }, ({ name }) => {
     deleteAnimation(name);
     return `Animação "${name}" apagada.`;
   });
