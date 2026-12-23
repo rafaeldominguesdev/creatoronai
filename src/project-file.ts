@@ -110,10 +110,14 @@ interface Written {
   // Fim da última malha e tamanho do arquivo.
   end: number;
   size: number;
-  kept: Map<object, number>;
+  // Pelo número da malha, e não por ela: guardar a malha aqui não deixaria a memória voltar.
+  kept: Map<number, number>;
   waste: number;
 }
 const written = new Map<string, Written>();
+const numbers = new WeakMap<object, number>();
+let lastNumber = 0;
+const numberOf = (g: object) => numbers.get(g) ?? (numbers.set(g, ++lastNumber), lastNumber);
 let queue: Promise<unknown> = Promise.resolve();
 
 export function writeGrowing(path: string, read: () => Fields): Promise<void> {
@@ -130,7 +134,7 @@ async function grow(path: string, data: Fields) {
   let was = written.get(path);
   written.delete(path);
   if (was) {
-    const now = new Set(list);
+    const now = new Set(list.map(numberOf));
     for (const [g, bytes] of was.kept)
       if (!now.has(g)) {
         was.waste += bytes;
@@ -155,12 +159,12 @@ async function grow(path: string, data: Fields) {
       if (!some) await out.add(`{${fields({ format, version }).join(",")},"scene":{"geometries":[`);
       some &&= next.kept.size > 0 || next.waste > 0;
       for (const g of list) {
-        if (next.kept.has(g)) continue;
+        if (next.kept.has(numberOf(g))) continue;
         const start = out.chars;
         if (some) await out.add(",");
         some = true;
         for (const text of geometryText(g)) await out.add(text);
-        next.kept.set(g, out.chars - start);
+        next.kept.set(numberOf(g), out.chars - start);
       }
       await out.flush();
       next.end = out.at;

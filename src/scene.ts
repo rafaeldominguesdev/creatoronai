@@ -779,12 +779,13 @@ export async function smartReady(only?: Only): Promise<void> {
     out.updateMatrixWorld(true);
     applyModifiers(out);
     applyPlaces(out, false);
-    const jobs: (() => void)[] = [];
+    const jobs: Generator<void, void>[] = [];
     applySmart(out, true, jobs);
     if (!jobs.length) return;
     const now = lastShot;
     for (const job of jobs) {
-      job();
+      // A peça já começada vai até o fim, senão a conta se perde.
+      while (!job.next().done) await breathe();
       await breathe();
       if (lastShot !== now) break;
     }

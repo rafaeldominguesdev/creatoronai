@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { unwrap, type Atlas } from "./atlas.js";
 import { BVH, bake, worldTriangles, type Baked } from "./bake.js";
+import { atOnce } from "./slices.js";
 import { smartPresets, type SmartMaps, type SmartSpec } from "./smart-presets.js";
 
 // Materiais inteligentes no estilo do Substance Painter: camadas (base, desgaste nas quinas,
@@ -64,7 +65,7 @@ export function smartSpecOf(mesh: THREE.Mesh): SmartSpec | undefined {
 // Troca, na cópia da cena (nunca na cena de verdade), a geometria e o material das peças com material inteligente.
 // Com "missing", não troca nada: só anota as contas que faltam, uma por peça, pra quem quiser fazer aos poucos.
 // "part" = só um pedaço da cena, e o que o resto usa continua guardado.
-export function applySmart(out: THREE.Object3D, part = false, missing?: (() => void)[]) {
+export function applySmart(out: THREE.Object3D, part = false, missing?: Generator<void, void>[]) {
   const meshes: THREE.Mesh[] = [];
   out.traverse((o) => {
     if (o instanceof THREE.Mesh) meshes.push(o);
@@ -108,10 +109,15 @@ export function applySmart(out: THREE.Object3D, part = false, missing?: (() => v
     ].join("|");
 
     if (missing) {
-      if (!cache.has(key)) missing.push(() => void cache.set(key, build(mesh, spec, near.map(treeOf), size, aoDistance)));
+      if (!cache.has(key))
+        missing.push(
+          (function* () {
+            cache.set(key, yield* build(mesh, spec, () => near.map(treeOf), size, aoDistance));
+          })(),
+        );
       continue;
     }
-    const result = cache.get(key) ?? build(mesh, spec, near.map(treeOf), size, aoDistance);
+    const result = cache.get(key) ?? atOnce(build(mesh, spec, () => near.map(treeOf), size, aoDistance));
     // Reinsere no fim: o começo do mapa é sempre o usado há mais tempo.
     cache.delete(key);
     cache.set(key, result);
@@ -136,24 +142,29 @@ export function applySmart(out: THREE.Object3D, part = false, missing?: (() => v
   for (const [k, r] of [...cache].reverse()) if (!inUse.has(k) && (spare += bytesOf(r)) > (part ? SPARE * 4 : SPARE)) cache.delete(k);
 }
 
-function build(mesh: THREE.Mesh, spec: SmartSpec, neighbors: BVH[], size: number, aoDistance: number): Result {
+// Cada etapa pesada termina numa parada, pra quem estiver fazendo aos poucos.
+function* build(mesh: THREE.Mesh, spec: SmartSpec, around: () => BVH[], size: number, aoDistance: number): Generator<void, Result> {
   const preset = smartPresets[spec.preset];
   const src = mesh.geometry as THREE.BufferGeometry;
   const scale = new THREE.Vector3().setFromMatrixScale(mesh.matrixWorld);
   scale.set(Math.abs(scale.x), Math.abs(scale.y), Math.abs(scale.z));
   const atlas = unwrap(src, scale, spec.resolution);
+  yield;
+  const neighbors = around();
+  yield;
 
   const loose = new THREE.BufferGeometry();
   loose.setAttribute("position", (src.index ? src.toNonIndexed() : src).getAttribute("position"));
   loose.setAttribute("atlas", new THREE.BufferAttribute(atlas.uv, 2));
   const edgeRadius = THREE.MathUtils.clamp(size * 0.035, 0.008, 0.06) * preset.edgeScale;
-  const baked = bake(loose, mesh.matrixWorld, neighbors, {
+  const baked = yield* bake(loose, mesh.matrixWorld, neighbors, {
     edgeRadius,
     cavityRadius: edgeRadius * 1.8,
     aoDistance,
     aoRays: 20,
     maxTriangles: 60000,
   });
+  yield;
   const pixels = paintMasks(baked, spec, size, edgeRadius, atlas);
   return { geometry: withAtlas(src, atlas), maps: { id: ++bakes, size: atlas.size, pixels, detail: atlas.detail } };
 }

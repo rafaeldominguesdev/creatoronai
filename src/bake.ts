@@ -510,12 +510,14 @@ function occlusion(points: Float32Array, normals: Float32Array, bvh: Group, rays
   return out;
 }
 
-export function bake(src: THREE.BufferGeometry, matrix: THREE.Matrix4, neighbors: BVH[], opts: BakeOptions): Baked {
+// Com paradas entre as etapas pesadas (slices.ts).
+export function* bake(src: THREE.BufferGeometry, matrix: THREE.Matrix4, neighbors: BVH[], opts: BakeOptions): Generator<void, Baked> {
   src.computeBoundingBox();
   const size = src.boundingBox!.clone().applyMatrix4(matrix).getSize(new THREE.Vector3()).length();
   const coarse = THREE.MathUtils.clamp(size / 24, 0.02, 0.15);
   const fine = THREE.MathUtils.clamp(opts.edgeRadius / 2, 0.003, 0.022);
   const geometry = tessellate(src, matrix, coarse, fine, opts.edgeRadius * 1.1, opts.maxTriangles);
+  yield;
 
   // Solda por posição no mundo; normal de cada ponto = média das faces em volta, pesada pela área.
   const pos = geometry.getAttribute("position");
@@ -591,8 +593,11 @@ export function bake(src: THREE.BufferGeometry, matrix: THREE.Matrix4, neighbors
     for (let k = adjStart[i]; skip && k < adjStart[i + 1]; k++) skip = cast[adj[k]] === 1;
     if (skip) cast[i] = 0;
   }
+  yield;
   const edgeC = relax(curvature(points, normals, areas, new Grid(points, opts.edgeRadius / 2), opts.edgeRadius));
+  yield;
   const cavC = relax(curvature(points, normals, areas, new Grid(points, opts.cavityRadius / 2), opts.cavityRadius));
+  yield;
   // Curva larga (esfera, cápsula) não é quina: só a curvatura acima de 0,2 conta.
   const edge = edgeC.map((c) => Math.min(1, Math.max(0, (c - 0.2) / 0.8)));
   const cavity = cavC.map((c) => Math.min(1, Math.max(0, (-c - 0.1) / 0.9)));
@@ -600,6 +605,7 @@ export function bake(src: THREE.BufferGeometry, matrix: THREE.Matrix4, neighbors
   // Raios contra a malha original: é a mesma superfície, com muito menos triângulos.
   const bvh = new Group([new BVH(trianglesOf(src, matrix)), ...neighbors.filter((n) => n.box.length)]);
   const raw = occlusion(points, normals, bvh, opts.aoRays, opts.aoDistance, Math.max(size * 1e-4, 1e-4), cast);
+  yield;
   for (let i = 0; i < n; i++) {
     if (cast[i]) continue;
     for (let k = adjStart[i]; k < adjStart[i + 1]; k++) raw[i] += raw[adj[k]] / (adjStart[i + 1] - adjStart[i]);
