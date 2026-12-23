@@ -122,6 +122,8 @@ async function sceneFile(name: string): Promise<string> {
       mesh.name = `peca_${i}`;
       mesh.userData = { shape: "mesh", base: "sphere", flat: false };
       mesh.position.set((i % 8) - 4, 0.5, Math.floor(i / 8) - 4);
+      // O arquivo guarda a matriz, não a posição.
+      mesh.updateMatrix();
       scene.add(mesh);
     }
     writeFileSync(path, JSON.stringify(withClip({ format: "creatoronai-projeto", version: 1, savedAt: "", scene: scene.toJSON(), animations: [] }, "peca_0")));

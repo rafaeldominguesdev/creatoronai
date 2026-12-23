@@ -85,6 +85,11 @@
 
   // Resolução: finge quadros lentos.
   const pace = window.__pace;
+  // Esquece o que os quadros de verdade deste computador ensinaram.
+  await wait(1000);
+  pace.enable(false);
+  pace.enable(true);
+  pace.reset();
   const full = composer.readBuffer.width;
   let t = 1e7;
   const turn = (n, ms) => {
@@ -92,6 +97,7 @@
   };
   turn(30, 16);
   check("num computador que dá conta a resolução não muda", pace.scale === 1);
+  pace.reset();
   turn(10, 40);
   check("girando devagar demais, desenha com menos pontos", pace.scale === 0.75 && composer.readBuffer.width < full, pace.scale);
   turn(9, 28);
