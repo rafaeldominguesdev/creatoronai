@@ -523,16 +523,13 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "set_texture",
     "change",
-    "Põe uma textura gerada pelo app (vai junto no .glb, com relevo). Tipos: wood (madeira), planks (tábuas), stone (pedra), brick (tijolo), " +
-      "metal, grass (grama), dirt (terra), sand (areia), fabric (tecido), tiles (azulejo), checker (xadrez), noise. " +
-      "color e color2 são as duas cores da textura; scale = tamanho de uma repetição em metros; bump = força do relevo. kind 'none' tira a textura. " +
-      "Quem colore é a textura: a cor da peça (color do update_object) fica sem efeito enquanto houver textura. " +
-      "Num grupo, vale pra todas as peças dentro.",
+    "Textura gerada pelo app, com relevo, que vai no .glb. scale = metros por repetição; bump = força do relevo; kind 'none' tira. " +
+      "Quem colore é a textura: a cor da peça fica sem efeito enquanto ela houver. Num grupo, vale pra todas as peças dentro.",
     {
       name: z.string(),
       kind: z.enum(["wood", "planks", "stone", "brick", "metal", "grass", "dirt", "sand", "fabric", "tiles", "checker", "noise", "none"]),
-      color: z.string().optional().describe("Cor clara (hex)"),
-      color2: z.string().optional().describe("Cor escura ou do rejunte (hex)"),
+      color: z.string().optional().describe("Cor clara"),
+      color2: z.string().optional().describe("Cor escura ou do rejunte"),
       scale: z.number().positive().default(1),
       bump: z.number().min(0).max(5).default(1),
       seed: z.number().int().default(1),
@@ -566,25 +563,20 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "set_smart_material",
     "change",
-    "Material inteligente no estilo dos estúdios (Substance Painter): o app lê a forma da peça (quinas, cantos, oclusão, o que olha pra cima) " +
-      "e pinta sozinho desgaste nas quinas, sujeira nos cantos e poeira/musgo em cima, com rugosidade e metal certos em cada camada. A malha não muda (mesmos triângulos): o resultado vai no .glb em três imagens só da peça (cor, rugosidade/metal e relevo). " +
-      "Presets: painted_metal (metal pintado gasto: a tinta sai nas quinas e mostra o metal), rusty_iron (ferro enferrujado: ferrugem nos cantos e em cima), " +
-      "old_wood (madeira velha: quinas claras gastas, cantos escuros), mossy_stone (pedra com musgo em cima e nos cantos), dirty_gold (ouro polido com sujeira nos cantos), " +
-      "scratched_plastic (plástico arranhado nas quinas), dirty_fabric (tecido sujo). preset 'none' tira. " +
-      "wear, dirt e top vão de 0 a 1 (desgaste, sujeira, poeira/musgo/ferrugem); sem eles, valem os do preset. color muda a cor de base (tinta, madeira, pedra), accent a da camada de cima. " +
-      "Funciona melhor em peça com quinas (caixa, cilindro, extrusão, malha editada); numa esfera lisa só sujeira e poeira aparecem. " +
-      "Substitui a textura comum (set_texture). Num grupo, vale pra todas as peças dentro, e a oclusão leva em conta as peças vizinhas. " +
-      "resolution é o lado das imagens em pixels; sem ela, sai do tamanho da peça. Chão ou parede de muitos metros fica borrado de perto: ali prefira set_texture, que se repete.",
+    "Material realista (como no Substance Painter): lê a forma da peça e pinta desgaste nas quinas, sujeira nos cantos e poeira, musgo ou ferrugem em cima. A malha não muda; vai no .glb como imagens só da peça. " +
+      "Presets: painted_metal (pintado, a tinta sai nas quinas), rusty_iron, old_wood, mossy_stone, dirty_gold, scratched_plastic, dirty_fabric; 'none' tira. O que faltar vem do preset. " +
+      "Melhor em peça com quinas: numa esfera lisa só sujeira e poeira aparecem. Substitui set_texture. Num grupo, vale pra todas as peças dentro, contando as vizinhas. " +
+      "Chão ou parede de muitos metros fica borrado de perto: ali prefira set_texture, que se repete.",
     {
       name: z.string(),
       preset: z.enum(["none", ...smartKinds] as [string, ...string[]]),
-      color: hex.optional().describe("Cor da base (tinta, madeira, pedra, ouro...)"),
+      color: hex.optional().describe("Cor da base (tinta, madeira, pedra)"),
       accent: hex.optional().describe("Cor da camada de cima (poeira, musgo, ferrugem)"),
-      wear: z.number().min(0).max(1).optional().describe("Desgaste nas quinas, 0 a 1"),
-      dirt: z.number().min(0).max(1).optional().describe("Sujeira nos cantos e embaixo, 0 a 1"),
-      top: z.number().min(0).max(1).optional().describe("Poeira/musgo/ferrugem no que olha pra cima, 0 a 1"),
+      wear: z.number().min(0).max(1).optional().describe("Desgaste nas quinas"),
+      dirt: z.number().min(0).max(1).optional().describe("Sujeira nos cantos e embaixo"),
+      top: z.number().min(0).max(1).optional().describe("Poeira, musgo ou ferrugem em cima"),
       seed: z.number().int().default(1).describe("Muda o desenho das manchas"),
-      resolution: z.union([z.literal(512), z.literal(1024), z.literal(2048)]).optional().describe("Lado das imagens da peça: 512 (leve), 1024 ou 2048 (nítido de perto)"),
+      resolution: z.union([z.literal(512), z.literal(1024), z.literal(2048)]).optional().describe("Lado das imagens em pixels (padrão: conforme o tamanho da peça)"),
     },
     ({ name, preset, color, accent, wear, dirt, top, seed, resolution }) => {
       if (preset === "none") {
@@ -601,17 +593,15 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "paint_strokes",
     "change",
-    "Pinta por cima da peça como um pincel, sem mudar a malha nem o número de triângulos: listra, símbolo, rosto, mancha, detalhe de cor. " +
-      "A tinta fica por cima da cor, da textura (set_texture) ou do material inteligente, e vai no .glb como imagem só da peça. " +
-      "Cada traço é uma linha de pontos no mundo, em metros, ligados entre si e grudados na superfície mais próxima da peça name (até size de distância); um ponto só faz uma bolinha. " +
-      "size é o raio do pincel em metros. Só pinta o lado virado pro ponto: o outro lado de uma peça fina não muda. soft 0 deixa a borda seca, 1 bem macia. " +
-      "erase true tira tinta e mostra o que estava embaixo. Os traços são pintados na ordem: o último fica por cima. Confira com render_view; clear_paint recomeça.",
+    "Pinta por cima da peça como um pincel, sem mudar a malha: listra, símbolo, rosto, mancha. A tinta fica por cima da cor, da textura ou do material inteligente e vai no .glb. " +
+      "Cada traço é uma linha de pontos ligados, grudados na superfície mais próxima da peça (até size de distância); um ponto só faz uma bolinha. " +
+      "Só pinta o lado virado pro ponto. soft 1 = borda bem macia. erase tira tinta. O último traço fica por cima. clear_paint recomeça.",
     {
       strokes: z
         .array(
           z.object({
-            name: z.string().describe("Peça que recebe a tinta"),
-            points: z.array(vec3).min(1).max(5000).describe("Pontos do traço no mundo, em metros"),
+            name: z.string().describe("Peça"),
+            points: z.array(vec3).min(1).max(5000).describe("No mundo, em metros"),
             size: z.number().positive().max(50).describe("Raio do pincel em metros"),
             color: hex.default("#ff5b1f"),
             soft: z.number().min(0).max(1).default(0),
@@ -638,21 +628,20 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "sculpt_strokes",
     "change",
-    "Esculpe a malha com pincel, como quem trabalha argila: rosto, músculo, pedra, dobra de pano, raiz. Só os pontos andam; o número de triângulos não muda, então subdivida antes o que for receber detalhe. " +
-      "brush: draw puxa pra fora na direção da superfície; inflate engorda cada ponto pra onde ele olha; smooth alisa; flatten aplaina; crease faz um sulco fino (invert faz uma crista); grab agarra o que está em volta do primeiro ponto e leva até o último. " +
-      "Cada traço é uma linha de pontos no mundo, em metros, grudados na superfície mais próxima; size é o raio. invert troca o sentido (draw e inflate afundam). mirror repete do outro lado do eixo da peça. " +
-      "Os traços são feitos na ordem. Trabalhe do grande pro pequeno e confira com render_view.",
+    "Esculpe a malha com pincel, como argila: rosto, músculo, pedra, dobra de pano. Não cria triângulos: subdivida antes o que for receber detalhe. " +
+      "brush: draw puxa pra fora; inflate engorda cada ponto pra onde ele olha; smooth alisa; flatten aplaina; crease faz um sulco fino; grab leva o que está em volta do primeiro ponto até o último. " +
+      "Cada traço é uma linha de pontos grudados na superfície mais próxima, feitos na ordem. invert troca o sentido (afunda; em crease, crista). Trabalhe do grande pro pequeno e confira com render_view.",
     {
       strokes: z
         .array(
           z.object({
-            name: z.string().describe("Peça a esculpir"),
+            name: z.string().describe("Peça"),
             brush: z.enum(brushes).default("draw"),
-            points: z.array(vec3).min(1).max(5000).describe("Pontos do traço no mundo, em metros. No grab: de onde pega e até onde leva"),
+            points: z.array(vec3).min(1).max(5000).describe("No mundo, em metros. No grab: de onde pega e até onde leva"),
             size: z.number().positive().max(50).describe("Raio do pincel em metros"),
-            strength: z.number().min(0.01).max(1).default(0.5).describe("Força; no grab não muda nada"),
+            strength: z.number().min(0.01).max(1).default(0.5).describe("No grab não vale"),
             invert: z.boolean().optional(),
-            mirror: z.enum(["x", "y", "z"]).nullish().describe("Eixo da peça pra repetir igual do outro lado"),
+            mirror: z.enum(["x", "y", "z"]).nullish().describe("Repete do outro lado deste eixo da peça"),
           }),
         )
         .min(1)
@@ -673,7 +662,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     },
   );
 
-  define("clear_paint", "change", "Tira toda a pintura feita com paint_strokes de uma peça, ou de todas as peças de um grupo.", { name: z.string() }, ({ name }) => {
+  define("clear_paint", "change", "Tira a pintura do paint_strokes de uma peça ou de todas de um grupo.", { name: z.string() }, ({ name }) => {
     let n = 0;
     find(name).traverse((o) => {
       if (!strokesOf(o).length) return;
