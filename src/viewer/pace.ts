@@ -25,7 +25,8 @@ export function createPace(set: (scale: number) => void, keep: (ms: number) => v
   return {
     // Cena nova pode ser mais leve ou mais pesada: aprende de novo.
     reset() {
-      learned = before = 0;
+      learned = before = last = 0;
+      gaps = [];
       useless = false;
     },
     enable(yes: boolean) {

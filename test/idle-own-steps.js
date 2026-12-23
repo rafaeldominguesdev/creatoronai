@@ -85,6 +85,11 @@
 
   // Resolução: finge quadros lentos.
   const pace = window.__pace;
+  // Esquece o que os quadros de verdade deste computador ensinaram.
+  await wait(1000);
+  pace.enable(false);
+  pace.enable(true);
+  pace.reset();
   const full = composer.readBuffer.width;
   let t = 1e7;
   const turn = (n, ms) => {
