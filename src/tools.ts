@@ -70,6 +70,7 @@ import { activeMods } from "./mod-specs.js";
 import { modsOf } from "./modifiers.js";
 import { registerOptimize } from "./optimize-tools.js";
 import { registerPerson } from "./person-tools.js";
+import { registerFit } from "./fit-tools.js";
 import { textureTools } from "./texture-tools.js";
 import { defineAnimationTools } from "./tools-anim.js";
 import * as THREE from "three";
@@ -1561,6 +1562,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
 
   registerOptimize(define);
   registerPerson(define);
+  registerFit(define);
   textureTools(define, hooks);
 
   return { server, invoke };

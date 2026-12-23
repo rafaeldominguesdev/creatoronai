@@ -79,7 +79,7 @@ const old = await must("add_ready_animation", { target: "personagem", kind: "wal
 assert.match(old, /"andar" criada.*Faltaram ossos.*joelho \(canela\), pé, cotovelo/s);
 for (let i = 0; i <= 12; i++) {
   const low = (await pose("andar", (1.05 * i) / 12, "personagem")).low;
-  assert.ok(Math.abs(low - 0.05) < 0.012, `sem joelho, o pé de apoio fica no chão (${low})`);
+  assert.ok(Math.abs(low) < 0.012, `sem joelho, o pé de apoio fica no chão (${low})`);
 }
 await mustFail("add_ready_animation", { target: "personagem", kind: "voar" }, "Invalid");
 

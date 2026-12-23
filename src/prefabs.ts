@@ -203,7 +203,7 @@ const recipes: Record<string, { label: string; build: (ctx: Ctx) => Promise<void
     label: "Espada",
     build: (ctx) => {
       const steel = { color: "#c8ccd4", metalness: 0.9, roughness: 0.3 };
-      shape(ctx, "lamina", { type: "extrude", points: [[-0.045, 0], [0.045, 0], [0.045, 0.7], [0, 0.82], [-0.045, 0.7]], depth: 0.018, bevel: 0.004 }, steel, { position: [0, 0.03, 0] });
+      shape(ctx, "lamina", { type: "extrude", points: [[-0.045, 0], [0.045, 0], [0.045, 0.7], [0, 0.82], [-0.045, 0.7]], depth: 0.018, bevel: 0.004 }, steel, { position: [0, 0.02, 0] });
       shape(ctx, "guarda", box(0.26, 0.035, 0.05), { color: "#d9a441", metalness: 0.8, roughness: 0.35 });
       const grip = shape(ctx, "cabo", cyl(0.02, 0.024, 0.16, 6), { color: "#4a2c1a" }, { position: [0, -0.095, 0] });
       texture(grip, "fabric", "#5a3521", "#2e1a0e", 0.08, 1.5);
@@ -251,8 +251,8 @@ const recipes: Record<string, { label: string; build: (ctx: Ctx) => Promise<void
         ["cabeca", [0.26, 0.28, 0.26], [0, 1.68, 0], skin, "neck"],
         ["braco_e", [0.11, 0.52, 0.11], [0.27, 1.2, 0], shirt, "shoulder_l"],
         ["braco_d", [0.11, 0.52, 0.11], [-0.27, 1.2, 0], shirt, "shoulder_r"],
-        ["perna_e", [0.15, 0.85, 0.15], [0.1, 0.475, 0], pants, "leg_l"],
-        ["perna_d", [0.15, 0.85, 0.15], [-0.1, 0.475, 0], pants, "leg_r"],
+        ["perna_e", [0.15, 0.9, 0.15], [0.1, 0.45, 0], pants, "leg_l"],
+        ["perna_d", [0.15, 0.9, 0.15], [-0.1, 0.45, 0], pants, "leg_r"],
       ];
       const bones: Record<string, string> = {};
       for (const b of ["hips", "spine", "neck", "shoulder_l", "shoulder_r", "leg_l", "leg_r"]) bones[b] = boneName(ctx, b);

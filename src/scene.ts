@@ -1173,6 +1173,7 @@ export function compile(forExport = false, light = false, only?: Only): THREE.Sc
     // Só o editor usa; no arquivo pra engine seria peso morto.
     out.traverse((o) => {
       delete o.userData.polys;
+      delete o.userData.fit;
       delete o.userData.crease;
       delete o.userData.modifiers;
       delete o.userData.modSource;
@@ -1235,7 +1236,7 @@ function shareMaterials(out: THREE.Object3D) {
 }
 
 // Pesos das peças com pele que dobra. As do mesmo esqueleto são calculadas juntas, pra emenda entre elas não abrir.
-function softWeights(out: THREE.Scene, bound: THREE.Mesh[]): Map<THREE.Mesh, SkinWeights> {
+export function softWeights(out: THREE.Scene, bound: THREE.Mesh[]): Map<THREE.Mesh, SkinWeights> {
   const groups = new Map<string, THREE.Mesh[]>();
   for (const m of bound) {
     const ref = m.userData.skin as SkinRef | undefined;

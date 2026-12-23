@@ -8,6 +8,7 @@ import { OutlinePass } from "three/examples/jsm/postprocessing/OutlinePass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { createFocus } from "./focus.js";
 import { createGamePanel } from "./game-panel.js";
+import { createFitPanel } from "./fit-panel.js";
 import { createIdle } from "./idle.js";
 import { createLightIcons, isLight, lightInfo, lightPanel, nightBox, wireLightPanel } from "./lights-view.js";
 import { createScatterPanel } from "./scatter-panel.js";
@@ -346,6 +347,7 @@ export function startEditor() {
     renderProps();
     renderSelBar();
     if (!fromMain) scatterPanel.render();
+    fit?.selected();
     lightIcons.sync(selected, (x) => !focus.active || focus.contains(x.name));
   }
   const several = () => all || many.length > 1;
@@ -737,6 +739,7 @@ export function startEditor() {
     renderCount();
     scatterPanel.render();
     game.sceneChanged();
+    fit.sceneChanged();
   });
 
   window.creator.onSelect((name) => select(name, true));
@@ -1550,8 +1553,23 @@ export function startEditor() {
     look: (n) => focusOn(n),
     toast,
     redraw: () => idle.changed(),
-    opening: () => scatterPanel.close(),
+    opening: () => (scatterPanel.close(), fit.close()),
   });
+  const fit = createFitPanel({
+    content,
+    run,
+    selected: () => obj(selected),
+    select,
+    look: lookAll,
+    clips: () => clips.map((c) => c.name),
+    pose: (name, t) => {
+      clipSel.value = name;
+      setClip(name, t);
+    },
+    toast,
+    opening: () => (scatterPanel.close(), game.close()),
+  });
+  $("btn-fit").addEventListener("click", () => (fit.isOpen ? fit.close() : fit.open()));
   $("btn-weight").addEventListener("click", () => (game.isOpen ? game.close() : game.open()));
   const importer = createImport({
     image: images.drop,
@@ -1653,6 +1671,7 @@ export function startEditor() {
       { label: "Alisar", icon: "smooth", run: meshOp("smooth_mesh", { iterations: 3, strength: 0.5 }), enabled: () => Boolean(meshSel()) },
       { label: "Otimizar: tirar o que não aparece", icon: "simplify", run: () => void optimize() },
       { label: "O que está pesado?", icon: "weight", run: () => game.open() },
+      { label: "Peças atravessadas?", icon: "overlap", run: () => fit.open() },
       { label: "Simplificar pela metade", icon: "simplify", run: meshOp("simplify_mesh", { ratio: 0.5 }), enabled: () => Boolean(meshSel()) },
     ],
     view: [
@@ -1831,9 +1850,17 @@ export function startEditor() {
   // Ferramentas da lateral da área 3D
   document.querySelectorAll<HTMLButtonElement>("[data-tool]").forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool as Tool)));
   function focusOn(name: string | null) {
-    const target = obj(name) ?? content;
     world.updateMatrixWorld(true);
-    const box = boxOf(target);
+    frameBox(boxOf(obj(name) ?? content));
+  }
+  // Enquadra várias de uma vez; osso não tem malha, então vale um espaço em volta dele.
+  function lookAll(names: string[]) {
+    world.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    for (const o of names.map(obj)) if (o) box.union(o instanceof THREE.Bone ? new THREE.Box3().setFromCenterAndSize(o.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0.3, 0.3, 0.3)) : boxOf(o));
+    frameBox(box);
+  }
+  function frameBox(box: THREE.Box3) {
     if (box.isEmpty()) return;
     const dir = camera.position.clone().sub(orbit.target).normalize();
     const sphere = box.getBoundingSphere(new THREE.Sphere());
@@ -2029,6 +2056,8 @@ export function startEditor() {
     simplify_mesh: "simplificando",
     remove_hidden_faces: "otimizando",
     check_weight: "pesando",
+    check_fit: "conferindo o encaixe",
+    allow_fit: "aceitando o encaixe de",
     set_lod: "fazendo versões de longe de",
     set_person_detail: "mudando o detalhe de",
     set_collision: "pondo colisão em",
@@ -2176,6 +2205,8 @@ export function startEditor() {
     apply_modifiers: "aplicou os modificadores de",
     remove_hidden_faces: "otimizou",
     check_weight: "pesou",
+    check_fit: "conferiu o encaixe",
+    allow_fit: "aceitou o encaixe de",
     set_lod: "fez versões de longe de",
     set_person_detail: "mudou o detalhe de",
     set_collision: "pôs colisão em",
@@ -2339,6 +2370,7 @@ export function startEditor() {
       closeMenu();
       if (scatterPanel.isOpen) return scatterPanel.close();
       if (game.isOpen) return game.close();
+      if (fit.isOpen) return fit.close();
       $("conn-pop").hidden = true;
       adding = false;
       return select(null);
