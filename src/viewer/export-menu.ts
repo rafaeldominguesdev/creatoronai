@@ -1,3 +1,4 @@
+import { FIX, WRONG } from "../check.js";
 import { formats, type Format } from "../formats.js";
 import { icon } from "./icons.js";
 import type { ExportChoice, ToolResult } from "./viewer.js";
@@ -8,6 +9,21 @@ interface Hooks {
   toast(text: string, err?: boolean): void;
   // Nomes do que está selecionado; vazio se for a cena inteira ou nada.
   picked(): string[];
+}
+
+// O resultado da exportação em palavras simples: o que está errado primeiro, sem os comandos que são pra IA.
+export function exportMessage(text: string): { message: string; bad: boolean } {
+  const lines = text.split("\n");
+  const say = (l?: string) => l?.replace(/^.*?(Atenção|Dica): /, "").split(FIX)[0];
+  const upper = (s: string) => s[0].toUpperCase() + s.slice(1);
+  const wrong = say(lines.find((l) => l.includes(WRONG)));
+  if (wrong) return { message: `${upper(wrong)} Tente exportar de novo.`, bad: true };
+  const warning = say(lines.find((l) => l.includes("Atenção:")));
+  if (warning) return { message: `Arquivo conferido, com um porém: ${warning}`, bad: true };
+  const one = /^Exportado: (.*?\.\w+) \(.*?\bConferido: (.+?m)(\. |$)/.exec(lines[0]);
+  const what = one ? `Arquivo conferido: ${one[1].split("/").pop()}, ${one[2]}` : `${lines[0].replace(/:$/, "")}. Todos conferidos`;
+  const tip = say(lines.find((l) => l.includes("Dica:")));
+  return { message: `${what}${tip ? `. Dica: ${tip}` : ""}`, bad: false };
 }
 
 export function createExportMenu({ button, toast, picked }: Hooks) {
@@ -23,11 +39,10 @@ export function createExportMenu({ button, toast, picked }: Hooks) {
   async function save(choice: ExportChoice = {}) {
     const res = await window.creator.exportDialog(choice);
     if (!res) return;
-    const lines = (res.content[0]?.text ?? "").split("\n");
-    if (res.isError) return toast(lines[0] || "Erro ao exportar", true);
-    // O aviso (malha aberta, tamanho) interessa mais que o caminho do arquivo.
-    const warning = lines.find((l) => l.includes("Atenção:"))?.replace(/^.*?Atenção: /, "");
-    toast(warning ? `Arquivo salvo, com um porém: ${warning}` : lines[0].replace(/:$/, ""), Boolean(warning));
+    const text = res.content[0]?.text ?? "";
+    if (res.isError) return toast(text.split("\n")[0] || "Erro ao exportar", true);
+    const { message, bad } = exportMessage(text);
+    toast(message, bad);
   }
 
   const choice = (format: Format): ExportChoice => ({
