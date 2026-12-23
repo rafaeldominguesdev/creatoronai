@@ -685,10 +685,9 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "get_mesh",
     "read",
-    "Lê a malha de uma peça como no modo de edição do Blender: vértices numerados com posição, faces (quadrados ou triângulos) com os vértices, centro e normal, e arestas. " +
-      "Coordenadas no espaço da peça (sem a posição/rotação/escala do objeto). Use os números no edit_mesh. " +
-      "Malha grande: filtre com direction (faces que olham pra lá) e/ou min/max (caixa no espaço DA PEÇA, não do mundo; entra a face cujo CENTRO está dentro). " +
-      "Lembre: operações que criam ou apagam geometria renumeram tudo; a resposta do edit_mesh traz a seleção nova, e pra outras partes rode get_mesh de novo.",
+    "Lê a malha de uma peça: vértices numerados com posição, faces com os vértices, centro e normal, e arestas. Os números servem no edit_mesh. " +
+      "Coordenadas no espaço da peça, sem a posição, rotação e escala do objeto. " +
+      "Malha grande: filtre com direction (faces que olham pra lá) e/ou min/max (caixa no espaço DA PEÇA, não do mundo; entra a face cujo CENTRO está dentro).",
     {
       name: z.string(),
       direction: vec3.optional(),
@@ -696,7 +695,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
       min: vec3.optional(),
       max: vec3.optional(),
       limit: z.number().int().min(1).max(2000).default(400),
-      expand: z.enum(fine.expandKinds).optional().describe("Em vez de listar a malha, responde só os números da seleção aumentada a partir de vertices, edges ou faces: loop, ring, face_loop, grow ou shrink"),
+      expand: z.enum(fine.expandKinds).optional().describe("Em vez da malha, responde a seleção aumentada a partir de vertices, edges ou faces (veja edit_mesh)"),
       vertices: z.array(z.number().int()).optional(),
       edges: z.array(z.tuple([z.number().int(), z.number().int()])).optional(),
       faces: z.array(z.number().int()).optional(),
@@ -750,23 +749,22 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "edit_mesh",
     "change",
-    "Edita partes da malha, como no modo de edição do Blender. Escolha com vertices, edges ([a,b]) e/ou faces (números do get_mesh). Operações:\n" +
-      "- move: offset [x,y,z] em metros; falloff > 0 leva os vizinhos junto (edição proporcional)\n" +
-      "- rotate: rotation [x,y,z] em graus, em volta do centro da seleção; scale: factor [x,y,z]\n" +
-      "- extrude: faces saem pela normal (distance; negativo afunda); individual = cada face sai sozinha; along_normals = cada vértice anda pela própria normal (acompanha parede inclinada ou curva, como o Extrude Along Normals do Blender)\n" +
+    "Edita partes da malha. Escolha com vertices, edges ([a,b]) e/ou faces (números do get_mesh); medidas no espaço da peça, em metros. Operações:\n" +
+      "- move: offset; falloff > 0 leva os vizinhos junto\n" +
+      "- rotate: rotation em graus, em volta do centro da seleção; scale: factor [x,y,z]\n" +
+      "- extrude: faces saem pela normal (distance; negativo afunda); individual = cada face sozinha; along_normals = cada vértice pela própria normal (parede inclinada ou curva)\n" +
       "- inset: face menor dentro (amount de 0 a 1, fração que encolhe)\n" +
-      "- bevel: chanfra as arestas (width em metros); com faces, chanfra a borda delas\n" +
-      "- loop_cut: corta o anel de quadrados que passa pela aresta (edges com 1 aresta), cuts = quantos cortes; com 1 corte, position (0 a 1) diz onde, medido a partir do primeiro vértice da aresta\n" +
-      "- subdivide: divide só as faces escolhidas\n" +
-      "- delete, merge (junta vértices no centro), fill (3 ou 4 vértices viram face), flip (vira a face)\n" +
-      "- knife: faca. Com point e normal, corta por um plano que atravessa a peça toda (ou só as faces escolhidas). Com line (dois pontos) e eye (de onde se olha), corta só por onde a linha passa, na frente; through true corta também atrás\n" +
+      "- bevel: chanfra as arestas, ou a borda das faces (width)\n" +
+      "- loop_cut: corta o anel de quadrados que passa por 1 aresta, cuts vezes; com 1 corte, position diz onde, a partir do primeiro vértice dela\n" +
+      "- subdivide, delete, flip; merge (junta vértices no centro); fill (3 ou 4 vértices viram face)\n" +
+      "- knife: com point e normal, corta por um plano a peça toda (ou só as faces escolhidas); com line (dois pontos) e eye (de onde se olha), só por onde a linha passa na frente; through corta também atrás\n" +
       "- connect: liga 2 vértices com uma aresta (na mesma face, ou em linha reta por cima das faces entre eles)\n" +
       "- slide: as edges deslizam por cima das faces vizinhas; amount de -1 a 1 (o sinal escolhe o lado; 1 encosta na aresta de lá)\n" +
-      "- dissolve: some com arestas, vértices ou divisões entre faces, sem abrir buraco (delete abre)\n" +
-      "- bridge: ponte de faces entre 2 contornos: duas faces (abre um túnel entre elas) ou as edges de duas bordas abertas\n" +
-      "- mirror: fica o lado keep ('+' ou '-') do eixo axis e copia pro outro, soldando no meio (simetria). Não precisa de seleção.\n" +
-      "expand aumenta a seleção antes da operação: loop (a linha de arestas inteira), ring (as arestas paralelas em volta), face_loop (a tira de faces que cruza a aresta), grow e shrink (um passo a mais ou a menos). Ex.: chanfrar a volta toda: op bevel, edges [[a,b]], expand loop.\n" +
-      "A resposta traz o que fica selecionado depois (ex.: a tampa da extrusão), pra encadear. Os números mudam depois de operações que criam ou apagam geometria: use os da resposta ou rode get_mesh de novo.",
+      "- dissolve: some com arestas, vértices ou divisões entre faces sem abrir buraco (delete abre)\n" +
+      "- bridge: liga com faces 2 contornos: duas faces (abre um túnel) ou as edges de duas bordas abertas\n" +
+      "- mirror: copia o lado keep do eixo axis pro outro, soldado no meio; sem seleção\n" +
+      "expand aumenta a seleção antes: loop (a linha de arestas inteira), ring (as paralelas em volta), face_loop (a tira de faces que cruza a aresta), grow, shrink. Ex.: chanfrar a volta toda: op bevel, edges [[a,b]], expand loop.\n" +
+      "A resposta traz a seleção de depois (ex.: a tampa da extrusão), pra encadear. Criar ou apagar geometria renumera tudo: use os números da resposta ou rode get_mesh de novo.",
     {
       name: z.string(),
       op: z.enum(["move", "rotate", "scale", "extrude", "inset", "bevel", "loop_cut", "subdivide", "delete", "merge", "fill", "flip", "knife", "connect", "slide", "dissolve", "bridge", "mirror"]),
@@ -780,8 +778,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
       distance: z.number().optional(),
       amount: z.number().min(-1).max(1).optional(),
       expand: z.enum(fine.expandKinds).optional(),
-      point: vec3.optional().describe("knife: um ponto do plano, no espaço da peça"),
-      normal: vec3.optional().describe("knife: pra onde o plano olha, ex.: [0,1,0] corta deitado"),
+      point: vec3.optional().describe("knife: um ponto do plano"),
+      normal: vec3.optional().describe("knife: [0,1,0] corta deitado"),
       line: z.tuple([vec3, vec3]).optional(),
       eye: vec3.optional(),
       through: z.boolean().default(false),
@@ -1135,11 +1133,10 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "mirror",
     "change",
-    "Espelha, com a malha refeita de verdade (faces pra fora, escala positiva). Dois usos: " +
-      "mode 'copy' cria a cópia espelhada de um objeto, grupo ou osso do outro lado de um plano (braço esquerdo vira braço direito). " +
-      "Nomes trocam de lado sozinhos (_esq/_dir, _e/_d, _l/_r, left/right, esquerda/direita); sem lado no nome, a cópia ganha _espelhado. " +
-      "Ossos e peças presas vão junto: osso copiado leva as peças dele, e peça presa num osso de lado prende no osso do outro lado (criado se faltar). A animação deles vai junto, espelhada. " +
-      "mode 'symmetric' deixa uma peça igual dos dois lados: o lado keep manda, o outro é refeito e soldado no meio. " +
+    "copy cria a cópia espelhada de um objeto, grupo ou osso do outro lado de um plano (braço esquerdo vira direito). " +
+      "O nome troca de lado sozinho (_esq/_dir, _e/_d, _l/_r, left/right, esquerda/direita) ou ganha _espelhado. " +
+      "Ossos, peças presas e animação vão junto: peça presa num osso de lado prende no do outro lado (criado se faltar). " +
+      "symmetric deixa uma peça igual dos dois lados, soldada no meio. " +
       "axis: x = esquerda e direita, y = cima e baixo, z = frente e trás.",
     {
       name: z.string(),
@@ -1148,9 +1145,9 @@ export function createToolbox(hooks: Hooks): Toolbox {
       at: z
         .number()
         .optional()
-        .describe("Onde fica o plano no eixo, em metros. Em copy, no espaço do grupo pai (padrão 0, o centro do grupo ou da cena; objeto que já está no meio ganha a cópia ao lado, e em y a cópia fica em cima). Em symmetric, no espaço da peça (padrão: o meio dela)"),
-      keep: z.enum(["+", "-"]).default("+").describe("Só em symmetric: lado que manda. Em x, + é a direita da foto de frente; em y, cima; em z, frente"),
-      newName: z.string().optional().describe("Só em copy: nome da cópia"),
+        .describe("Lugar do plano no eixo, em metros. Em copy, no espaço do pai (padrão 0; objeto que já está no meio ganha a cópia ao lado, e em y, em cima). Em symmetric, no espaço da peça (padrão: o meio dela)"),
+      keep: z.enum(["+", "-"]).default("+").describe("Só em symmetric: lado que manda. + é a direita da foto de frente, cima ou frente"),
+      newName: z.string().optional().describe("Só em copy"),
     },
     async ({ name, mode, axis, at, keep, newName }) => {
       if (mode === "symmetric") {
@@ -1166,17 +1163,15 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "combine",
     "change",
-    "Fura, recorta ou junta peças de verdade, com malha fechada e quinas vivas. " +
-      "op 'subtract' fura: tira de name o espaço que as peças de with ocupam (porta e janela na parede, cano oco, encaixe). " +
-      "op 'union' junta tudo numa malha só, sem faces por dentro. op 'intersect' fica só com a parte em comum. " +
-      "A peça que fura precisa entrar na outra; pode acabar rente à face dela ou passar pra fora. Vale peça girada, com escala e em outro grupo; with aceita várias peças ou um grupo inteiro. " +
-      "As peças de with somem no fim (keep true deixa). O resultado guarda a cor e o material de name e vira malha editada. " +
+    "Fura, recorta ou junta peças de verdade. " +
+      "subtract tira de name o espaço que as peças de with ocupam (janela na parede, cano oco); union junta tudo numa malha só, sem faces por dentro; intersect fica só com a parte em comum. " +
+      "A peça que fura precisa entrar na outra; pode passar pra fora. As de with somem no fim. O resultado guarda o material de name e vira malha editada. " +
       "Só peças fechadas: plane e lathe sem tampa não servem.",
     {
-      name: z.string().describe("Peça que muda e continua na cena"),
-      with: z.union([z.string(), z.array(z.string()).min(1).max(200)]).describe("Peça, grupo ou lista: o que fura ou o que entra na junção"),
+      name: z.string().describe("Peça que muda e fica"),
+      with: z.union([z.string(), z.array(z.string()).min(1).max(200)]).describe("Peça, grupo ou lista"),
       op: z.enum(["subtract", "union", "intersect"]).default("subtract"),
-      keep: z.boolean().default(false).describe("Deixar na cena as peças de with"),
+      keep: z.boolean().default(false).describe("Deixa as peças de with"),
     },
     async ({ name, with: tools, op, keep }) => {
       const r = await combine({ name, tools: Array.isArray(tools) ? tools : [tools], op, keep });
@@ -1192,16 +1187,14 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "set_modifiers",
     "change",
-    "Modificadores, como os do Blender: efeitos em lista por cima da peça, que mudam a qualquer hora sem estragar a malha de origem. " +
-      "Manda a lista inteira, na ordem em que valem, e ela troca a anterior; [] tira todos. describe_scene mostra a lista atual. Campo que faltar sai do tamanho da peça. Medidas e eixos no espaço da peça.\n" +
-      "- mirror: refaz o outro lado igual, soldado no meio (modele só metade)\n" +
-      "- array: repete em fila; radial: repete em roda (raios, pétalas, colunas, dentes de engrenagem)\n" +
-      "- bevel: arredonda as quinas vivas; subdivide: mais polígonos e forma lisa\n" +
-      "- solidify: dá espessura a um plano ou casca aberta, ou deixa oca uma peça fechada\n" +
-      "- bend, twist, taper: entortar, torcer e afinar uma ponta; os cortes necessários entram sozinhos\n" +
-      "- decimate: menos triângulos\n" +
-      "Ex.: viga torcida em fila: [{type:'bevel',width:0.01},{type:'twist',angle:180},{type:'array',count:5,offset:[0.5,0,0]}]. " +
-      "update_shape e edit_mesh continuam mexendo na malha de origem, e o efeito se refaz. Pinte com paint_strokes por último: a tinta fica no lugar onde foi posta.",
+    "Modificadores, como os do Blender: efeitos por cima da peça, sem estragar a malha de origem (update_shape e edit_mesh continuam mexendo nela, e o efeito se refaz). " +
+      "A lista vale na ordem e troca a anterior inteira; [] tira todos; describe_scene mostra a atual. Campo que faltar sai do tamanho da peça. Medidas e eixos no espaço da peça.\n" +
+      "- mirror: refaz o outro lado, soldado no meio (modele só metade)\n" +
+      "- array: em fila; radial: em roda (raios, pétalas, dentes de engrenagem)\n" +
+      "- bevel: arredonda as quinas vivas; subdivide: forma lisa; decimate: menos triângulos\n" +
+      "- solidify: dá espessura a uma casca aberta, ou deixa oca uma peça fechada\n" +
+      "- bend, twist, taper: entortar, torcer e afinar uma ponta\n" +
+      "Ex.: [{type:'twist',angle:180},{type:'array',count:5,offset:[0.5,0,0]}]. Pinte com paint_strokes por último: a tinta fica no lugar onde foi posta.",
     { name: z.string().describe("Peça (não grupo)"), modifiers: modifierList },
     async ({ name, modifiers }) => `${await setModifiers(name, modifiers)}\n${describeChange(name, asIs(name))}`,
   );
@@ -1209,8 +1202,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "apply_modifiers",
     "change",
-    "Transforma o resultado dos modificadores em malha de verdade, pra editar as partes novas com edit_mesh. A peça perde as medidas de forma. Não precisa aplicar pra exportar. Num grupo, vale pra todas as peças dentro.",
-    { name: z.string(), up_to: z.number().int().min(1).optional().describe("Só até este número da lista; os de baixo continuam como modificadores") },
+    "Transforma o resultado dos modificadores em malha, pra editar com edit_mesh. A peça perde as medidas de forma. Não precisa pra exportar. Num grupo, vale pra todas as peças dentro.",
+    { name: z.string(), up_to: z.number().int().min(1).optional().describe("Só até este número da lista") },
     async ({ name, up_to }) => applyAll(name, up_to),
   );
 
