@@ -142,6 +142,7 @@ const burst = await timed(async () => {
 console.log(`  200 mudanças pequenas: ${n1(burst.ms / 200)} ms cada`);
 mem("depois das 200");
 for (let i = 0; i < 70; i++) await call("deform_mesh", { name: big, center: spot(), radius: 0.5, offset: [0, 0.0001 * (i + 1), 0] });
+await new Promise((r) => setTimeout(r, 20));
 mem("depois de 70 edições da maior peça");
 void before;
 
@@ -151,6 +152,8 @@ all.length = 0;
 for (let i = 0; i < 70; i++) await call("new_project", {});
 sent = new Map();
 packet = null;
+// Uma volta do processo: o Node só solta algumas referências depois dela, como no app.
+await new Promise((r) => setTimeout(r, 20));
 const empty = mem("projeto novo, histórico já vazio");
 if (process.env.MOTOR_CICLOS && name !== "pessoa") {
   for (let i = 0; i < Number(process.env.MOTOR_CICLOS); i++) {
