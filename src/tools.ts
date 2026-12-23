@@ -83,24 +83,24 @@ const vec3 = z.tuple([z.number(), z.number(), z.number()]);
 const vec2 = z.tuple([z.number(), z.number()]);
 
 const transform = {
-  position: vec3.optional().describe("Posição em metros, relativa ao pai. Y aponta pra cima."),
-  rotation: vec3.optional().describe("Rotação em graus nos eixos X, Y, Z. Y positivo gira no sentido anti-horário visto de cima: a frente (+Z) vai pra +X"),
-  scale: vec3.optional().describe("Escala em X, Y, Z (1 = tamanho original)"),
+  position: vec3.optional().describe("Metros, relativa ao pai; Y pra cima"),
+  rotation: vec3.optional().describe("Graus em X, Y, Z. Y positivo leva a frente (+Z) pra +X"),
+  scale: vec3.optional(),
 };
 
 const look = {
-  emissive: z.string().optional().describe("Luz própria em hex (fogo, lampião, olho, painel); #000000 = sem"),
-  opacity: z.number().min(0).max(1).optional().describe("1 = sólido; menos que isso é transparente (vidro, água, fumaça)"),
+  emissive: z.string().optional().describe("Luz própria em hex; #000000 = sem"),
+  opacity: z.number().min(0).max(1).optional().describe("1 = sólido; menos = transparente"),
 };
 const restOnField = z
   .string()
   .optional()
-  .describe("Nome do objeto (terreno, chão, mesa) onde apoiar: a base encosta na superfície dele naquele x/z, e o y é calculado");
+  .describe("Objeto (terreno, mesa) onde apoiar: a base encosta nele naquele x/z e o y é calculado");
 
 const faceToField = z
   .union([z.string(), vec3])
   .optional()
-  .describe("Vira a frente (+Z) pra um objeto (nome) ou ponto do mundo [x,y,z], sem calcular ângulo; gira só na horizontal e substitui rotation");
+  .describe("Vira a frente (+Z) pra um objeto (nome) ou ponto do mundo, só na horizontal; substitui rotation");
 
 const segments = (def: number) => z.number().int().min(3).max(128).default(def);
 
@@ -127,32 +127,32 @@ const shape = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("torus"),
-    radius: z.number().positive().default(0.5).describe("Raio do anel até o meio do tubo"),
-    tube: z.number().positive().default(0.15).describe("Raio do tubo"),
+    radius: z.number().positive().default(0.5).describe("Até o meio do tubo"),
+    tube: z.number().positive().default(0.15),
     radialSegments: segments(8),
     tubularSegments: segments(24),
   }),
   z.object({
     type: z.literal("capsule"),
     radius: z.number().positive().default(0.25),
-    length: z.number().min(0).default(0.5).describe("Comprimento da parte reta, sem as pontas"),
+    length: z.number().min(0).default(0.5).describe("Parte reta, sem as pontas"),
     segments: segments(12),
   }),
   z.object({
     type: z.literal("extrude"),
-    points: z.array(vec2).min(3).describe("Contorno 2D fechado no plano XY, em metros"),
-    depth: z.number().positive().default(0.1).describe("Espessura no eixo Z, centrada em zero"),
-    bevel: z.number().min(0).default(0).describe("Chanfro nas bordas (0 = sem)"),
+    points: z.array(vec2).min(3).describe("Contorno fechado [x,y]"),
+    depth: z.number().positive().default(0.1).describe("Espessura em Z, centrada em zero"),
+    bevel: z.number().min(0).default(0).describe("Chanfro nas bordas"),
   }),
   z.object({
     type: z.literal("plane"),
     width: z.number().positive().default(2),
     depth: z.number().positive().default(2),
-    segments: z.number().int().min(1).max(512).default(1).describe("Divisões por lado (mais = mais polígonos pra deformar)"),
+    segments: z.number().int().min(1).max(512).default(1).describe("Divisões por lado, pra deformar"),
   }),
   z.object({
     type: z.literal("lathe"),
-    points: z.array(vec2).min(2).describe("Perfil [raio, altura] girado em volta do eixo Y"),
+    points: z.array(vec2).min(2).describe("Perfil [raio, altura] girado em volta de Y"),
     segments: segments(16),
   }),
   z.object({
@@ -161,31 +161,31 @@ const shape = z.discriminatedUnion("type", [
       .array(z.array(z.tuple([z.number(), z.number(), z.number()])).min(3).max(256))
       .min(2)
       .max(400)
-      .describe("Cortes em ordem, de uma ponta à outra. Cada corte é um anel de pontos [x,y,z]; todos com a mesma quantidade de pontos, começando do mesmo lado"),
+      .describe("Cortes em ordem, de uma ponta à outra. Cada um é um anel de pontos [x,y,z]; todos com o mesmo número de pontos, começando do mesmo lado"),
   }),
   z.object({
     type: z.literal("curve"),
-    points: z.array(vec3).min(2).max(500).describe("Pontos [x,y,z] por onde a curva passa, em ordem. Em bezier: ponto, alça, alça, ponto..."),
-    mode: z.enum(["smooth", "bezier", "straight"]).default("smooth").describe("smooth passa macio por todos os pontos; bezier usa alças; straight liga com retas"),
-    radius: z.number().positive().default(0.05).describe("Raio da grossura; com profile, só o taper vale"),
-    taper: z.array(z.number().min(0)).min(1).nullish().describe("Grossura ao longo da curva, 1 = normal: um número por ponto, ou menos números esticados no comprimento ([1,0] = chifre que afina até a ponta)"),
+    points: z.array(vec3).min(2).max(500).describe("Pontos por onde passa. Em bezier: ponto, alça, alça, ponto..."),
+    mode: z.enum(["smooth", "bezier", "straight"]).default("smooth").describe("smooth = macia por todos os pontos; straight = retas"),
+    radius: z.number().positive().default(0.05).describe("Raio do tubo; ignorado com profile"),
+    taper: z.array(z.number().min(0)).min(1).nullish().describe("Grossura ao longo da curva, 1 = normal: um número por ponto, ou menos, esticados no comprimento ([1,0] afina até a ponta)"),
     closed: z.boolean().default(false).describe("Liga o fim no começo"),
-    profile: z.array(vec2).min(3).max(200).nullish().describe("Corte desenhado [x,y] em metros, em pé (y pra cima, x pra direita de quem anda na curva): trilho, moldura, calha. Sem ele, o corte é redondo"),
+    profile: z.array(vec2).min(3).max(200).nullish().describe("Corte desenhado [x,y] (y pra cima, x pra direita de quem anda na curva) no lugar do redondo: trilho, moldura, calha"),
     sides: z.number().int().min(3).max(64).default(10).describe("Lados do corte redondo"),
-    steps: z.number().int().min(1).max(64).default(10).describe("Divisões por trecho; onde a curva é reta elas somem sozinhas"),
-    ends: z.enum(["flat", "round", "open"]).default("flat").describe("Pontas: tampa reta, arredondada ou aberta (cano)"),
-    twist: z.number().default(0).describe("Graus de torção do começo ao fim"),
+    steps: z.number().int().min(1).max(64).default(10).describe("Divisões por trecho"),
+    ends: z.enum(["flat", "round", "open"]).default("flat").describe("Pontas; open = cano"),
+    twist: z.number().default(0).describe("Torção total em graus"),
   }),
   z.object({
     type: z.literal("text"),
-    text: z.string().min(1).describe("O que está escrito, com acentos; \\n quebra a linha"),
-    size: z.number().positive().default(0.3).describe("Altura da letra maiúscula em metros"),
-    depth: z.number().positive().default(0.06).describe("Espessura"),
-    bevel: z.number().min(0).default(0).describe("Chanfro da borda em metros (até uns 4% de size)"),
+    text: z.string().min(1).describe("\\n quebra a linha"),
+    size: z.number().positive().default(0.3).describe("Altura da maiúscula"),
+    depth: z.number().positive().default(0.06),
+    bevel: z.number().min(0).default(0).describe("Chanfro da borda, até uns 4% de size"),
     weight: z.enum(["regular", "bold"]).default("bold"),
     align: z.enum(["left", "center", "right"]).default("center"),
-    spacing: z.number().default(0).describe("Espaço a mais entre as letras, em metros"),
-    detail: z.number().int().min(1).max(12).default(3).describe("Pedaços por curva da letra: mais = mais liso e mais pesado"),
+    spacing: z.number().default(0).describe("Espaço a mais entre as letras"),
+    detail: z.number().int().min(1).max(12).default(3).describe("Pedaços por curva da letra"),
   }),
 ]);
 
@@ -351,24 +351,21 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "add_shape",
     "change",
-    "Cria um objeto 3D. Tipos: box, sphere, cylinder, cone, torus, capsule, " +
-      "extrude (contorno 2D com espessura, bom pra lâminas e placas), lathe (perfil girado, bom pra cabos, vasos, garrafas), loft (pele contínua por cima de vários cortes, bom pra forma orgânica e realista: cabeça, pescoço, membro, chifre, casco) " +
-      "curve (tubo que passa por uma lista de pontos, com grossura que varia, pra cabo, cipó, trilho, chifre, moldura) " +
-      "text (letras com espessura e acento, viradas pra +Z, base em y=0: placa, título, número de porta) " +
-      "e plane (chão deitado com divisões, bom pra terreno e piso). " +
-      "Pra peça inclinada ou ligando dois pontos (corda, viga, galho, lenha), use from e to em vez de calcular ângulo. " +
-      "Sem name, ganha um nome livre tipo 'caixa.001'.",
+    "Cria um objeto 3D. Medidas em metros. Além das formas simples: extrude (contorno com espessura: lâmina, placa), lathe (perfil girado: vaso, cabo, garrafa), " +
+      "loft (pele contínua por cima de cortes, pra forma orgânica: cabeça, membro, casco), curve (tubo por uma lista de pontos: cipó, trilho, chifre, moldura), " +
+      "text (letras viradas pra +Z, base em y=0) e plane (chão deitado, com divisões). " +
+      "Peça inclinada ou ligando dois pontos (corda, viga, galho): use from e to em vez de calcular ângulo.",
     {
-      name: z.string().optional().describe("Nome único do objeto"),
+      name: z.string().optional().describe("Único; sem ele, o app escolhe"),
       shape,
-      color: z.string().default("#cccccc").describe("Cor em hex, ex.: #ff0000"),
+      color: z.string().default("#cccccc").describe("Hex"),
       metalness: z.number().min(0).max(1).default(0),
       roughness: z.number().min(0).max(1).default(0.8),
-      flat: z.boolean().default(false).describe("Visual facetado (low-poly)"),
-      parent: z.string().optional().describe("Nome do grupo ou objeto pai"),
+      flat: z.boolean().default(false).describe("Facetado (low-poly)"),
+      parent: z.string().optional().describe("Grupo ou objeto pai"),
       ...look,
-      from: vec3.optional().describe("Ponto da base; com to, a peça (box, cylinder, cone ou capsule) vai de um ponto ao outro, no espaço do pai: o comprimento, a posição e a rotação são calculados"),
-      to: vec3.optional().describe("Ponto da ponta"),
+      from: vec3.optional().describe("Ponto da base; com to, box, cylinder, cone ou capsule vai de um ponto ao outro, no espaço do pai, com altura, posição e rotação calculadas"),
+      to: vec3.optional(),
       ...transform,
       rest_on: restOnField,
     },
@@ -398,10 +395,10 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "update_shape",
     "change",
-    "Muda as medidas de uma forma já criada (ex.: width, radius, height, segments, points) e o visual facetado. Só os campos enviados mudam.",
+    "Muda as medidas de uma forma do add_shape. Só os campos enviados mudam.",
     {
       name: z.string(),
-      changes: z.record(z.string(), z.unknown()).default({}).describe("Campos da forma, ex.: { \"radius\": 0.3 }"),
+      changes: z.record(z.string(), z.unknown()).default({}).describe("Ex.: { \"radius\": 0.3 }"),
       flat: z.boolean().optional(),
     },
     async ({ name, changes, flat }) => {
@@ -416,14 +413,14 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "extrude_faces",
     "change",
-    "Puxa faces pra fora (distance positiva) ou empurra pra dentro (negativa), criando paredes, como o extrudar do Blender. " +
-      "Escolha as faces pela direção que elas olham (direction, no espaço da peça, ex.: [0,1,0] = de cima) e/ou por uma caixa (min/max, no espaço da peça). " +
-      "inset < 1 encolhe a tampa antes (ex.: 0.6 pra fazer um botão, uma janela ou um buraco). Subdivida antes pra puxar só um pedaço.",
+    "Puxa faces pra fora ou empurra pra dentro, criando paredes (extrudar). " +
+      "Escolha as faces por direction (pra onde olham, ex.: [0,1,0] = as de cima) e/ou por uma caixa min/max, no espaço da peça. " +
+      "inset < 1 encolhe a tampa antes (0.6 = botão, janela). Subdivida antes pra puxar só um pedaço.",
     {
       name: z.string(),
-      direction: vec3.optional().describe("Faces que olham pra cá (espaço da peça)"),
-      angle: z.number().min(0).max(180).default(30).describe("Tolerância em graus em volta da direção"),
-      min: vec3.optional().describe("Canto mínimo da caixa que escolhe faces (espaço da peça)"),
+      direction: vec3.optional(),
+      angle: z.number().min(0).max(180).default(30).describe("Tolerância de direction, em graus"),
+      min: vec3.optional(),
       max: vec3.optional(),
       distance: z.number().describe("Metros; negativo empurra pra dentro"),
       inset: z.number().min(0.01).max(1).default(1),
@@ -438,13 +435,12 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "deform_mesh",
     "change",
-    "Puxa uma região da peça como argila: os vértices perto de center (no mundo) andam junto com offset, com queda suave até radius. " +
-      "Bom pra amassar, fazer barriga, nariz, morro, curvatura. Com poucos polígonos fica grosseiro: subdivida antes.",
+    "Puxa uma região da peça como argila: os vértices perto de center andam offset, com queda suave até radius (amassado, barriga, morro). Com poucos polígonos fica grosseiro: subdivida antes.",
     {
       name: z.string(),
-      center: vec3.describe("Centro da região, no mundo"),
+      center: vec3.describe("No mundo"),
       radius: z.number().positive(),
-      offset: vec3.describe("Deslocamento no mundo, em metros"),
+      offset: vec3.describe("No mundo, em metros"),
     },
     async ({ name, center, radius, offset }) => {
       const n = await deformMesh(name, center, radius, offset);
@@ -455,7 +451,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "subdivide",
     "change",
-    "Divide cada triângulo em 4 por nível (mais polígonos, mais detalhe). smooth=true arredonda as quinas (cubo vira bola); false mantém a forma exata.",
+    "Divide cada triângulo em 4 por nível. smooth true arredonda as quinas (cubo vira bola); false mantém a forma exata.",
     { name: z.string(), levels: z.number().int().min(1).max(5).default(1), smooth: z.boolean().default(true) },
     async ({ name, levels, smooth }) => {
       await subdivideMesh(name, levels, smooth);
@@ -466,8 +462,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "add_detail",
     "change",
-    "Relevo orgânico por ruído: empurra a superfície pra dentro e pra fora (pedra, rocha, casca de árvore, terreno, metal batido). " +
-      "amount = altura do relevo em metros; frequency = ondulações por metro; octaves = camadas de detalhe fino. Precisa de polígonos: subdivida antes.",
+    "Relevo orgânico por ruído (pedra, casca de árvore, terreno). amount = altura em metros; frequency = ondulações por metro; octaves = camadas de detalhe fino. Precisa de polígonos: subdivida antes.",
     {
       name: z.string(),
       amount: z.number().positive().default(0.05),
@@ -484,7 +479,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "smooth_mesh",
     "change",
-    "Alisa a superfície (tira quinas e ruído). strength de 0 a 1 por passada.",
+    "Alisa a superfície (tira quinas e ruído). strength vale por passada.",
     { name: z.string(), iterations: z.number().int().min(1).max(50).default(3), strength: z.number().min(0).max(1).default(0.5) },
     async ({ name, iterations, strength }) => {
       await smoothMesh(name, iterations, strength);
@@ -495,8 +490,8 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "simplify_mesh",
     "change",
-    "Reduz os polígonos mantendo a forma, a quina viva e o lugar da textura, pra ficar leve no jogo. Num grupo, vale pra cada peça de dentro. " +
-      "Diga ratio (fração que fica, 0.5 = metade) ou tolerance (quanto a forma pode mudar, em % do tamanho da peça: 0.3 não se percebe e tira só o que sobra, 1 já aparece de perto).",
+    "Reduz os polígonos mantendo a forma, a quina viva e o lugar da textura. Num grupo, vale pra cada peça. " +
+      "Diga ratio (fração que fica) ou tolerance (quanto a forma pode mudar, em % do tamanho da peça: 0.3 não se percebe, 1 já aparece de perto).",
     {
       name: z.string().describe("Peça ou grupo"),
       ratio: z.number().min(0.02).max(1).default(0.5),
@@ -512,11 +507,10 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "remove_hidden_faces",
     "change",
-    "Otimiza: tira os polígonos que ninguém vê, onde as peças se encostam ou se atravessam (o fundo do vaso em cima da mesa, a ponta do cano dentro da parede). " +
-      "A aparência não muda. Sai só a face toda coberta por uma peça sólida: a coberta em parte fica inteira, porque cortar no meio criaria mais polígonos. " +
-      "Peça totalmente enterrada é apagada. Peça transparente ou aberta (plane) não esconde nada, e peça com material inteligente, com modificadores ou presa em osso fica inteira. " +
-      "Rode no fim, com tudo no lugar: se mover uma peça depois, aparece o buraco (undo volta).",
-    { target: z.string().optional().describe("Só dentro deste grupo; sem ele, a cena inteira") },
+    "Tira as faces que ninguém vê, todas cobertas por outra peça sólida (o fundo do vaso na mesa, a ponta do cano na parede), sem mudar a aparência. Peça toda enterrada é apagada. " +
+      "Peça transparente ou aberta (plane) não esconde nada; peça com material inteligente, com modificadores ou presa em osso fica inteira. " +
+      "Rode no fim, com tudo no lugar: se mover uma peça depois, aparece o buraco.",
+    { target: z.string().optional().describe("Só este grupo; sem ele, a cena inteira") },
     ({ target }) => {
       const r = removeHiddenFaces(target);
       const pt = (n: number) => n.toLocaleString("pt-BR");
