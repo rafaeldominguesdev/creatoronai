@@ -10,6 +10,8 @@ export interface Packed {
   object: any;
   lists: Record<string, Item[] | null>;
   rest: Record<string, any>;
+  // Imagens que a janela ainda não tem, no mesmo lugar em que vêm na cena inteira.
+  pictures?: Record<string, any>;
 }
 
 const LISTS = ["geometries", "materials", "skeletons", "animations", "shapes"];
@@ -59,11 +61,11 @@ export function packScene(next: any, last: any): Packed {
   const lists: Packed["lists"] = {};
   const rest: Node = {};
   for (const [k, v] of Object.entries(next)) {
-    if (k === "object") continue;
+    if (k === "object" || k === "pictures") continue;
     if (LISTS.includes(k)) lists[k] = v === last[k] ? null : packList(v as any[], last[k] ?? [], (x) => x);
     else rest[k] = v;
   }
-  return { changes: true, object: node(next.object), lists, rest };
+  return { changes: true, object: node(next.object), lists, rest, pictures: next.pictures };
 }
 
 // Devolve a cena remontada. As malhas repetidas ficam só com o número: a janela já tem.
@@ -88,7 +90,7 @@ export function unpackScene(packed: Packed, last: any): any {
     if (!o.children?.length) delete o.children;
     return o;
   };
-  const out: any = { ...packed.rest };
+  const out: any = { ...packed.rest, pictures: packed.pictures };
   for (const [k, items] of Object.entries(packed.lists)) out[k] = items ? unpackList(items, last[k] ?? [], (x) => x) : last[k];
   out.object = node(packed.object);
   return out;

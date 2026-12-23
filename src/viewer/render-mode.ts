@@ -114,19 +114,19 @@ export function startRenderMode() {
 
   // O estúdio (luz, sombra, placa de vídeo) só é montado na primeira foto: exportar e converter não precisam dele.
   const day = new THREE.Color("#141416");
-  let studio: { renderer: THREE.WebGLRenderer; stage: ReturnType<typeof makeStage> } | null = null;
+  let studio: { renderer: THREE.WebGLRenderer; stage: ReturnType<typeof makeStage>; trash: ReturnType<typeof createTrash> } | null = null;
   function openStudio() {
     const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-    return { renderer, stage: makeStage(renderer) };
+    const stage = makeStage(renderer);
+    return { renderer, stage, trash: createTrash(stage.content) };
   }
   const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
 
-  const trash = createTrash(content);
   window.creator.onRender(async (job: RenderJob) => {
     let helper: THREE.SkeletonHelper | null = null;
     const extra: THREE.Object3D[] = [];
     try {
-      const { renderer, stage } = (studio ??= openStudio());
+      const { renderer, stage, trash } = (studio ??= openStudio());
       const { world, content, grid } = stage;
       await receivePictures(job.scene);
       trash.before();
@@ -207,7 +207,7 @@ export function startRenderMode() {
       for (const o of extra) o.removeFromParent();
       helper?.removeFromParent();
       helper?.dispose();
-      trash.empty();
+      studio?.trash.empty();
     }
   });
 }

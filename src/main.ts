@@ -406,7 +406,12 @@ const toolbox = createToolbox({
 });
 
 // A janela usa as mesmas ferramentas da IA: o que a pessoa faz, a IA também consegue.
-ipcMain.handle("invoke", (_e, req: { tool: string; args: unknown }) => toolbox.invoke(req.tool, req.args, "voce"));
+ipcMain.handle("invoke", async (_e, req: { tool: string; args: unknown }) => {
+  const out = await toolbox.invoke(req.tool, req.args, "voce");
+  // A janela conta com a cena nova já ter chegado quando vem a resposta.
+  await pushing;
+  return out;
+});
 
 ipcMain.on("selection", (_e, name: string | null) => {
   selection = name;

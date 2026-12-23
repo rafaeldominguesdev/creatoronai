@@ -503,6 +503,7 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 .wp-fixes .btn { border-color: var(--line-strong); }
 .wp-fixes li:first-child .btn { border-color: var(--accent-line); color: var(--text); }
 /* Janela estreita: os botões de conferir ficam só com o desenho, e o nome aparece ao passar o mouse. */
+#top .btn, .conn { white-space: nowrap; flex: none; }
 @media (max-width: 1320px) { #btn-optimize, #btn-weight, #btn-fit { font-size: 0; gap: 0; } }
 .fp-list li, .fp-list li:first-child { grid-template-columns: 1fr; gap: 6px; padding: 0; }
 .fp-list li:hover, .fp-list li.on { border-color: var(--line-strong); background: var(--bg-2); }
