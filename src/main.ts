@@ -7,7 +7,7 @@ import { simplifyReady } from "./simplify.js";
 import { godotScene } from "./godot-scene.js";
 import { createToolbox, type Activity, type RenderRequest } from "./tools.js";
 import { checkExport } from "./check-files.js";
-import { animations, exportSnapshot, find, historyState, lightStats, scene, smartReady, snapshot, writeExport } from "./scene.js";
+import { animations, exportSnapshot, find, hasSmart, historyState, lightStats, scene, smartReady, snapshot, writeExport } from "./scene.js";
 import { onlyNew } from "./geomcache.js";
 import { hiddenWindow } from "./hidden-window.js";
 import { openSession } from "./sessao.js";
@@ -195,9 +195,13 @@ function pushScene() {
 
 // Contas do material inteligente primeiro, em fatias. Mudança que chega no meio vai junto: a cena só é lida no fim.
 let pushing: Promise<void> | null = null;
-function pushSceneReady(): Promise<void> {
-  const open = viewer && !viewer.isDestroyed();
-  return (pushing ??= (open ? smartReady() : Promise.resolve()).catch(() => {}).then(() => {
+function pushSceneReady(): Promise<void> | null {
+  if (pushing) return pushing;
+  if (!viewer || viewer.isDestroyed() || !hasSmart()) {
+    pushScene();
+    return null;
+  }
+  return (pushing = smartReady().catch(() => {}).then(() => {
     pushing = null;
     pushScene();
   }));
@@ -209,9 +213,9 @@ let pushCost = 0;
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 function pushSceneSoon() {
   pushTimer ??= setTimeout(async () => {
+    pushTimer = null;
     const start = performance.now();
     await pushSceneReady();
-    pushTimer = null;
     pushCost = performance.now() - start;
   }, Math.min(3000, Math.max(80, pushCost * 3)));
 }
@@ -379,7 +383,7 @@ const toolbox = createToolbox({
     if (pref("autoOpen", true)) openViewer();
     markDirty();
     scheduleRecovery();
-    if (source === "voce") void pushSceneReady();
+    if (source === "voce") pushSceneReady();
     else pushSceneSoon();
   },
   projectSaved: addRecent,

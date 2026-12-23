@@ -762,14 +762,18 @@ export function seatPart(name: string, y: number) {
 }
 
 // Formato que a janela usa pra reconstruir a cena com o ObjectLoader do three.js.
+export function hasSmart(): boolean {
+  let any = false;
+  scene.traverse((o) => (any ||= o instanceof THREE.Mesh && Boolean(smartSpecOf(o))));
+  return any;
+}
+
 // Faz antes, uma peça por vez e devolvendo o processo, as contas do material inteligente que faltam.
 // Depois disso snapshot() e compile() acham tudo pronto.
 export async function smartReady(only?: Only): Promise<void> {
   // Com alguém mexendo sem parar, uma hora a cena sai do jeito que está.
   for (let round = 0; round < 12; round++) {
-    let any = false;
-    scene.traverse((o) => (any ||= o instanceof THREE.Mesh && Boolean(smartSpecOf(o))));
-    if (!any) return;
+    if (!hasSmart()) return;
     const out = copyTree(scene);
     if (only) keepOnly(out, only);
     out.updateMatrixWorld(true);
