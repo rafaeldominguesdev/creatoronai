@@ -9,6 +9,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { createFocus } from "./focus.js";
 import { createGamePanel } from "./game-panel.js";
 import { createIdle } from "./idle.js";
+import { createTrash } from "./trash.js";
 import { createLightIcons, isLight, lightInfo, lightPanel, nightBox, wireLightPanel } from "./lights-view.js";
 import { createScatterPanel } from "./scatter-panel.js";
 import { personForm, wirePerson } from "./person-form.js";
@@ -702,11 +703,13 @@ export function startEditor() {
     gizmo.detach();
     allDrag = null;
     void receivePictures(data);
+    trash.before();
     clips = loadInto(content, data);
     animPanel.remember();
     applyTextures(content);
     stage.setAmbient((content.userData.ambient as number | undefined) ?? 1);
     applyShading();
+    trash.after();
     for (const c of cursors.values()) c.goal = undefined;
     idle.changed();
     edit.sceneChanged();
@@ -827,6 +830,7 @@ export function startEditor() {
   type Shading = "material" | "solid" | "wire" | "xray";
   let shading: Shading = "material";
   const realMaterial = new WeakMap<THREE.Mesh, THREE.Material | THREE.Material[]>();
+  const trash = createTrash(content, (o) => realMats(o));
   const shadingMats = {
     solid: new THREE.MeshStandardMaterial({ color: "#b8b8bd", roughness: 0.75, metalness: 0 }),
     wire: new THREE.MeshBasicMaterial({ color: "#c9c9ce", wireframe: true }),
@@ -2483,6 +2487,7 @@ export function startEditor() {
     renderer.clear();
     composer.render();
     viewHelper.render(renderer);
+    trash.empty();
   }
   // Com uma ferramenta na mão, passar o mouse já muda o desenho.
   idle.start(step, () => brushing() || edit.active || cut.active || animPanel.active || curve.ownsGizmo());

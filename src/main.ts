@@ -142,6 +142,8 @@ function makeWindow(mode: "viewer" | "render", show: boolean): BrowserWindow {
     backgroundColor: "#16181c",
     titleBarStyle: "hiddenInset",
     icon: join(staticDir, "icon.png"),
+    // Só no medidor: faz a janela que nunca abriu se comportar como a escondida de verdade.
+    paintWhenInitiallyHidden: process.env.CREATORONAI_ESCONDIDA !== "1" || mode === "render",
     trafficLightPosition: { x: 14, y: 13 },
     webPreferences: {
       preload: join(staticDir, "preload.cjs"),
