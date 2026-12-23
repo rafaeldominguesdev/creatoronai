@@ -701,4 +701,6 @@ app.whenReady().then(async () => {
     pushStatus();
   };
   await toolbox.server.connect(transport);
+  // O app foi atualizado enquanto a sessão esperava: a lista de ferramentas que o cliente tem é a antiga.
+  if (process.env.CREATORONAI_LISTA && process.env.CREATORONAI_LISTA !== appVersion()) toolbox.server.sendToolListChanged();
 });

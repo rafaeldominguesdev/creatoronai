@@ -1,5 +1,6 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmdirSync, rmSync } from "node:fs";
+import { dirname } from "node:path";
 import { PassThrough } from "node:stream";
 
 // Conversa com o Claude Code. Se a sessão começou na espera leve (espera.ts), ela deixou num arquivo tudo que já tinha
@@ -10,6 +11,7 @@ export function openSession(): StdioServerTransport {
   if (!path) return new StdioServerTransport();
   const past = readFileSync(path);
   rmSync(path, { force: true });
+  rmdirSync(dirname(path));
   const input = new PassThrough();
   input.write(past);
   process.stdin.pipe(input);

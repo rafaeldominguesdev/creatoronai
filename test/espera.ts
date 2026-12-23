@@ -79,12 +79,13 @@ const scene = (await light.answer(30)).result.content[0].text;
 for (const n of ["a", "grande", "b", "c6", "c25"]) assert.match(scene, new RegExp(`- ${n} \\(`));
 
 // A janela escondida nasce na foto, sai parada e volta quando pedem; pedidos juntos não se perdem.
-const quiet = family(light.pid).length;
+const windows = () => execSync("ps -axo ppid=,command=", { maxBuffer: 1e8 }).toString().split("\n").filter((l) => Number.parseInt(l) === light.pid && l.includes("--type=renderer")).length;
+assert.equal(windows(), 0, "modelar não abre a janela escondida");
 light.send(tool(31, "render_view", { views: ["iso"], width: 128, height: 128 }));
 assert.equal((await light.answer(31)).result.content[1].type, "image");
-assert.ok(family(light.pid).length > quiet, "a foto abre a janela escondida");
+assert.equal(windows(), 1, "a foto abre a janela escondida");
 await sleep(2500);
-assert.equal(family(light.pid).length <= quiet + 1, true);
+assert.equal(windows(), 0, "sem uso, a janela escondida fecha");
 // Chegando bem na hora de fechar.
 for (let id = 40; id < 46; id++) {
   light.send(tool(id, "render_view", { views: ["iso"], width: 128, height: 128 }));

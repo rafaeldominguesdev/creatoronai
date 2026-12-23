@@ -35,7 +35,7 @@ function become() {
   const fd = openSync(file, "wx", 0o600);
   for (const part of [hello, ready, pending]) for (let at = 0; part && at < part.length; ) at += writeSync(fd, part, at);
   closeSync(fd);
-  const env: NodeJS.ProcessEnv = { ...process.env, CREATORONAI_CONVERSA: file };
+  const env: NodeJS.ProcessEnv = { ...process.env, CREATORONAI_CONVERSA: file, CREATORONAI_LISTA: String((greeting.serverInfo as { version: string }).version) };
   delete env.ELECTRON_RUN_AS_NODE;
   process.execve!(process.execPath, [process.execPath, ...(packed ? [] : [join(__dirname, "main.js")])], env);
 }
