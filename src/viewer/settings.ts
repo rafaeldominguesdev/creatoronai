@@ -15,6 +15,10 @@ type Quality = "low" | "normal" | "high";
 export interface Prefs {
   autoOpen: boolean;
   exportDir: string;
+  exportLight: boolean;
+  exportTextures: "png" | "webp";
+  exportTextureSize: number;
+  reopenLast: boolean;
   unit: Unit;
   accent: string;
   uiScale: number;
@@ -43,6 +47,10 @@ export interface Prefs {
 export const defaults: Prefs = {
   autoOpen: true,
   exportDir: "",
+  exportLight: false,
+  exportTextures: "png",
+  exportTextureSize: 0,
+  reopenLast: false,
   unit: "m",
   accent: "orange",
   uiScale: 100,
@@ -128,6 +136,7 @@ export interface SettingsHooks {
   resize(): void;
   refresh(): void;
   toast(text: string): void;
+  learn(): void;
 }
 
 let openFn: () => void = () => {};
@@ -136,7 +145,6 @@ export function openSettings() {
 }
 
 const extra: Record<string, string> = {
-  sliders: '<path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/>',
   palette:
     '<path d="M12 2a10 10 0 0 0 0 20c.93 0 1.65-.75 1.65-1.69 0-.44-.18-.84-.44-1.13a1.6 1.6 0 0 1-.44-1.12 1.64 1.64 0 0 1 1.67-1.67h2a5.56 5.56 0 0 0 5.55-5.55C21.97 6.01 17.46 2 12 2Z"/><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/>',
   magnet: '<path d="m6 15-4-4 6.75-6.77a7.79 7.79 0 0 1 11 11L13 22l-4-4 6.39-6.36a2.14 2.14 0 0 0-3-3Z"/><path d="m5 8 4 4M12 15l4 4"/>',
@@ -167,6 +175,7 @@ type Control =
   | { kind: "swatches" }
   | { kind: "snap"; step: keyof Prefs; min: number; unit: () => string }
   | { kind: "folder" }
+  | { kind: "action"; act: string; text: string; icon: string }
   | { kind: "html"; render: () => string };
 
 interface Row {
@@ -194,6 +203,7 @@ const fill = (v: number, min: number, max: number) => `${((v - min) / (max - min
 
 export function startSettings(h: SettingsHooks) {
   let status = { standalone: true, client: null as string | null, connectCmd: "" };
+  let recent: string[] = [];
   let info: Awaited<ReturnType<typeof window.creator.appInfo>> | null = null;
 
   const shortcuts: [string, [string, string][]][] = [
@@ -210,13 +220,12 @@ export function startSettings(h: SettingsHooks) {
       id: "general",
       label: "Geral",
       icon: "sliders",
-      intro: "Como o app se comporta com o Claude Code e onde guarda o que você exporta.",
-      keys: ["autoOpen", "exportDir", "unit"],
+      intro: "Como o app se comporta no dia a dia.",
+      keys: ["autoOpen", "unit"],
       groups: [
         {
           rows: [
             { key: "autoOpen", label: "Abrir a janela quando a IA começar a modelar", hint: "Desligado, o app trabalha escondido; clique no ícone do Dock pra ver a cena.", control: { kind: "toggle" } },
-            { key: "exportDir", label: "Pasta padrão de exportação", hint: "Onde a janela de Exportar começa.", control: { kind: "folder" } },
           ],
         },
         {
@@ -227,6 +236,60 @@ export function startSettings(h: SettingsHooks) {
               hint: "Só muda o que aparece na janela. A IA e o .glb continuam em metros.",
               control: { kind: "seg", options: [["m", "Metros"], ["cm", "Centímetros"]] },
             },
+          ],
+        },
+        {
+          rows: [
+            { key: "learn", label: "Aprender o básico", hint: "Um passo a passo de 1 minuto dentro do app.", control: { kind: "action", act: "learn", text: "Ver tutorial", icon: "check" } },
+            { key: "resetAll", label: "Voltar tudo ao começo", hint: "Restaura todos os ajustes. Seus projetos não mudam.", control: { kind: "action", act: "reset-all", text: "Restaurar tudo", icon: "reset" } },
+          ],
+        },
+      ],
+    },
+    {
+      id: "export",
+      label: "Exportar",
+      icon: "download",
+      intro: "O que já vem escolhido quando você manda o modelo pro jogo.",
+      keys: ["exportDir", "exportLight", "exportTextures", "exportTextureSize"],
+      groups: [
+        {
+          rows: [
+            { key: "exportDir", label: "Pasta de exportação", hint: "Escolha a pasta do seu jogo pra não procurar toda vez.", control: { kind: "folder" } },
+            { key: "exportLight", label: "Sempre exportar a versão leve", hint: "Mesma aparência, com menos polígonos e peças juntas. Não vale pra STL.", control: { kind: "toggle" } },
+          ],
+        },
+        {
+          title: "Imagens das texturas",
+          rows: [
+            { key: "exportTextures", label: "Tipo de imagem", hint: "WebP deixa o arquivo bem menor e abre na Godot. A Unity só lê PNG.", control: { kind: "seg", options: [["png", "PNG"], ["webp", "WebP"]] } },
+            {
+              key: "exportTextureSize",
+              label: "Tamanho máximo",
+              hint: "Menor pesa menos no jogo. 512 é bom pra celular.",
+              control: { kind: "seg", options: [[0, "Original"], [2048, "2048"], [1024, "1024"], [512, "512"]] },
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: "projects",
+      label: "Projetos",
+      icon: "folder",
+      intro: "O que abre com o app e as cópias de segurança.",
+      keys: ["reopenLast"],
+      groups: [
+        {
+          rows: [
+            { key: "reopenLast", label: "Abrir o último projeto ao iniciar", hint: "Desligado, o app começa com a cena vazia.", control: { kind: "toggle" } },
+            {
+              key: "recent",
+              label: "Projetos recentes",
+              hint: () => (recent.length ? `${recent.length} na lista. Limpar não apaga nenhum arquivo.` : "A lista está vazia."),
+              control: { kind: "action", act: "clear-recent", text: "Limpar lista", icon: "x" },
+            },
+            { key: "copies", label: "Cópias automáticas", hint: "O app guarda uma cópia sozinho enquanto há algo sem salvar.", control: { kind: "action", act: "copies", text: "Abrir pasta", icon: "folder" } },
           ],
         },
       ],
@@ -281,7 +344,7 @@ export function startSettings(h: SettingsHooks) {
         {
           title: "Câmera",
           rows: [
-            { key: "fov", label: "Campo de visão", hint: "Menor parece teleobjetiva; maior, grande-angular.", control: { kind: "range", min: 20, max: 90, step: 1, fmt: (v) => `${v}°` } },
+            { key: "fov", label: "Campo de visão", hint: "Menor parece foto de longe; maior mostra mais da cena.", control: { kind: "range", min: 20, max: 90, step: 1, fmt: (v) => `${v}°` } },
             { key: "zoomSpeed", label: "Velocidade do zoom", hint: "Quanto cada passo da rolagem aproxima.", control: { kind: "range", min: 0.25, max: 3, step: 0.25, fmt: (v) => `${num(v)}×` } },
             { key: "invertOrbit", label: "Inverter a órbita", hint: "Arrastar pra um lado gira a cena pro outro.", control: { kind: "toggle" } },
             { key: "followAI", label: "Câmera acompanha a IA", hint: "Reenquadra sozinha quando a cena muda, até você mexer na câmera.", control: { kind: "toggle" } },
@@ -293,11 +356,11 @@ export function startSettings(h: SettingsHooks) {
       id: "editing",
       label: "Edição",
       icon: "magnet",
-      intro: "Encaixe do gizmo e o jeito de mexer nos campos de número.",
+      intro: "Como as peças andam quando você puxa as setas.",
       keys: ["snapMove", "moveStep", "snapRotate", "rotateStep", "snapScale", "scaleStep", "gizmoSize", "dragStep"],
       groups: [
         {
-          title: "Encaixe do gizmo",
+          title: "Encaixe",
           rows: [
             {
               key: "snapMove",
@@ -311,7 +374,7 @@ export function startSettings(h: SettingsHooks) {
         },
         {
           rows: [
-            { key: "gizmoSize", label: "Tamanho do gizmo", hint: "As setas e anéis de mover, girar e escalar.", control: { kind: "range", min: 0.5, max: 1.6, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` } },
+            { key: "gizmoSize", label: "Tamanho das setas", hint: "As setas e os anéis de mover, girar e mudar o tamanho.", control: { kind: "range", min: 0.5, max: 1.6, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` } },
             {
               key: "dragStep",
               label: "Passo ao arrastar campos",
@@ -439,6 +502,8 @@ export function startSettings(h: SettingsHooks) {
         return `<div class="set-folder"><span class="set-path" title="${esc(prefs.exportDir)}">${prefs.exportDir ? esc(prefs.exportDir.replace(/^\/Users\/[^/]+/, "~")) : "Documentos"}</span><button class="set-btn" id="s-folder">${ic("folder", 14)}Escolher…</button>${
           prefs.exportDir ? `<button class="set-btn icon" id="s-folder-clear" aria-label="Voltar pra Documentos" data-tip="Voltar pra Documentos">${icon("x", 13)}</button>` : ""
         }</div>`;
+      case "action":
+        return `<button class="set-btn" id="${id}" data-act="${c.act}" ${desc}>${ic(c.icon, 14)}${c.text}</button>`;
       case "html":
         return c.render();
     }
@@ -566,6 +631,25 @@ export function startSettings(h: SettingsHooks) {
       if (name) name.textContent = radio.getAttribute("aria-label");
       return;
     }
+    const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
+    if (act === "learn") {
+      close();
+      return h.learn();
+    }
+    if (act === "reset-all") {
+      Object.assign(prefs, defaults);
+      apply();
+      save();
+      h.setShading(prefs.shading);
+      h.refresh();
+      renderPanel();
+      return h.toast("Todos os ajustes voltaram ao começo");
+    }
+    if (act === "clear-recent") {
+      await window.creator.clearRecent();
+      return h.toast("Lista de recentes limpa. Os arquivos continuam lá");
+    }
+    if (act === "copies") return void window.creator.openCopies();
     if (t.closest("#set-reset")) {
       const s = sections.find((x) => x.id === current)!;
       for (const k of s.keys) (prefs as unknown as Record<string, unknown>)[k] = defaults[k];
@@ -705,6 +789,11 @@ export function startSettings(h: SettingsHooks) {
   }
   openFn = open;
   window.creator.onOpenSettings(open);
+  window.creator.onProject((p) => {
+    const changed = p.recent.length !== recent.length;
+    recent = p.recent;
+    if (changed && !overlay.hidden && current === "projects") renderPanel();
+  });
   window.creator.onStatus((s) => {
     status = s;
     if (!overlay.hidden && current === "ai") renderPanel();

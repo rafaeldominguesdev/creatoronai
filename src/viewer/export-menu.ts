@@ -1,5 +1,6 @@
 import { formats, type Format } from "../formats.js";
 import { icon } from "./icons.js";
+import { prefs } from "./settings.js";
 import type { ExportChoice, ToolResult } from "./viewer.js";
 
 // Menu Exportar: escolhe o que sai e em que formato. Tudo vira uma chamada de export_model.
@@ -18,7 +19,9 @@ export function createExportMenu({ button, toast, picked }: Hooks) {
   pop.setAttribute("aria-label", "Exportar");
   pop.hidden = true;
   document.body.appendChild(pop);
-  const state = { only: false, each: false, light: false };
+  // light vazio segue o que está nos Ajustes.
+  const state = { only: false, each: false, light: null as boolean | null };
+  const on = (key: keyof typeof state) => state[key] ?? prefs.exportLight;
 
   async function save(choice: ExportChoice = {}) {
     const res = await window.creator.exportDialog(choice);
@@ -32,7 +35,7 @@ export function createExportMenu({ button, toast, picked }: Hooks) {
 
   const choice = (format: Format): ExportChoice => ({
     format,
-    light: state.light && format !== "stl",
+    light: on("light") && format !== "stl",
     each: state.each,
     ...(state.only && picked().length ? { names: picked() } : {}),
   });
@@ -41,7 +44,7 @@ export function createExportMenu({ button, toast, picked }: Hooks) {
     const names = picked();
     if (!names.length) state.only = false;
     const line = (key: keyof typeof state, title: string, hint: string, off = false) =>
-      `<label class="export-opt${off ? " off" : ""}"><span><b>${title}</b><small>${hint}</small></span><input type="checkbox" class="set-switch" data-opt="${key}" ${state[key] ? "checked" : ""} ${off ? "disabled" : ""}></label>`;
+      `<label class="export-opt${off ? " off" : ""}"><span><b>${title}</b><small>${hint}</small></span><input type="checkbox" class="set-switch" data-opt="${key}" ${on(key) ? "checked" : ""} ${off ? "disabled" : ""}></label>`;
     pop.innerHTML =
       `<div class="grp">Pra onde vai?</div>` +
       (Object.keys(formats) as Format[])

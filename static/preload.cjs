@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld("creator", {
   setPrefs: (prefs) => ipcRenderer.invoke("prefs-set", prefs),
   chooseFolder: (current) => ipcRenderer.invoke("choose-folder", current),
   appInfo: () => ipcRenderer.invoke("app-info"),
+  clearRecent: () => ipcRenderer.invoke("clear-recent"),
+  openCopies: () => ipcRenderer.invoke("open-copies"),
   openRepo: () => ipcRenderer.invoke("open-repo"),
   onOpenSettings: (fn) => ipcRenderer.on("open-settings", () => fn()),
   setZoom: (factor) => webFrame.setZoomFactor(factor),

@@ -304,5 +304,27 @@
   await wait(2000);
   check("um arquivo por objeto", $("#toast").textContent.includes("Exportados 2 arquivos"), $("#toast").textContent);
 
+  // Ajustes: botão na barra, exportação que já vem escolhida e lista de recentes.
+  $("#btn-settings").click();
+  await wait(100);
+  check("botão Ajustes abre a tela", !$("#settings").hidden);
+  $('[data-sec="export"]').click();
+  $("#s-exportLight").click();
+  $('[data-pref="exportTextures"][data-val="webp"]').click();
+  $('[data-pref="exportTextureSize"][data-val="512"]').click();
+  await wait(300);
+  const saved = await window.creator.getPrefs();
+  check("escolhas de exportação gravadas", saved.exportLight === true && saved.exportTextures === "webp" && saved.exportTextureSize === 512, JSON.stringify(saved));
+  $('[data-sec="projects"]').click();
+  $('[data-act="clear-recent"]').click();
+  await wait(200);
+  check("limpa a lista de recentes", $("#s-recent-h").textContent.includes("vazia"), $("#s-recent-h").textContent);
+  $('[data-sec="general"]').click();
+  $('[data-act="reset-all"]').click();
+  await wait(300);
+  const back = await window.creator.getPrefs();
+  check("restaurar tudo volta aos padrões", back.exportLight === false && back.exportTextures === "png" && back.exportTextureSize === 0);
+  window.creatorSettings.close();
+
   return checks;
 })();

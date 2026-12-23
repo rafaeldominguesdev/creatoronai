@@ -2,7 +2,7 @@ import { app, BrowserWindow, crashReporter, dialog, ipcMain, Menu, shell } from 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, extname, join, resolve } from "node:path";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { appendFileSync, existsSync, fstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { simplifyReady } from "./simplify.js";
 import { godotScene } from "./godot-scene.js";
@@ -470,8 +470,14 @@ interface ExportChoice {
   texture_size?: number;
 }
 
-async function exportDialog({ format = "glb", light = false, names, each = false, textures, texture_size }: ExportChoice = {}) {
+async function exportDialog({ format = "glb", light, names, each = false, textures, texture_size }: ExportChoice = {}) {
   if (!Object.hasOwn(formats, format)) return null;
+  // O que a pessoa não escolheu agora vem dos Ajustes.
+  light ??= format !== "stl" && pref("exportLight", false);
+  if (format === "glb" || format === "gltf") {
+    textures ??= pref<"png" | "webp">("exportTextures", "png");
+    texture_size ??= pref("exportTextureSize", 0) || undefined;
+  }
   const win = parentWin();
   const dir = pref("exportDir", "") || app.getPath("documents");
   let path: string;
@@ -544,6 +550,17 @@ ipcMain.handle("app-info", () => ({
   tools: Object.keys((toolbox.server as unknown as { _registeredTools: object })._registeredTools ?? {}).length,
   userData: app.getPath("userData"),
 }));
+
+ipcMain.handle("clear-recent", async () => {
+  recentProjects = [];
+  await writeFile(recentPath, "[]");
+  buildMenu();
+  pushProject();
+});
+ipcMain.handle("open-copies", async () => {
+  await mkdir(recoveryDir, { recursive: true });
+  if (!testing) await shell.openPath(recoveryDir);
+});
 
 // Só abre o repositório do projeto: a janela não ganha um jeito de abrir qualquer endereço.
 ipcMain.handle("open-repo", () => shell.openExternal("https://github.com/rafaeldominguesdev/creatoronai"));
@@ -682,7 +699,9 @@ app.whenReady().then(async () => {
   else if (!app.isPackaged) app.dock?.setIcon(join(staticDir, "icon.png"));
   if (standalone) {
     openViewer();
+    const last = pref("reopenLast", false) ? recentProjects[0] : null;
     if (pendingOpen) openPath(pendingOpen);
+    else if (last && existsSync(last)) openPath(last);
     return;
   }
   renderer = makeWindow("render", false);

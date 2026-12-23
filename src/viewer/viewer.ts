@@ -46,6 +46,8 @@ declare global {
       setPrefs(prefs: Record<string, unknown>): Promise<Record<string, unknown>>;
       chooseFolder(current: string): Promise<string | null>;
       appInfo(): Promise<{ version: string; electron: string; chrome: string; node: string; tools: number; userData: string }>;
+      clearRecent(): Promise<void>;
+      openCopies(): Promise<void>;
       openRepo(): Promise<void>;
       onOpenSettings(fn: () => void): void;
       setZoom(factor: number): void;

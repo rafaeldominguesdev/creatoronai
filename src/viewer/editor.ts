@@ -1809,6 +1809,7 @@ export function startEditor() {
       info.textContent = `${p.recovery.pieces} ${p.recovery.pieces === 1 ? "peça" : "peças"}, de ${when}${p.recovery.project ? ` (${p.recovery.project.split("/").pop()})` : ""}`;
     }
   });
+  $("btn-settings").addEventListener("click", openSettings);
   $("empty-open").addEventListener("click", () => void projectCmd("open"));
   $("empty-recover").addEventListener("click", () => void projectCmd("recover"));
   void window.creator.project("status");
@@ -1818,7 +1819,7 @@ export function startEditor() {
     toast,
     picked: () => (all ? [] : several() ? [...many] : obj(selected) ? [selected!] : []),
   });
-  const exportFile = (light = false) => exportMenu.save({ light });
+  const exportFile = (light = prefs.exportLight) => exportMenu.save({ light });
   // Otimiza o grupo selecionado; com uma peça só ou nada selecionado, a cena inteira.
   async function optimize() {
     const o = obj(selected);
@@ -2444,7 +2445,7 @@ export function startEditor() {
     viewHelper.render(renderer);
   });
 
-  startSettings({ renderer, composer, outline, camera, orbit, gizmo, grid, shadow: stage.shadow, setShading, resize, refresh: unitChanged, toast });
+  startSettings({ renderer, composer, outline, camera, orbit, gizmo, grid, shadow: stage.shadow, setShading, resize, refresh: unitChanged, toast, learn: () => tutorial.start() });
   setTool("translate");
   renderOutliner();
   renderProps();
