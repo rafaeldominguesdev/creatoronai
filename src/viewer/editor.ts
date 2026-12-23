@@ -151,6 +151,8 @@ export function startEditor() {
 
   const idle = createIdle(renderer, camera, host);
   (window as unknown as { __idle: unknown }).__idle = idle;
+  // Pro medidor de gasto (test/gasto.ts) e pras fotos de comparação.
+  (window as unknown as { __view: unknown }).__view = { renderer, composer, camera, world, content, orbit };
   const viewHelper = new ViewHelper(camera, renderer.domElement);
   viewHelper.center = orbit.target;
   renderer.autoClear = false;
