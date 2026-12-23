@@ -865,9 +865,9 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "add_prefab",
     "change",
-    "Cria um modelo pronto da biblioteca, montado com peças normais (dá pra editar cada peça depois): " +
+    "Cria um modelo pronto da biblioteca, feito de peças normais, editáveis: " +
       prefabKinds.map((k) => `${k} (${prefabLabels[k]})`).join(", ") +
-      ". O baú vem com a animação 'open' e o personagem com 'walk' e 'idle'. person é uma pessoa de corpo inteiro com pele que dobra, rosto, mãos, roupa e esqueleto completo, já com 'idle', 'walk' e 'run': escolha altura, corpo e cores em look (character é o boneco simples de caixas). seed muda a variação (árvores, pedras e terreno ficam diferentes).",
+      ". chest vem com a animação 'open'; character (boneco simples de caixas), com 'walk' e 'idle'; person é uma pessoa completa, com pele que dobra, rosto, mãos, roupa e esqueleto, com 'idle', 'walk' e 'run'. seed varia árvores, pedras e terreno.",
     {
       kind: z.enum(prefabKinds as [string, ...string[]]),
       name: z.string().optional(),
@@ -876,19 +876,19 @@ export function createToolbox(hooks: Hooks): Toolbox {
       rotation: vec3.optional(),
       scale: vec3.optional(),
       seed: z.number().int().default(1),
-      light: z.boolean().optional().describe("Só na tocha: true acende, com uma luz de verdade na chama (sem isto, ela só tem a cor de fogo)"),
+      light: z.boolean().optional().describe("Só em torch: acende com uma luz de verdade"),
       look: z
         .object({
-          height: z.number().min(0.9).max(2.4).optional().describe("Altura em metros (padrão 1.75)"),
-          build: z.enum(["slim", "normal", "strong"]).optional().describe("Corpo: slim (magro), normal ou strong (forte)"),
-          skin: color6.optional().describe("Cor da pele"),
-          hair: color6.optional().describe("Cor do cabelo"),
-          shirt: color6.optional().describe("Cor da camisa"),
-          pants: color6.optional().describe("Cor da calça"),
-          shoes: color6.optional().describe("Cor do sapato"),
+          height: z.number().min(0.9).max(2.4).optional().describe("Metros (padrão 1.75)"),
+          build: z.enum(["slim", "normal", "strong"]).optional(),
+          skin: color6.optional(),
+          hair: color6.optional(),
+          shirt: color6.optional(),
+          pants: color6.optional(),
+          shoes: color6.optional(),
         })
         .optional()
-        .describe("Só pra kind person: como a pessoa é"),
+        .describe("Só em person"),
       face_to: faceToField,
       rest_on: restOnField,
     },
@@ -903,22 +903,21 @@ export function createToolbox(hooks: Hooks): Toolbox {
   );
 
   const lightFields = {
-    color: hex.optional().describe("Cor da luz. Fogo #ff8a3c, lâmpada #ffb46b, branca #ffffff, lua #9db8ff"),
-    power: z.number().min(0).max(10000).optional().describe("Força. Ponto e foco: vela 1, tocha 8, fogueira 25, poste 80, refletor 200. Sol: luar 0.2, dia 2 a 4"),
-    range: z.number().min(0).max(4000).optional().describe("Até onde a luz chega, em metros (0 = sem fim). Não vale pro sol"),
-    angle: z.number().min(5).max(170).optional().describe("Abertura do foco em graus, de um lado ao outro do cone"),
-    shadow: z.boolean().optional().describe("Fazer sombra na janela e nas fotos (até 4 luzes ao mesmo tempo; mais que isso, as últimas ficam sem). No .glb não vai: ligue na engine"),
-    point_to: z.union([z.string(), vec3]).optional().describe("Foco e sol: apontar pra um objeto (nome) ou ponto do mundo [x,y,z], em vez de calcular rotation"),
-    position: vec3.optional().describe("Posição em metros, relativa ao pai"),
-    rotation: vec3.optional().describe("Rotação em graus. A luz sai pelo -Z: [-90,0,0] aponta pra baixo"),
+    color: hex.optional().describe("Fogo #ff8a3c, lâmpada #ffb46b, lua #9db8ff"),
+    power: z.number().min(0).max(10000).optional().describe("Ponto e foco: vela 1, tocha 8, fogueira 25, poste 80, refletor 200. Sol: luar 0.2, dia 2 a 4"),
+    range: z.number().min(0).max(4000).optional().describe("Alcance em metros (0 = sem fim); não vale pro sol"),
+    angle: z.number().min(5).max(170).optional().describe("Abertura do foco em graus, de lado a lado"),
+    shadow: z.boolean().optional().describe("Sombra na janela e nas fotos (até 4 luzes). No .glb não vai: ligue na engine"),
+    point_to: z.union([z.string(), vec3]).optional().describe("Foco e sol: objeto (nome) ou ponto do mundo pra onde apontar, em vez de rotation"),
+    position: vec3.optional().describe("Metros, relativa ao pai"),
+    rotation: vec3.optional().describe("Graus. A luz sai pelo -Z: [-90,0,0] aponta pra baixo"),
   };
   define(
     "add_light",
     "change",
-    "Põe uma luz na cena: point (tocha, fogueira, lâmpada; ilumina pra todo lado), spot (foco, farol, luminária) ou sun (sol ou lua; ilumina tudo igual, só a direção importa). " +
-      "É um objeto como os outros: move, duplica, agrupa e apaga pelas mesmas ferramentas, e vai no .glb como luz de verdade na Godot. " +
-      "De dia ela quase não aparece: use set_ambient com night true pra ver o efeito nas fotos. Ponha a luz um pouco acima da chama ou da lâmpada, não enterrada numa peça. Use poucas: cada uma pesa no jogo.",
-    { type: z.enum(["point", "spot", "sun"]), name: z.string().optional(), parent: z.string().optional().describe("Grupo pai, ex.: a fogueira, pra luz andar junto"), ...lightFields },
+    "Põe uma luz: point (tocha, lâmpada), spot (foco, farol) ou sun (sol ou lua; só a direção importa). É um objeto como os outros e vai no .glb como luz de verdade. " +
+      "De dia quase não aparece: use set_ambient night true pra ver nas fotos. Ponha um pouco acima da chama ou da lâmpada, não dentro de uma peça. Use poucas: cada uma pesa no jogo.",
+    { type: z.enum(["point", "spot", "sun"]), name: z.string().optional(), parent: z.string().optional().describe("Grupo pai, pra luz andar junto"), ...lightFields },
     ({ agent: _agent, ...args }: any) => {
       const name = addLight(args);
       return `"${name}" criado: ${describeChange(name, args)}`;
@@ -928,7 +927,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "update_light",
     "change",
-    "Muda uma luz: tipo, cor, força, alcance, abertura, sombra, posição e direção. Só os campos enviados mudam.",
+    "Muda uma luz. Só os campos enviados mudam.",
     { name: z.string(), type: z.enum(["point", "spot", "sun"]).optional(), ...lightFields },
     ({ name, agent: _agent, ...args }: any) => {
       updateLight(name, args);
@@ -939,7 +938,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "set_ambient",
     "change",
-    "Escurece ou clareia o ambiente do app, na janela e nas fotos, pra ver o efeito das luzes. night true = noite; ou level de 0 (breu) a 1 (dia, o normal). Fica salvo no projeto, mas não vai no .glb: na engine, o céu é da própria engine.",
+    "Escurece o ambiente na janela e nas fotos, pra ver o efeito das luzes. night true = noite; ou level de 0 (breu) a 1 (dia, o normal). Não vai no .glb: na engine, o céu é dela.",
     { night: z.boolean().optional(), level: z.number().min(0).max(1).optional() },
     ({ night, level }) => {
       if (night === undefined && level === undefined) throw new Error("Diga night (true ou false) ou level (0 a 1)");
@@ -951,20 +950,20 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "repeat_on_curve",
     "change",
-    "Repete um objeto ao longo de uma curva (add_shape type curve): postes e tábuas de cerca, corrente, dormentes de trilho, lâmpadas num fio. " +
-      "Faz um grupo com a fila; o original vira o primeiro e as cópias dividem a mesma malha. Se a curva ou o original mudar, a fila se refaz sozinha. " +
+    "Repete um objeto ao longo de uma curva (add_shape type curve): cerca, corrente, dormentes de trilho, lâmpadas num fio. " +
+      "Faz um grupo em que o original é o primeiro. Se a curva ou o original mudar, a fila se refaz sozinha. " +
       "Pra mudar a fila, chame de novo com o nome do grupo e só o que muda. A curva pode ser apagada depois.",
     {
-      name: z.string().describe("Objeto ou grupo a repetir (o giro dele é trocado pelo da curva), ou uma fila já feita"),
-      curve: z.string().optional().describe("Nome da curva a seguir"),
-      count: z.number().int().min(1).max(2000).optional().describe("Quantas peças (com between, quantos vãos)"),
-      spacing: z.number().positive().optional().describe("Ou a distância entre elas em metros, ajustada pra fechar certinho no fim"),
-      axis: z.enum(["x", "y", "z"]).optional().describe("Lado da peça que aponta pra frente da curva (padrão z; com between, o mais comprido)"),
-      between: z.boolean().optional().describe("Uma peça em cada vão, esticada de um ponto ao outro: a tábua entre dois postes"),
-      upright: z.boolean().optional().describe("true (padrão) fica em pé mesmo em curva inclinada; false acompanha a inclinação (corrente, dormente)"),
-      turn: z.number().optional().describe("Graus que cada peça gira a mais que a anterior (elo de corrente: 90 com upright false)"),
-      offset: vec2.optional().describe("Desvio da curva em metros [pra direita, pra cima]"),
-      newName: z.string().optional().describe("Nome do grupo novo"),
+      name: z.string().describe("Objeto ou grupo a repetir (o giro dele vira o da curva), ou uma fila já feita"),
+      curve: z.string().optional().describe("Nome da curva"),
+      count: z.number().int().min(1).max(2000).optional().describe("Quantas (com between, quantos vãos)"),
+      spacing: z.number().positive().optional().describe("Ou metros entre elas, ajustados pra fechar no fim"),
+      axis: z.enum(["x", "y", "z"]).optional().describe("Lado que aponta pra frente da curva (padrão z; com between, o mais comprido)"),
+      between: z.boolean().optional().describe("Uma peça esticada em cada vão: a tábua entre dois postes"),
+      upright: z.boolean().optional().describe("true (padrão) fica em pé; false acompanha a inclinação (corrente, dormente)"),
+      turn: z.number().optional().describe("Graus que cada uma gira a mais que a anterior (elo de corrente: 90 com upright false)"),
+      offset: vec2.optional().describe("Desvio da curva [direita, cima], em metros"),
+      newName: z.string().optional().describe("Do grupo"),
     },
     ({ name, curve, count, spacing, axis, between, upright, turn, offset, newName }) => {
       const r = repeatAlong({ name, curve, count, spacing, axis, between, upright, turn, offset, newName });
@@ -975,34 +974,33 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "scatter",
     "change",
-    "Espalha modelos pelo cenário: 30 árvores e 20 pedras em cima do terreno, por exemplo. Cada item apoia no relevo de verdade, " +
-      "não atravessa outro item nem nasce dentro do que já está na cena (casa, muro, outra leva). Tudo entra num grupo novo. " +
-      "Se não couber a quantidade pedida, põe o que coube e diz quantos. Diga em target qual é a superfície: sem ele, vale o chão plano em y=0. " +
-      "Pra trocar o resultado, chame com replace (nome do grupo) e outra seed: só replace e seed repetem o mesmo pedido, e o que mais você mandar muda. " +
-      "Os itens são peças normais: dá pra mover, apagar e editar cada um. Cópia de modelo com animação (baú, personagem) vem sem a animação.",
+    "Espalha modelos pelo cenário (30 árvores e 20 pedras no terreno) num grupo novo. Cada item apoia no relevo e não atravessa outro nem o que já está na cena. " +
+      "Se não couber tudo, põe o que coube e diz quantos. " +
+      "Pra refazer, chame com replace e outra seed: o resto do pedido se repete, e o que mais você mandar muda. " +
+      "Os itens são peças normais; cópia de modelo com animação vem sem ela.",
     {
       items: z
-        .array(z.object({ what: z.string().describe("Modelo da biblioteca (tree, pine, rock, bush, mushroom, house, crate...) ou o nome de um objeto que já está na cena"), count: z.number().int().min(1).max(500) }))
+        .array(z.object({ what: z.string().describe("Modelo do add_prefab (tree, pine, rock, bush, mushroom...) ou nome de um objeto da cena"), count: z.number().int().min(1).max(500) }))
         .min(1)
         .max(12)
         .optional()
-        .describe("O que espalhar e quantos de cada. Obrigatório, menos com replace"),
-      name: z.string().optional().describe("Nome do grupo, ex.: floresta"),
-      target: z.string().optional().describe("Peça ou grupo que serve de superfície (terreno, ilha, mesa); sem ele, o chão em y=0"),
-      center: vec2.optional().describe("Centro da área [x, z] no mundo (padrão: o meio da superfície)"),
-      radius: z.number().positive().optional().describe("Área redonda: raio em metros"),
-      size: vec2.optional().describe("Área retangular: [largura em X, fundo em Z]. Sem radius nem size, a superfície inteira"),
-      spacing: z.number().min(0).optional().describe("Espaço livre mínimo entre um item e outro, de borda a borda, em metros (padrão 0: podem quase encostar, e pedra cabe embaixo da copa da árvore)"),
-      size_variation: z.number().min(0).max(0.9).optional().describe("Quanto o tamanho varia: 0.2 = de 20% menor a 20% maior (padrão 0.2)"),
-      turn: z.number().min(0).max(360).optional().describe("Quanto o giro varia, em graus (padrão 360: cada um pra um lado; 0 = todos iguais)"),
-      max_slope: z.number().min(0).max(89).optional().describe("Inclinação máxima do terreno onde nasce algo, em graus (padrão 35)"),
-      align: z.boolean().optional().describe("Inclinar junto com o relevo. Sem ele, pedra, arbusto e cogumelo acompanham o chão e o resto fica de pé"),
+        .describe("Obrigatório, menos com replace"),
+      name: z.string().optional().describe("Do grupo, ex.: floresta"),
+      target: z.string().optional().describe("Superfície (terreno, ilha, mesa); sem ele, o chão plano em y=0"),
+      center: vec2.optional().describe("[x, z] no mundo (padrão: o meio da superfície)"),
+      radius: z.number().positive().optional().describe("Área redonda, em metros"),
+      size: vec2.optional().describe("Área retangular [X, Z]. Sem radius nem size, a superfície inteira"),
+      spacing: z.number().min(0).optional().describe("Metros livres entre um item e outro, de borda a borda (padrão 0: pedra cabe embaixo da copa)"),
+      size_variation: z.number().min(0).max(0.9).optional().describe("0.2 (padrão) = de 20% menor a 20% maior"),
+      turn: z.number().min(0).max(360).optional().describe("Quanto o giro varia, em graus (padrão 360; 0 = todos iguais)"),
+      max_slope: z.number().min(0).max(89).optional().describe("Inclinação máxima do terreno, em graus (padrão 35)"),
+      align: z.boolean().optional().describe("Inclina com o relevo (padrão: só pedra, arbusto e cogumelo)"),
       clear: z
-        .array(z.union([z.object({ around: z.string().describe("Nome do objeto"), margin: z.number().min(0).default(1) }), z.object({ center: vec2, radius: z.number().positive() })]))
+        .array(z.union([z.object({ around: z.string().describe("Objeto"), margin: z.number().min(0).default(1) }), z.object({ center: vec2, radius: z.number().positive() })]))
         .optional()
-        .describe("Áreas pra deixar livres: em volta de um objeto (around e margin em metros) ou um círculo (center [x,z] e radius)"),
-      seed: z.number().int().optional().describe("Outra semente, outra distribuição (padrão 1)"),
-      replace: z.string().optional().describe("Grupo de um scatter anterior pra trocar por este"),
+        .describe("Áreas livres: em volta de um objeto ou um círculo (center [x,z])"),
+      seed: z.number().int().optional().describe("Outra seed, outra distribuição (padrão 1)"),
+      replace: z.string().optional().describe("Grupo de um scatter anterior, que este troca"),
     },
     async ({ replace, name, seed, agent: _agent, ...asked }: any) => {
       let old: (ScatterRecipe & { seed: number }) | undefined;
@@ -1029,15 +1027,15 @@ export function createToolbox(hooks: Hooks): Toolbox {
   define(
     "import_model",
     "change",
-    "Traz um modelo pronto de um arquivo .glb, .gltf, .fbx, .obj, .dae, .stl ou .ply do computador e põe na cena como peças normais, num grupo: malhas, materiais, imagens, esqueleto, pele que dobra com os pesos do arquivo, formas (expressões) e animações. " +
-      "Dá pra mover, colorir, editar, duplicar, salvar e exportar de novo. As animações dele se editam com edit_animation; se for humanoide, add_ready_animation e pose_ik funcionam nele. " +
-      "Modelo com mais de 100 m ou menos de 1 cm é ajustado pra 1 m, a não ser que size ou keep_size digam outra coisa.",
+    "Traz um modelo do computador (.glb, .gltf, .fbx, .obj, .dae, .stl, .ply) como peças normais num grupo, com materiais, imagens, esqueleto, pesos, formas e animações. " +
+      "Tudo se edita como o que foi feito aqui; se for humanoide, add_ready_animation e pose_ik funcionam nele. " +
+      "Com mais de 100 m ou menos de 1 cm, é ajustado pra 1 m, a não ser com size ou keep_size.",
     {
-      path: z.string().describe("Caminho completo do arquivo .glb, .gltf, .fbx, .obj, .dae, .stl ou .ply"),
-      name: z.string().optional().describe("Nome do grupo (padrão: o nome do arquivo)"),
-      size: z.number().positive().max(10000).optional().describe("Ajusta o maior lado do modelo pra este tamanho, em metros"),
-      keep_size: z.boolean().default(false).describe("Mantém o tamanho do arquivo mesmo que seja absurdo"),
-      position: vec3.optional().describe("Onde fica o meio da base do modelo (padrão: a posição que veio no arquivo)"),
+      path: z.string().describe("Caminho completo"),
+      name: z.string().optional().describe("Padrão: o nome do arquivo"),
+      size: z.number().positive().max(10000).optional().describe("Metros do maior lado"),
+      keep_size: z.boolean().default(false).describe("Mantém o tamanho do arquivo"),
+      position: vec3.optional().describe("Do meio da base (padrão: a do arquivo)"),
     },
     async ({ path, name, size, keep_size, position }) => {
       const r = await importModel({ path, name, size, keepSize: keep_size, position, convert: hooks.convertModel });
