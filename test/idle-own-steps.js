@@ -97,6 +97,7 @@
   };
   turn(30, 16);
   check("num computador que dá conta a resolução não muda", pace.scale === 1);
+  pace.reset();
   turn(10, 40);
   check("girando devagar demais, desenha com menos pontos", pace.scale === 0.75 && composer.readBuffer.width < full, pace.scale);
   turn(9, 28);
