@@ -156,6 +156,43 @@ await mustFail("allow_fit", { a: "guarda_roupa", b: "parede", allow: false }, "N
 await mustFail("check_fit", { target: "nada" }, "Não existe");
 await mustFail("check_fit", { animation: "voar" }, "Não existe animação");
 
+// Vale a malha que aparece: a peça de origem está longe da parede, a cópia do modificador entra 4 cm nela.
+await fresh();
+await box("parede", [0.2, 2, 4], [2.1, 1, 0]);
+await box("cubo", [0.5, 0.5, 2], [0.29, 0.25, 0]);
+assert.equal((await check()).total, 0);
+await must("set_modifiers", { name: "cubo", modifiers: [{ type: "array", count: 3, offset: [0.75, 0, 0] }] });
+r = await check();
+near(r.cases[0]?.cm ?? 0, 4, 0.05, "cópia do modificador na parede");
+
+// Expressão ligada também conta: a bochecha puxada pra fora entra na parede.
+await fresh();
+await box("parede", [0.2, 2, 4], [0.7, 1, 0]);
+await must("add_shape", { name: "bola", shape: { type: "sphere", radius: 0.5, segments: 32 }, position: [0, 0.5, 0] });
+await must("shape_key", { name: "bola", op: "add", key: "bico", moves: [{ center: [0.5, 0.5, 0], radius: 0.3, offset: [0.2, 0, 0] }] });
+await must("shape_key", { name: "bola", key: "bico", value: 0 });
+assert.equal((await check()).total, 0);
+await must("shape_key", { name: "bola", key: "bico", value: 1 });
+r = await check();
+near(r.cases[0]?.cm ?? 0, 10, 0.5, "expressão na parede");
+
+// Pesada: 300 peças e 187 mil triângulos, com uma só errada.
+await fresh();
+await box("chao", [60, 0.2, 60], [0, -0.1, 0]);
+await must("add_shape", { name: "bola", shape: { type: "sphere", radius: 0.5, segments: 26 }, position: [0, 0.5, 0] });
+await must("duplicate_object", { name: "bola", count: 19, step: [1.2, 0, 0] });
+const row = ["bola", ...Array.from({ length: 19 }, (_, i) => `bola_${i + 1}`)];
+for (let i = 1; i < 15; i++) await must("duplicate_objects", { names: row, newName: `fila${i}`, step: [0, 0, i * 1.2] });
+await must("transform_objects", { names: ["bola_7"], move: [0.3, 0, 0] });
+const start = performance.now();
+r = await check();
+const took = performance.now() - start;
+assert.equal(r.total, 1, JSON.stringify(r.cases));
+// A bola de 26 lados tem 49,6 cm no meio, e não 50.
+near(r.cases[0].cm, 100 * Math.cos(Math.PI / 26) - 90, 0.02, "bolas");
+console.log(`cena pesada: ${Math.round(took)} ms`);
+assert.ok(took < (process.env.CI ? 10000 : 5000), `demorou ${took} ms`);
+
 // Biblioteca inteira: nenhum aviso, parado e nas animações que vêm junto.
 const kinds = ["tree", "pine", "rock", "bush", "house", "crate", "barrel", "chest", "torch", "fence", "sword", "shield", "mushroom", "terrain", "character", "person"];
 const noisy: string[] = [];
