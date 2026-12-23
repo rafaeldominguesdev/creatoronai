@@ -1,4 +1,5 @@
 import pkg from "../package.json" with { type: "json" };
+import { personDetails } from "./person-detail.js";
 import { exportTool, lightNote, sceneNote, type ExportDone, type ExportRequest } from "./export-tool.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z, type ZodRawShape } from "zod";
@@ -874,7 +875,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     "change",
     "Cria um modelo pronto da biblioteca, montado com peças normais (dá pra editar cada peça depois): " +
       prefabKinds.map((k) => `${k} (${prefabLabels[k]})`).join(", ") +
-      ". O baú vem com a animação 'open' e o personagem com 'walk' e 'idle'. person é uma pessoa de corpo inteiro com pele que dobra, rosto, mãos, roupa e esqueleto completo, já com 'idle', 'walk' e 'run': escolha altura, corpo e cores em look (character é o boneco simples de caixas). seed muda a variação (árvores, pedras e terreno ficam diferentes).",
+      ". O baú vem com a animação 'open' e o personagem com 'walk' e 'idle'. person é uma pessoa de corpo inteiro com pele que dobra, rosto, mãos, roupa e esqueleto completo, já com 'idle', 'walk' e 'run': escolha altura, corpo, cores e detalhe em look; pra celular, look {"detail":"mobile"} já nasce leve, sem precisar simplificar (character é o boneco simples de caixas). seed muda a variação (árvores, pedras e terreno ficam diferentes).",
     {
       kind: z.enum(prefabKinds as [string, ...string[]]),
       name: z.string().optional(),
@@ -893,6 +894,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
           shirt: color6.optional().describe("Cor da camisa"),
           pants: color6.optional().describe("Cor da calça"),
           shoes: color6.optional().describe("Cor do sapato"),
+          detail: z.enum(personDetails).optional().describe("Quantos triângulos: mobile (uns 3,5 mil, pra celular ou muita gente na tela), normal (uns 8 mil, o padrão) ou high (uns 16 mil, só pra foto de rosto bem perto). Todos têm rosto, expressões, dobra e animações: escolha aqui em vez de simplificar depois"),
         })
         .optional()
         .describe("Só pra kind person: como a pessoa é"),
