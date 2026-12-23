@@ -71,6 +71,8 @@ import { modsOf } from "./modifiers.js";
 import { registerOptimize } from "./optimize-tools.js";
 import { textureTools } from "./texture-tools.js";
 import { defineAnimationTools } from "./tools-anim.js";
+import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { shortSchema } from "./tool-list.js";
 import { nameList, sceneState, summarizeScene, whatChanged } from "./summary.js";
 import * as THREE from "three";
 
@@ -261,6 +263,7 @@ type Kind = "read" | "change" | "history";
 interface Entry {
   schema: z.ZodObject<ZodRawShape>;
   kind: Kind;
+  description: string;
   run: (args: any) => Promise<string | Content[]>;
 }
 
@@ -297,7 +300,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     .string()
     .max(24)
     .optional()
-    .describe("Seu nome, só se várias IAs estão modelando juntas (ex.: 'Claude 2'). Cada nome ganha a sua seta na janela.");
+    .describe("Seu nome, se várias IAs modelam juntas");
 
   function summarize(name: string, args: any, out?: unknown): string {
     const created = typeof out === "string" ? /^(?:Grupo |Osso |Criado |Fila )?"([^"]+)"/.exec(out)?.[1] : undefined;
@@ -341,7 +344,7 @@ export function createToolbox(hooks: Hooks): Toolbox {
     run: (args: z.infer<z.ZodObject<S>>) => string | Content[] | Promise<string | Content[]>,
   ) {
     const withAgent = { ...input, agent: agentField };
-    entries.set(name, { schema: z.object(withAgent), kind, run: async (a) => run(a) });
+    entries.set(name, { schema: z.object(withAgent), kind, description, run: async (a) => run(a) });
     server.registerTool(name, { description, inputSchema: withAgent }, (async (args: unknown) => invoke(name, args, "ia")) as any);
   }
 
@@ -1576,6 +1579,9 @@ export function createToolbox(hooks: Hooks): Toolbox {
 
   registerOptimize(define);
   textureTools(define, hooks);
+
+  const listed = [...entries].map(([name, e]) => ({ name, description: e.description, inputSchema: shortSchema(e.schema) as { type: "object" } }));
+  server.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: listed }));
 
   return { server, invoke };
 }
