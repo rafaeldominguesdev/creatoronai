@@ -481,7 +481,7 @@ async function gather(found: Found[], pool: Item[], unit: Map<Item, THREE.Object
       at: round(at),
       move: round(v, 5e-4),
       ...(time === undefined ? {} : { time }),
-      ...(a.root && a.root === b.root ? { body: true } : {}),
+      ...(a.root && a.root === b.root && (time !== undefined || a.region || b.region) ? { body: true } : {}),
     });
     if (a.root && a.root === b.root) bodies.push({ f: g[0], c: out[out.length - 1] });
     await breathe();
