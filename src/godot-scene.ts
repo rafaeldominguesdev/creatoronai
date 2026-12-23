@@ -4,6 +4,7 @@
 interface Node {
   name?: string;
   children?: number[];
+  skin?: number;
   extras?: { lodPiece?: { next: string; end: number }; lodLevel?: { begin: number; next?: string; hide?: number } };
 }
 
@@ -31,6 +32,22 @@ export function godotScene(glb: ArrayBuffer, file: string): string | null {
   const names = godotNames(nodes);
   const parent = new Map<number, number>();
   nodes.forEach((n, i) => n.children?.forEach((c) => parent.set(c, i)));
+  // Ao importar, a Godot troca os ossos por um Skeleton3D no lugar do primeiro osso e põe dentro dele as malhas que dobram.
+  const skeletons = new Map<number, number>();
+  const count = new Map<number, number>();
+  const homeOf = (skin: number) => {
+    const joints = new Set<number>(json.skins[skin].joints);
+    const root = [...joints].find((j) => !joints.has(parent.get(j) ?? -1))!;
+    const at = parent.get(root);
+    if (!skeletons.has(root)) {
+      const n = (count.get(at ?? -1) ?? 0) + 1;
+      count.set(at ?? -1, n);
+      skeletons.set(root, names.push(n > 1 ? `Skeleton3D${n}` : "Skeleton3D") - 1);
+      if (at !== undefined) parent.set(skeletons.get(root)!, at);
+    }
+    return skeletons.get(root)!;
+  };
+  nodes.forEach((n, i) => n.skin !== undefined && parent.set(i, homeOf(n.skin)));
   const chain = (i: number): number[] => (parent.has(i) ? [...chain(parent.get(i)!), i] : [i]);
   const byName = new Map(nodes.map((n, i) => [n.name, i]));
   // Caminho de um nó até outro, como a Godot escreve.

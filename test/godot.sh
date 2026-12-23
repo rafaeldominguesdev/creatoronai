@@ -26,6 +26,16 @@ case "$names" in
     echo "$skin" | grep -E "^(OK|FALHA|  |SCRIPT ERROR)"
     ;;
 esac
+# Os três detalhes da pessoa: pele, expressões e animações; e a versão de longe dobrando junto com a de perto.
+if [ -f "$root/out/pessoa-longe.tscn" ]; then
+  cp "$root/out/pessoa-mobile.glb" "$root/out/pessoa-normal.glb" "$root/out/pessoa-high.glb" "$root/out/pessoa-longe.glb" "$root/out/pessoa-longe.tscn" "$dest/"
+  godot --headless --import >/dev/null 2>&1
+  people=$(godot --headless --script res://skin.gd -- pessoa-mobile.glb pessoa-normal.glb pessoa-high.glb 2>&1) || code=1
+  people="$people
+$(godot --headless --script res://person.gd 2>&1)" || code=1
+  echo "$people" | grep -E "^(OK|FALHA|  |SCRIPT ERROR)"
+  echo "$people" | grep -qE "^(FALHA|SCRIPT ERROR)" && code=1
+fi
 # Versões de longe ligadas, colisão que segura de verdade e imagem comprimida.
 case "$names" in
   *jogo.glb*)

@@ -45,7 +45,7 @@ export function registerOptimize(define: Define) {
     "set_lod",
     "change",
     "Versões mais leves pra longe (LOD): cada nível é o objeto inteiro numa malha só, com a mesma silhueta, cor, textura e UV, então de longe a engine desenha 1 ou 2 vezes em vez de uma por peça. " +
-      "Use em objeto com muitas peças que se repete ou aparece longe (casa, árvore, carro). Não precisa pra peça única nem personagem: a Godot já tira triângulos sozinha conforme a distância ao importar o .glb. " +
+      "Use em objeto com muitas peças que se repete ou aparece longe (casa, árvore, carro) e em personagem com esqueleto (passe o grupo dele): a versão de longe dobra com os mesmos ossos e animações, só a expressão do rosto fica parada. Não precisa pra peça única: a Godot já tira triângulos sozinha conforme a distância ao importar o .glb. " +
       "Fica guardado no objeto e é refeito a cada exportação. export_glb grava junto um .tscn com as distâncias ligadas: na Godot, use o .tscn. Confira com render_view lod 1, 2 ou 3. levels 0 tira.",
     {
       name: z.string().describe("Objeto ou grupo"),
@@ -59,23 +59,31 @@ export function registerOptimize(define: Define) {
         setData(o, "lod", undefined);
         return `Versões de longe tiradas de "${name}".`;
       }
-      if (inBone(o)) throw new Error(`"${name}" está dentro de um osso. Ponha as versões de longe num objeto parado; personagem não precisa, a Godot simplifica sozinha.`);
+      if (inBone(o)) throw new Error(`"${name}" está dentro de um osso. Num personagem, passe o grupo dele inteiro.`);
+      o.traverse((c) => {
+        const bone = (c.userData.bone ?? c.userData.skin?.root) as string | undefined;
+        if (bone && !o.getObjectByName(bone)) throw new Error(`"${c.name}" segue um esqueleto que está fora de "${name}". Passe o grupo do personagem inteiro, com os ossos dentro.`);
+      });
       const spec: LodSpec = { levels, ...(distance ? { distance } : {}), ...(hide_at ? { hide: hide_at } : {}) };
-      const radius = asShown(o, () => radiusOf(o));
-      if (!radius) throw new Error(`"${name}" não tem peças paradas. Peça presa em osso não precisa: a Godot simplifica o personagem sozinha.`);
+      const ready = compile().getObjectByName(name)!;
+      const radius = radiusOf(ready);
+      if (!radius) throw new Error(`"${name}" não tem peças com malha.`);
       const at = distances(spec, radius);
       if (hide_at && hide_at <= at[at.length - 1]) throw new Error(`hide_at (${hide_at} m) precisa ser maior que a última troca (${at[at.length - 1]} m). Aumente hide_at, diminua distance ou use menos levels.`);
       for (let p = o.parent; p; p = p.parent) if (p.userData.lod) throw new Error(`"${p.name}", que contém "${name}", já tem versões de longe e vale pelos de dentro. Tire de lá antes (levels 0).`);
       await simplifyReady;
       setData(o, "lod", spec);
-      const ready = compile().getObjectByName(name)!;
       let [tris, draws] = [0, 0];
       ready.traverse((m) => {
         if (!(m instanceof THREE.Mesh)) return;
         tris += triCount(m);
         draws += [m.material].flat().length;
       });
-      const lines = levelsOf(ready, spec).map(({ level, begin, mesh }) => `nível ${level} a partir de ${begin} m: ${pt(triCount(mesh))} triângulos, ${[mesh.material].flat().length} desenho(s)`);
+      const found = levelsOf(ready, spec);
+      const lines = [...new Set(found.map((l) => l.level))].sort().map((level) => {
+        const all = found.filter((l) => l.level === level);
+        return `nível ${level} a partir de ${all[0].begin} m: ${pt(all.reduce((n, l) => n + triCount(l.mesh), 0))} triângulos, ${all.reduce((n, l) => n + [l.mesh.material].flat().length, 0)} desenho(s)`;
+      });
       if (!lines.length) throw new Error(`"${name}" já é leve: a versão de longe não aliviaria nada. Não precisa de set_lod.`);
       return `"${name}" com versões de longe. De perto: ${pt(tris)} triângulos, ${draws} desenho(s); ${lines.join("; ")}${hide_at ? `; some a ${hide_at} m` : ""}.`;
     },

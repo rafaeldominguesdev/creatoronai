@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { isCollider } from "./collision.js";
 import { lighter } from "./simplify.js";
+import { skinFamilies, skinLevel, type SkinFamily } from "./lod-skin.js";
 
 // Versões pra longe. A Godot já tira triângulos sozinha conforme a distância, malha por malha, mas continua
 // desenhando uma vez por peça e por material. Aqui cada nível é o objeto inteiro numa malha só, então
@@ -17,6 +18,8 @@ export const MAX_LEVELS = 3;
 // Quanto a forma pode mudar em cada nível, em fração do raio, e a que distância (em raios) isso vira mais ou menos um pixel.
 const ERROR = [0.01, 0.025, 0.06];
 const REACH = [6, 15, 36];
+// Num personagem o olho repara mais: rosto e dobra pedem metade da folga.
+const SKIN = 0.5;
 
 export const lodOf = (o: THREE.Object3D) => o.userData.lod as LodSpec | undefined;
 
@@ -36,7 +39,7 @@ function pieces(owner: THREE.Object3D): THREE.Mesh[] {
 export function radiusOf(owner: THREE.Object3D): number {
   owner.updateWorldMatrix(true, true);
   const box = new THREE.Box3();
-  for (const m of pieces(owner)) box.expandByObject(m);
+  for (const m of [...pieces(owner), ...skinFamilies(owner).flat()]) box.expandByObject(m);
   return box.isEmpty() ? 0 : box.getSize(new THREE.Vector3()).length() / 2;
 }
 
@@ -46,16 +49,16 @@ export function distances(spec: LodSpec, radius: number): number[] {
   return Array.from({ length: spec.levels }, (_, i) => round((first * REACH[i]) / REACH[0]));
 }
 
-type Std = THREE.MeshStandardMaterial;
+export type Std = THREE.MeshStandardMaterial;
 const source = (t: THREE.Texture | null) => (t ? [t.source.uuid, t.repeat.x, t.repeat.y, t.offset.x, t.offset.y, t.rotation, t.wrapS, t.wrapT] : 0);
 // Só cor lisa: a cor vai pro vértice e todas as peças dividem um material.
-const isPlain = (m: Std) => !m.map && !m.normalMap && !m.roughnessMap && !m.emissiveMap && !m.aoMap && !m.userData?.texture && !m.userData?.smart && !m.userData?.painted && !m.userData?.pictures && !m.emissive?.getHex() && !m.transparent && m.opacity >= 1 && !m.vertexColors && m.side === THREE.FrontSide;
-const lookKey = (m: Std) =>
+export const isPlain = (m: Std) => !m.map && !m.normalMap && !m.roughnessMap && !m.emissiveMap && !m.aoMap && !m.userData?.texture && !m.userData?.smart && !m.userData?.painted && !m.userData?.pictures && !m.emissive?.getHex() && !m.transparent && m.opacity >= 1 && !m.vertexColors && m.side === THREE.FrontSide;
+export const lookKey = (m: Std) =>
   JSON.stringify([m.color?.getHex(), m.metalness, m.roughness, m.emissive?.getHex(), m.emissiveIntensity, m.opacity, m.transparent, m.alphaTest, m.side, m.normalScale?.toArray(), source(m.map), source(m.normalMap), source(m.roughnessMap), source(m.emissiveMap), source(m.aoMap), m.userData?.texture, m.userData?.smart ? m.uuid : 0]);
 
 // Do segundo nível em diante o desenho da textura repetida não se enxerga: fica a cor média dela, sem imagem.
 const means = new Map<string, THREE.Color>();
-function meanColor(m: Std): THREE.Color {
+export function meanColor(m: Std): THREE.Color {
   const recipe = m.userData.texture as { color: string; color2: string };
   const canvas = m.map?.image as HTMLCanvasElement | undefined;
   if (!canvas?.getContext) return new THREE.Color(recipe.color).lerp(new THREE.Color(recipe.color2), 0.35);
@@ -71,12 +74,12 @@ function meanColor(m: Std): THREE.Color {
   }
   return mean;
 }
-const canFlatten = (m: Std) => Boolean(m.userData?.texture) && !m.userData.painted && !m.emissive?.getHex() && !m.transparent && m.opacity >= 1 && m.side === THREE.FrontSide;
+export const canFlatten = (m: Std) => Boolean(m.userData?.texture) && !m.userData.painted && !m.emissive?.getHex() && !m.transparent && m.opacity >= 1 && m.side === THREE.FrontSide;
 
 // O objeto inteiro numa malha só, no espaço dele. null = de tão longe nada sobra.
 export function levelMesh(owner: THREE.Object3D, level: number, cache = new Map<string, THREE.BufferGeometry>()): THREE.Mesh | null {
   const radius = radiusOf(owner);
-  if (!radius) return null;
+  if (!radius || !pieces(owner).length) return null;
   const allowed = ERROR[level - 1] * radius;
   const back = owner.matrixWorld.clone().invert();
   const groups = new Map<string, { material: Std; geos: THREE.BufferGeometry[]; rough: number; weight: number }>();
@@ -154,7 +157,7 @@ export function levelMesh(owner: THREE.Object3D, level: number, cache = new Map<
   return mesh;
 }
 
-function slice(geo: THREE.BufferGeometry, start: number, count: number): THREE.BufferGeometry {
+export function slice(geo: THREE.BufferGeometry, start: number, count: number): THREE.BufferGeometry {
   const map = new Map<number, number>();
   const index: number[] = [];
   for (let i = start; i < start + count; i++) {
@@ -199,19 +202,32 @@ export function lodOwners(root: THREE.Object3D): THREE.Object3D[] {
 export const triCount = (m: THREE.Mesh) => (m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute("position").count) / 3;
 
 // Os níveis que valem a pena: o que quase não alivia em relação ao anterior fica de fora.
-export function levelsOf(owner: THREE.Object3D, spec: LodSpec): { level: number; begin: number; mesh: THREE.Mesh }[] {
+export interface Level {
+  level: number;
+  begin: number;
+  mesh: THREE.Mesh;
+  // As peças de perto que este nível substitui.
+  from: THREE.Mesh[];
+}
+export function levelsOf(owner: THREE.Object3D, spec: LodSpec): Level[] {
   const count = (list: THREE.Mesh[]) => ({ tris: list.reduce((n, m) => n + triCount(m), 0), draws: list.reduce((n, m) => n + [m.material].flat().length, 0) });
-  let last = count(pieces(owner));
   const cache = new Map<string, THREE.BufferGeometry>();
-  const out: { level: number; begin: number; mesh: THREE.Mesh }[] = [];
-  distances(spec, radiusOf(owner)).forEach((begin, i) => {
-    const mesh = levelMesh(owner, i + 1, cache);
-    if (!mesh) return;
-    const now = count([mesh]);
-    if (now.tris > last.tris * 0.75 && now.draws > last.draws * 0.75) return;
-    last = now;
-    out.push({ level: i + 1, begin, mesh });
-  });
+  const radius = radiusOf(owner);
+  const out: Level[] = [];
+  const still = pieces(owner);
+  // As peças paradas viram uma malha; cada esqueleto vira a sua.
+  const families: [THREE.Mesh[], SkinFamily | undefined][] = [...(still.length ? [[still, undefined] as [THREE.Mesh[], undefined]] : []), ...skinFamilies(owner).map((f) => [f, f] as [THREE.Mesh[], SkinFamily])];
+  for (const [from, skin] of families) {
+    let last = count(from);
+    distances(spec, radius).forEach((begin, i) => {
+      const mesh = skin ? skinLevel(skin, i + 1, ERROR[i] * SKIN * radius) : levelMesh(owner, i + 1, cache);
+      if (!mesh) return;
+      const now = count([mesh]);
+      if (now.tris > last.tris * 0.75 && now.draws > last.draws * 0.75) return;
+      last = now;
+      out.push({ level: i + 1, begin, mesh, from });
+    });
+  }
   return out;
 }
 
@@ -219,14 +235,16 @@ export function levelsOf(owner: THREE.Object3D, spec: LodSpec): { level: number;
 export function addLevels(root: THREE.Object3D) {
   for (const owner of lodOwners(root)) {
     const spec = lodOf(owner)!;
-    const list = pieces(owner);
-    const levels = levelsOf(owner, spec);
-    if (!levels.length) continue;
-    for (const p of list) p.userData = { ...p.userData, lodPiece: { next: levels[0].mesh.name, end: levels[0].begin } };
-    levels.forEach(({ mesh: m, begin }, i) => {
-      m.userData = { lodLevel: { begin, next: levels[i + 1]?.mesh.name, ...(i === levels.length - 1 && spec.hide ? { hide: spec.hide } : {}) } };
-      owner.add(m);
-    });
+    const all = levelsOf(owner, spec);
+    for (const list of new Set(all.map((l) => l.from))) {
+      const levels = all.filter((l) => l.from === list);
+      for (const p of list) p.userData = { ...p.userData, lodPiece: { next: levels[0].mesh.name, end: levels[0].begin } };
+      levels.forEach(({ mesh: m, begin }, i) => {
+        m.userData = { lodLevel: { begin, next: levels[i + 1]?.mesh.name, ...(i === levels.length - 1 && spec.hide ? { hide: spec.hide } : {}) } };
+        if (m instanceof THREE.SkinnedMesh) list[0].parent!.add(m);
+        else owner.add(m);
+      });
+    }
   }
 }
 
@@ -235,8 +253,21 @@ export function previewLevel(content: THREE.Object3D, world: THREE.Object3D, lev
   const out: THREE.Mesh[] = [];
   content.updateWorldMatrix(true, true);
   for (const owner of lodOwners(content)) {
-    const mesh = levelMesh(owner, Math.min(level, lodOf(owner)!.levels));
+    const at = Math.min(level, lodOf(owner)!.levels);
+    const radius = radiusOf(owner);
+    const mesh = levelMesh(owner, at);
     for (const p of pieces(owner)) p.visible = false;
+    for (const f of skinFamilies(owner)) {
+      const far = skinLevel(f, at, ERROR[at - 1] * SKIN * radius);
+      if (!far) continue;
+      for (const p of f) p.visible = false;
+      far.castShadow = far.receiveShadow = true;
+      far.userData.preview = owner.name;
+      // Segue os ossos do personagem, esteja onde estiver.
+      far.frustumCulled = false;
+      world.add(far);
+      out.push(far);
+    }
     if (!mesh) continue;
     mesh.matrixAutoUpdate = false;
     mesh.matrix.copy(owner.matrixWorld);

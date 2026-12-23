@@ -210,7 +210,7 @@ export function weigh(name: string | undefined, target: Target): Weight {
     const still = t.meshes.filter((m) => !(m instanceof THREE.SkinnedMesh)).length;
     let has = false;
     o.traverse((c) => (has ||= Boolean(lodOf(c))));
-    if (what === "cena" && still >= 6 && !has) add("draws", (t.draws - 2) * 0.5, { text: `Versões de longe pra "${top}": de longe, ${pt(t.draws)} desenhos viram 1 ou 2`, tool: "set_lod", args: { name: top }, name: top });
+    if (what === "cena" && (still >= 6 || (!still && t.draws >= 6)) && !has) add("draws", (t.draws - 2) * 0.5, { text: `Versões de longe pra "${top}": de longe, ${pt(t.draws)} desenhos viram 1 ou 2`, tool: "set_lod", args: { name: top }, name: top });
   }
   fixes.sort((a, b) => b.gain - a.gain);
 
