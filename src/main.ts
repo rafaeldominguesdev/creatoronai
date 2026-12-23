@@ -145,8 +145,8 @@ function makeWindow(mode: "viewer" | "render", show: boolean): BrowserWindow {
     trafficLightPosition: { x: 14, y: 13 },
     webPreferences: {
       preload: join(staticDir, "preload.cjs"),
-      // Janela escondida continua desenhando, senão o render da IA trava.
-      backgroundThrottling: false,
+      // A janela das fotos trabalha escondida, e nos testes a do editor também. A de verdade, escondida ou minimizada, para.
+      backgroundThrottling: mode === "viewer" && (!testing || process.env.CREATORONAI_ESCONDIDA === "1"),
     },
   });
   win.loadFile(join(staticDir, "index.html"), { query: { mode } });
@@ -168,11 +168,21 @@ function send(channel: string, data: unknown) {
 
 // Malhas que a janela já recebeu: não vão de novo.
 let sentGeometries = new Map<string, unknown>();
+// Escondida, a janela não recebe a cena; quando volta, recebe uma vez só, a mais nova.
+let awake = true;
+let missed = false;
+ipcMain.on("awake", (e, on: boolean) => {
+  if (e.sender !== viewer?.webContents) return;
+  awake = on;
+  if (on && missed) pushScene();
+});
 function pushScene() {
   // Vários nomes vêm um por linha.
   if (selection && selection !== "*") selection = selection.split("\n").filter((n) => scene.getObjectByName(n)).join("\n") || null;
   // Montar a cena é caro (material inteligente); sem janela aberta não há pra quem mandar.
   if (!viewer || viewer.isDestroyed()) return;
+  missed = !awake;
+  if (missed) return;
   const light = onlyNew(snapshot(), sentGeometries);
   sentGeometries = light.sent;
   send("scene", { data: light.data, history: historyState(), selection });
@@ -198,6 +208,7 @@ function pushStatus() {
 function openViewer() {
   if (headless || (viewer && !viewer.isDestroyed())) return;
   viewer = makeWindow("viewer", true);
+  awake = true;
   viewer.webContents.once("did-finish-load", () => {
     pushStatus();
     for (const a of recent) send("activity", a);
@@ -678,7 +689,7 @@ app.on("activate", openViewer);
 // Sem await no topo: no ESM do Electron o "ready" só dispara depois que este arquivo termina de carregar.
 app.whenReady().then(async () => {
   buildMenu();
-  if (process.platform === "darwin" && headless) app.dock?.hide();
+  if (process.platform === "darwin" && testing) app.dock?.hide();
   else if (!app.isPackaged) app.dock?.setIcon(join(staticDir, "icon.png"));
   if (standalone) {
     openViewer();
