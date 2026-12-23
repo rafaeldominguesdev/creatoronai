@@ -299,13 +299,18 @@
   $('#export-pop [data-opt="only"]').click();
   $('#export-pop [data-format="stl"]').click();
   await wait(1500);
-  check("exporta só o cubo em STL", /modelo\.stl.* 1 malha, 12 triângulos/.test($("#toast").textContent) || $("#toast").textContent.includes("maior que a mesa"), $("#toast").textContent);
+  check("exporta só o cubo em STL", /modelo\.stl.*12 triângulos/.test($("#toast").textContent) || $("#toast").textContent.includes("maior que a mesa"), $("#toast").textContent);
   $("#btn-export").click();
   $('#export-pop [data-opt="only"]').click();
   $('#export-pop [data-opt="each"]').click();
   $('#export-pop [data-format="fbx"]').click();
   await wait(2000);
   check("um arquivo por objeto", $("#toast").textContent.includes("Exportados 2 arquivos"), $("#toast").textContent);
+  $("#btn-export").click();
+  $('#export-pop [data-opt="each"]').click();
+  $('#export-pop [data-format="glb"]').click();
+  await wait(1500);
+  check("exportar diz que o arquivo foi conferido", /^Arquivo conferido: modelo\.glb, .*triângulos/.test($("#toast").textContent) && !$("#toast").classList.contains("err") && !/Pra corrigir|edit_|export_/.test($("#toast").textContent), $("#toast").textContent);
 
   // Ajustes: botão na barra, exportação que já vem escolhida e lista de recentes.
   $("#btn-settings").click();

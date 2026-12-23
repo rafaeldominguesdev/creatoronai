@@ -34,6 +34,8 @@ export async function connect() {
   async function must(name: string, args: Record<string, unknown> = {}) {
     const r = await call(name, args);
     assert.equal(r.isError, false, `${name} falhou: ${r.text}`);
+    // Toda exportação dos testes é boa: se a conferência reclamar, é alarme falso.
+    if (name.startsWith("export_")) assert.doesNotMatch(r.text, /não saiu certo/, r.text);
     return r.text;
   }
 

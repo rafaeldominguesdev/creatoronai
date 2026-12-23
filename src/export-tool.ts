@@ -1,5 +1,6 @@
 import { extname, isAbsolute } from "node:path";
 import { formatOf, formats, type Exported, type Format } from "./formats.js";
+import { factsLine, problemLine, tipLines, type Report } from "./check.js";
 import type { Only } from "./only.js";
 import { find, lightStats, scene } from "./scene.js";
 import * as THREE from "three";
@@ -14,8 +15,10 @@ export interface ExportRequest {
   textureSize?: number;
 }
 
-export interface ExportDone extends Omit<Exported, "files"> {
+export interface ExportDone extends Omit<Exported, "files" | "want"> {
   files: { path: string; bytes: number }[];
+  // O que se achou lendo o arquivo gravado.
+  check: Report;
   // Cena da Godot com as versões de longe ligadas.
   scene?: string;
 }
@@ -31,10 +34,14 @@ const hasMesh = (o: THREE.Object3D) => {
   return found;
 };
 
+// Uma frase quando está tudo certo; o que está errado e as dicas vão em linhas próprias.
+export const checked = (out: ExportDone) => (out.check.problems.length || !out.check.facts ? `Devia ter ${count(out.meshes, "malha", "malhas")}, ${count(out.triangles, "triângulo", "triângulos")}` : `Conferido: ${factsLine(out.check.facts)}`);
+export const checkNotes = (out: ExportDone) => [...(out.check.problems.length ? [problemLine(out.check)] : []), ...tipLines(out.check)];
+
 function describe(out: ExportDone, light: boolean): string {
   const [main, ...rest] = out.files;
   const beside = rest.length ? `, mais ${count(rest.length, "arquivo", "arquivos")} ao lado (${size(rest.reduce((n, f) => n + f.bytes, 0))}): leve todos juntos` : "";
-  return `Exportado: ${main.path} (${size(main.bytes)}${beside}). ${count(out.meshes, "malha", "malhas")}, ${count(out.triangles, "triângulo", "triângulos")}${light ? lightNote() : ""}${sceneNote(out)}`;
+  return `Exportado: ${main.path} (${size(main.bytes)}${beside}). ${checked(out)}${light ? lightNote() : ""}${sceneNote(out)}`;
 }
 
 export async function exportTool(a: { path: string; names?: string[]; origin?: boolean; light: boolean; sizeMm?: number; textures?: "png" | "webp"; textureSize?: number }, run: (req: ExportRequest) => Promise<ExportDone>): Promise<string> {
@@ -54,7 +61,7 @@ export async function exportTool(a: { path: string; names?: string[]; origin?: b
     const only = a.names || a.origin ? { names: a.names ?? scene.children.map((o) => o.name), origin: a.origin } : undefined;
     if (a.names && !a.names.some((n) => hasMesh(find(n)))) throw new Error(`Não há malha em ${a.names.map((n) => `"${n}"`).join(", ")}`);
     const out = await run({ path: a.path, format, light: a.light, only, sizeMm: a.sizeMm, ...pics });
-    return [describe(out, a.light), ...out.notes.map((n) => `${n}.`)].join("\n");
+    return [describe(out, a.light), ...out.notes.map((n) => `${n}.`), ...checkNotes(out)].join("\n");
   }
 
   // Um arquivo por objeto.
@@ -64,6 +71,7 @@ export async function exportTool(a: { path: string; names?: string[]; origin?: b
   const lines: string[] = [];
   const notes = new Map<string, string[]>();
   let bytes = 0;
+  let wrong = 0;
   for (const name of names) {
     const clean = name.replace(/[/\\:*?"<>|\u0000-\u001f]/g, "_").replace(/^\.+/, "_");
     let file = clean;
@@ -75,8 +83,9 @@ export async function exportTool(a: { path: string; names?: string[]; origin?: b
     const total = out.files.reduce((n, f) => n + f.bytes, 0);
     bytes += total;
     lines.push(`- ${path.slice(folder.length)}: ${count(out.triangles, "triângulo", "triângulos")}, ${size(total)}`);
-    for (const n of out.notes) notes.set(n, [...(notes.get(n) ?? []), file]);
+    if (out.check.problems.length) wrong++;
+    for (const n of [...out.notes.map((x) => `${x}.`), ...checkNotes(out)]) notes.set(n, [...(notes.get(n) ?? []), file]);
   }
-  const extra = [...notes].map(([n, who]) => (who.length === names.length ? `${n}.` : `${who.slice(0, 5).join(", ")}${who.length > 5 ? ` e mais ${who.length - 5}` : ""}: ${n}.`));
-  return [`Exportados ${count(names.length, "arquivo", "arquivos")} em ${folder} (${size(bytes)}):`, ...lines, ...extra].join("\n");
+  const extra = [...notes].map(([n, who]) => (who.length === names.length ? n : `${who.slice(0, 5).join(", ")}${who.length > 5 ? ` e mais ${who.length - 5}` : ""}: ${n}`));
+  return [`Exportados ${count(names.length, "arquivo", "arquivos")} em ${folder} (${size(bytes)}):`, ...lines, ...(wrong ? [] : ["Conferidos: todos certos."]), ...extra].join("\n");
 }

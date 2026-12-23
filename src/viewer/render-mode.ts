@@ -15,6 +15,7 @@ import { colliderLines } from "./collision-view.js";
 import type { PictureSet } from "../picture-types.js";
 import { convert } from "./formats/convert.js";
 import { bring } from "./formats/bring.js";
+import { factsOfRoot, resized } from "./check/root.js";
 
 export interface RenderJob {
   id: number;
@@ -93,8 +94,9 @@ export function startRenderMode() {
           m.normalScale.y = Math.abs(m.normalScale.x);
         }
       });
+      const want = factsOfRoot(root, root.animations);
       const out = await exportWith(root, { textures, textureSize });
-      window.creator.exported(id, await convert(out, { format, base, sizeMm }));
+      window.creator.exported(id, { ...(await convert(out, { format, base, sizeMm })), want: format === "stl" && sizeMm ? resized(want, sizeMm / 1000) : want });
     } catch (err) {
       window.creator.exported(id, { error: err instanceof Error ? err.message : String(err) });
     }

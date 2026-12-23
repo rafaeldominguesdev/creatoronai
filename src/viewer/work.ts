@@ -5,6 +5,7 @@ import { receivePictures } from "./pictures.js";
 import { applyTextures } from "./textures.js";
 import { checkerCanvas } from "./checker.js";
 import { drawUV, uvPictureOf } from "./uv-draw.js";
+import { checkFile } from "./check/index.js";
 
 // Contas pesadas feitas na janela escondida, pro app continuar respondendo.
 export function toGeometry(g: { position: Float32Array; normal: Float32Array; index: Uint32Array | null; uv?: Float32Array }): THREE.BufferGeometry {
@@ -17,6 +18,8 @@ export function toGeometry(g: { position: Float32Array; normal: Float32Array; in
 }
 
 const jobs: Record<string, (data: any) => unknown> = {
+  check: checkFile,
+
   unwrap: ({ geometry, scale, recipe }) => unwrapCorners(toGeometry(geometry), new THREE.Vector3(...scale), recipe),
 
   async bake({ high, low, matrix, shift, ...rest }) {

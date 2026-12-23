@@ -14,6 +14,7 @@ import {
   type ShapeSpec,
   type Vec3,
 } from "./scene.js";
+import { metaOf } from "./tracks.js";
 import { buildPerson, personDefaults, type PersonLook } from "./person.js";
 
 // Modelos prontos: receitas feitas com as mesmas funções das ferramentas.
@@ -270,7 +271,7 @@ const recipes: Record<string, { label: string; build: (ctx: Ctx) => Promise<void
         bindToBone(part, bones[bone]);
       }
       const swing = (amp: number) => [0, 0.25, 0.5, 0.75, 1].map((time, i) => ({ time, rotation: [[0, amp, 0, -amp, 0][i], 0, 0] as Vec3 }));
-      addAnimation({
+      metaOf(addAnimation({
         name: clipName(ctx, "walk"),
         duration: 1,
         tracks: [
@@ -280,15 +281,15 @@ const recipes: Record<string, { label: string; build: (ctx: Ctx) => Promise<void
           { bone: bones.shoulder_r, keyframes: swing(25) },
           { bone: bones.hips, keyframes: [0, 0.25, 0.5, 0.75, 1].map((time, i) => ({ time, position: [0, [0.9, 0.93, 0.9, 0.93, 0.9][i], 0] as Vec3 })) },
         ],
-      });
-      addAnimation({
+      })).loop = true;
+      metaOf(addAnimation({
         name: clipName(ctx, "idle"),
         duration: 2,
         tracks: [
           { bone: bones.spine, keyframes: [{ time: 0, rotation: [0, 0, 0] }, { time: 1, rotation: [3, 0, 0] }, { time: 2, rotation: [0, 0, 0] }] },
           { bone: bones.neck, keyframes: [{ time: 0, rotation: [0, 0, 0] }, { time: 1, rotation: [-2, 6, 0] }, { time: 2, rotation: [0, 0, 0] }] },
         ],
-      });
+      })).loop = true;
     },
   },
   person: {
