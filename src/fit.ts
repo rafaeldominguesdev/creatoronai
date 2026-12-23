@@ -296,14 +296,19 @@ export interface Exit {
   // Quanto entrou: o menor caminho pra sair, ou a grossura do pedaço comum quando atravessa de lado a lado.
   depth: number;
   through: boolean;
+  // Lado mais fino do pedaço comum: barato, serve pra escolher o pior instante de uma animação.
+  thin: number;
 }
 
 const EASE = 2e-4;
 
-// Menor caminho testado pra "a" sair de "b".
-export function exit(a: Body, b: Body, pts: number[]): Exit {
+// Menor caminho testado pra "a" sair de "b". Com over, desiste se o pedaço comum for mais fino que isso.
+export function exit(a: Body, b: Body, pts: number[]): Exit;
+export function exit(a: Body, b: Body, pts: number[], over: number): Exit | null;
+export function exit(a: Body, b: Body, pts: number[], over = -1): Exit | null {
   const dirs = directions(a, b, pts).map((d) => ({ d, w: width(pts, d) }));
   const thin = Math.min(...dirs.map((x) => x.w));
+  if (thin <= over) return null;
   // Folha sem espessura (plano, pano) não tem lado de dentro: vale quanto a peça passou pro lado menor dela.
   const sheet = a.closed && b.closed ? Infinity : a.closed ? passed(a, b) : b.closed ? passed(b, a) : Math.min(passed(a, b), passed(b, a));
   // Quase o mesmo tanto: prefere andar reto num eixo do mundo, que é mais fácil de pedir.
@@ -312,7 +317,7 @@ export function exit(a: Body, b: Body, pts: number[]): Exit {
     if (w > thin * 6 + 0.01) break;
     for (const s of [1, -1]) {
       const far = w + EASE;
-      if (clear(a, b, [d[0] * far * s, d[1] * far * s, d[2] * far * s])) return { dir: [d[0] * s, d[1] * s, d[2] * s], far: w, depth: Math.min(w, sheet), through: false };
+      if (clear(a, b, [d[0] * far * s, d[1] * far * s, d[2] * far * s])) return { dir: [d[0] * s, d[1] * s, d[2] * s], far: w, depth: Math.min(w, sheet), through: false, thin };
     }
   }
   let best: { dir: V3; far: number } | null = null;
@@ -321,7 +326,7 @@ export function exit(a: Body, b: Body, pts: number[]): Exit {
     const [b0, b1] = b.span(d);
     for (const [s, far] of [[1, b1 - a0], [-1, a1 - b0]]) if (far > 0 && (!best || far < best.far * 0.97)) best = { dir: [d[0] * s, d[1] * s, d[2] * s], far };
   }
-  return { ...best!, depth: sheet < Infinity ? sheet : Math.min(thin, thickness(a, b, pts)), through: true };
+  return { ...best!, depth: sheet < Infinity ? sheet : Math.min(thin, thickness(a, b, pts)), through: true, thin };
 }
 
 // Quanto "a" passou pro outro lado da folha "b": o menor dos dois lados.

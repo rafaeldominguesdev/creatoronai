@@ -3,33 +3,10 @@
 import * as THREE from "three";
 import { boxesTouch, Body, center, clear, exit, gapTo, samePlane, shared, weld, weldGeometry, type Exit, type V3 } from "./fit.js";
 import { posedMatrices, rootBone, skinRegions, type Region } from "./fit-rig.js";
+import type { FitCase, FitReport } from "./fit-types.js";
 import { asShown, shownGeometry } from "./modifiers.js";
 import { animations, find, scene } from "./scene.js";
 import { shapesOf, withShapes } from "./shapes.js";
-
-export type FitKind = "cross" | "ground" | "air" | "plane" | "twin";
-export interface FitCase {
-  kind: FitKind;
-  a: string;
-  b?: string;
-  // Peças exatas, quando os nomes acima são de grupos.
-  parts?: [string, string];
-  more?: number;
-  cm: number;
-  at: V3;
-  // Quanto andar no mundo, em metros, e quem anda.
-  move?: V3;
-  time?: number;
-  // Dentro do mesmo personagem: quem se mexe é a pose, não a peça.
-  body?: boolean;
-}
-export interface FitReport {
-  cases: FitCase[];
-  pieces: number;
-  // Grupos com peças que não foram comparadas entre si.
-  inside: string[];
-  frames?: number;
-}
 
 interface Item {
   id: number;
@@ -168,7 +145,10 @@ function chain(i: Item): THREE.Object3D[] {
   return out;
 }
 function allowed(a: Item, b: Item): boolean {
-  const [ma, mb] = [a, b].map((i) => chain(i).flatMap((o) => markOf(o) ?? []));
+  // No mesmo corpo, aceitar a mão na coxa aceita o pulso e o quadril ali do lado.
+  const body = Boolean(a.root && a.root === b.root);
+  const around = (i: Item) => (body ? [i.bone!.parent!, ...i.bone!.children].filter((o) => o instanceof THREE.Bone) : []);
+  const [ma, mb] = [a, b].map((i) => [...chain(i), ...around(i)].flatMap((o) => markOf(o) ?? []));
   const knows = (x: Mark[], y: Mark[]) => x.some((m) => m.ok.some((id) => y.some((n) => n.id === id)));
   return knows(ma, mb) || knows(mb, ma);
 }
@@ -344,7 +324,7 @@ export async function checkFit({ target, animation, time }: FitAsk): Promise<Fit
     }
     return s;
   };
-  const look = (a: Item, b: Item, limit: number): Found | null => {
+  const look = (a: Item, b: Item, limit: number, over = -1): Found | null => {
     if (a.body.size > b.body.size) [a, b] = [b, a];
     const pts = shared(a.body, b.body);
     if (!pts) return null;
@@ -352,8 +332,8 @@ export async function checkFit({ target, animation, time }: FitAsk): Promise<Fit
       const child = a.bone!.parent === b.bone ? a : b;
       if (pastJoint(child, joints.get(child.bone!)!, pts) < 0.55) return null;
     } else if (solid(unit.get(a)!) && solid(unit.get(b)!) && (plugged(a.body, pts) || plugged(b.body, pts) || (level === goal && coaxial(a.body, b.body)))) return null;
-    const x = exit(a.body, b.body, pts);
-    return x.depth > limit ? { a, b, x, at: center(pts) } : null;
+    const x = exit(a.body, b.body, pts, over);
+    return x && x.depth > limit ? { a, b, x, at: center(pts) } : null;
   };
 
   const found = new Map<string, Found>();
@@ -374,11 +354,13 @@ export async function checkFit({ target, animation, time }: FitAsk): Promise<Fit
     for (const c of await flicker(close.filter(([a, b]) => wanted(a, b)), pool, breathe)) cases.push(c);
     // Quem segura uma peça do grupo pode estar fora dele.
     const all = pool === items ? close : [...near(items, 0.02)];
-    const whose = pool === items ? unit : new Map(items.map((i) => [i, unit.get(i) ?? new Tree(scene, items).unit(i)]));
+    const whole = new Tree(scene, items);
+    const whose = pool === items ? unit : new Map(items.map((i) => [i, whole.unit(i)]));
     for (const c of await loose(items, all, whose, inGoal, breathe)) cases.push(c);
-    cases.push(...sunk(pool, unit, inGoal, tall, items));
+    cases.push(...sunk(items, whose, inGoal, tall));
   } else {
     const before = new Map<string, number>();
+    const thinnest = new Map<string, number>();
     const feet = new Map<string, FitCase>();
     const still = pool.map((i) => i.body);
     for (const { t, at } of frames) {
@@ -400,7 +382,9 @@ export async function checkFit({ target, animation, time }: FitAsk): Promise<Fit
         const limit = wanted(a, b) ? limitOf(a, b, true) : null;
         if (limit === null) continue;
         const k = `${a.id}|${b.id}`;
-        const f = look(a, b, limit);
+        // Só interessa o pior instante de cada dupla.
+        const f = look(a, b, limit, Math.max(limit * 0.6, thinnest.get(k) ?? 0));
+        if (f) thinnest.set(k, f.x.thin);
         // O que já se atravessa parado é do modelo, não da animação.
         if (f && !before.has(k)) before.set(k, a.root === b.root || unit.get(a) === unit.get(b) ? restDepth(a, b) : 0);
         if (f && f.x.depth - before.get(k)! > limit) keep({ ...f, time: t });
@@ -467,8 +451,17 @@ async function gather(found: Found[], pool: Item[], unit: Map<Item, THREE.Object
   }
   const out: FitCase[] = [];
   const list = [...groups.values()].map((g) => g.sort((p, q) => q.x.depth - p.x.depth)).sort((p, q) => q[0].x.depth - p[0].x.depth);
+  const bodies: { f: Found; c: FitCase }[] = [];
   for (const [n, g] of list.entries()) {
     const { a, b, x, at, time } = g[0];
+    // Mão na coxa puxa pulso na coxa e mão no quadril: é o mesmo problema.
+    if (a.root && a.root === b.root) {
+      const known = bodies.find(({ f }) => (related(f.a.bone!, a.bone!) && related(f.b.bone!, b.bone!)) || (related(f.a.bone!, b.bone!) && related(f.b.bone!, a.bone!)));
+      if (known) {
+        known.c.more = (known.c.more ?? 0) + 1;
+        continue;
+      }
+    }
     const [ua, ub] = [unit.get(a)!, unit.get(b)!];
     const body = ua === ub;
     const flip = !body && volume(pool, unit, ua) > volume(pool, unit, ub);
@@ -490,6 +483,7 @@ async function gather(found: Found[], pool: Item[], unit: Map<Item, THREE.Object
       ...(time === undefined ? {} : { time }),
       ...(a.root && a.root === b.root ? { body: true } : {}),
     });
+    if (a.root && a.root === b.root) bodies.push({ f: g[0], c: out[out.length - 1] });
     await breathe();
   }
   return out;
@@ -597,7 +591,7 @@ async function loose(pool: Item[], close: [Item, Item][], unit: Map<Item, THREE.
     // Conjunto inteiro sem chão perto e sem base conhecida: só avisa se for um pedaço do próprio objeto ou se os outros estão apoiados.
     const whole = [...units].every((u) => pool.every((i) => unit.get(i) !== u || mine.has(i)));
     let best: { gap: number; from: V3; to: V3; other: Item } | null = null;
-    const others = pool.filter((i) => !mine.has(i) && !i.thin).map((i) => ({ i, d: Math.min(...g.map((k) => boxGap(k.body, i.body))) })).sort((p, q) => p.d - q.d);
+    const others = pool.filter((i) => !mine.has(i) && !i.thin && !i.leafy).map((i) => ({ i, d: Math.min(...g.map((k) => boxGap(k.body, i.body))) })).sort((p, q) => p.d - q.d);
     for (const { i, d } of others.slice(0, 12)) {
       if (best && d >= best.gap) break;
       for (const k of g.slice(0, 20)) {
@@ -608,7 +602,13 @@ async function loose(pool: Item[], close: [Item, Item][], unit: Map<Item, THREE.
     }
     if (!best) continue;
     let [gap, to, name] = [best.gap, [best.to[0] - best.from[0], best.to[1] - best.from[1], best.to[2] - best.from[2]] as V3, best.other.name];
-    if (whole && zero && low(g) > 0 && low(g) <= gap * 1.5) [gap, to, name] = [low(g), [0, -low(g), 0], "chão"];
+    // Objeto inteiro no ar costuma ser do chão: só vale outra peça se ela estiver bem mais perto.
+    if (whole) {
+      const span = (c: number) => (Math.min(...g.map((i) => i.body.lo[c])) + Math.max(...g.map((i) => i.body.hi[c]))) / 2;
+      const y = floors.length ? surface(floors, span(0), span(2)) : zero ? 0 : null;
+      const fall = y === null ? 0 : low(g) - y;
+      if (fall > 0 && fall < gap * 2.5) [gap, to, name] = [fall, [0, -fall, 0], "chão"];
+    }
     const who = units.size === 1 && whole ? [...units][0].name : [...g].sort((p, q) => q.body.size - p.body.size)[0].name;
     out.push({ kind: "air", a: who, b: name, ...(g.length > 1 && !(units.size === 1 && whole) ? { more: g.length - 1 } : {}), cm: gap * 100, at: round(best.from), move: round(to, 5e-4) });
   }

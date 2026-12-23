@@ -36,7 +36,7 @@ writeFileSync("out/ui-imagem.png", png(128, 64, (u, v) => (Math.hypot(u - 0.5, v
 
 // Espera todas antes de reclamar, pra nenhuma janela ficar aberta sozinha.
 // UI_ONLY=parte-do-nome roda um arquivo só.
-const files = ["test/ui-steps.js", "test/ui-scene-steps.js", "test/ui-modeling-steps.js", "test/ui-image-steps.js", "test/ui-anim-steps.js"].filter((f) => f.includes(process.env.UI_ONLY ?? ""));
+const files = ["test/ui-steps.js", "test/ui-scene-steps.js", "test/ui-modeling-steps.js", "test/ui-image-steps.js", "test/ui-anim-steps.js", "test/ui-fit-steps.js"].filter((f) => f.includes(process.env.UI_ONLY ?? ""));
 // Duas janelas por vez: com mais que isso os passos que esperam um tempo fixo se atrasam.
 const halves: PromiseSettledResult<Awaited<ReturnType<typeof steps>>>[] = [];
 for (let i = 0; i < files.length; i += 2) halves.push(...(await Promise.allSettled(files.slice(i, i + 2).map(steps))));
