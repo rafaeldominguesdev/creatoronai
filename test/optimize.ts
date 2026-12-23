@@ -33,7 +33,7 @@ assert.match(await must("set_collision", { names: ["bola"] }), /bola: esfera/);
 assert.match(await must("set_collision", { names: ["arco"], shape: "mesh" }), /arco: .*triângulos/);
 
 // Contagem e fotos sem colisão nem níveis; com collision true, muda.
-const stats = (await must("describe_scene", {})).split("\n").find((l) => /triângulos/.test(l) && !l.startsWith(" ") && !l.startsWith("-"));
+const stats = (await must("describe_scene", { levels: 99 })).split("\n").find((l) => /triângulos/.test(l) && !l.startsWith(" ") && !l.startsWith("-"));
 await shoot("jogo", { views: ["iso"], width: 900, height: 600 });
 await shoot("jogo-colisao", { views: ["iso"], width: 900, height: 600, collision: true });
 await shoot("jogo-longe", { views: ["iso"], width: 900, height: 600, lod: 2 });

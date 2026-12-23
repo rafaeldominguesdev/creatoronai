@@ -31,7 +31,7 @@
   check("o painel oferece usar uma imagem", $("#img-choose").textContent.includes("Usar uma imagem"));
   await window.__images.drop(file, ...middle());
   await wait(400);
-  check("soltar a imagem em cima da peça põe a cor", (await text("describe_scene")).includes("imagem em cor 128x64"));
+  check("soltar a imagem em cima da peça põe a cor", (await text("describe_scene", { levels: 99 })).includes("imagem em cor 128x64"));
   check("o painel mostra o encaixe", $("#img-fit") && $("#img-choose").textContent.includes("Trocar"));
   set("#img-fit", "repeat");
   await until(() => $("#img-size"));
@@ -39,7 +39,7 @@
   await wait(300);
   set("#img-turn", "45");
   await wait(300);
-  check("tamanho e giro pelo painel", /repete a cada 0\.5 m, giro 45°/.test(await text("describe_scene")), await text("describe_scene"));
+  check("tamanho e giro pelo painel", /repete a cada 0\.5 m, giro 45°/.test(await text("describe_scene", { levels: 99 })), await text("describe_scene", { levels: 99 }));
   await window.__images.drop(file, 2, 2);
   check("fora da peça, avisa", $("#toast").textContent.includes("em cima de uma peça"));
   window.__images.stick(file);
@@ -51,7 +51,7 @@
   await wait(200);
   $("#img-clear").click();
   await wait(300);
-  check("tirar as imagens devolve a cor", !(await text("describe_scene")).includes("repete a cada"));
+  check("tirar as imagens devolve a cor", !(await text("describe_scene", { levels: 99 })).includes("repete a cada"));
 
   // Abrir a peça e costurar.
   $("#uv-way").value = "box";
@@ -80,7 +80,7 @@
   window.__editMode.setKind("edge");
   window.__editMode.selectAll();
   $("#e-seam").click();
-  await until(async () => /pelas costuras|aberta em 6/.test(await text("describe_scene")) && $("#toast").textContent.includes("Costura marcada"));
+  await until(async () => /pelas costuras|aberta em 6/.test(await text("describe_scene", { levels: 99 })) && $("#toast").textContent.includes("Costura marcada"));
   check("marcar costura corta a peça", $("#toast").textContent.includes("Costura marcada"), $("#toast").textContent);
   window.__editMode.exit?.();
 

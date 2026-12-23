@@ -8,29 +8,29 @@ import { find, triangles } from "./scene.js";
 // Ferramentas dos modificadores: uma troca a lista inteira da peça, a outra aplica.
 
 const axis = z.enum(["x", "y", "z"]);
-const on = z.boolean().optional().describe("false deixa na lista, mas desligado");
-const along = axis.optional().describe("Eixo do comprimento (padrão: o lado mais longo)");
-const pivot = z.number().min(0).max(1).optional().describe("Ponto que fica parado no comprimento: 0 começo, 0.5 meio, 1 fim");
-const cuts = z.number().int().min(1).max(200).optional().describe("Cortes no comprimento (padrão: conforme o ângulo)");
+const on = z.boolean().optional().describe("false = desligado");
+const along = axis.optional().describe("Eixo do comprimento (padrão: o mais longo)");
+const pivot = z.number().min(0).max(1).optional().describe("Ponto parado: 0 começo, 0.5 meio, 1 fim");
+const cuts = z.number().int().min(1).max(200).optional().describe("Cortes no comprimento (padrão: pelo ângulo)");
 const entry = <T extends string, S extends z.ZodRawShape>(type: T, shape: S) => z.strictObject({ type: z.literal(type), ...shape, on });
 
 export const modifierList = z
   .array(
     z.discriminatedUnion("type", [
-      entry("mirror", { axis: axis.optional(), keep: z.enum(["+", "-"]).optional().describe("Lado que manda"), at: z.number().optional().describe("Lugar do plano no eixo, em metros (0 = origem da peça)") }),
-      entry("array", { count: z.number().int().min(1).max(500).optional().describe("Total, contando a original"), offset: z.tuple([z.number(), z.number(), z.number()]).optional().describe("De uma cópia à outra, em metros (padrão: lado a lado em X)") }),
+      entry("mirror", { axis: axis.optional(), keep: z.enum(["+", "-"]).optional().describe("Lado que manda"), at: z.number().optional().describe("Lugar do plano, em metros da origem") }),
+      entry("array", { count: z.number().int().min(1).max(500).optional().describe("Total, contando a original"), offset: z.tuple([z.number(), z.number(), z.number()]).optional().describe("De uma cópia à outra (padrão: lado a lado em X)") }),
       entry("radial", {
         count: z.number().int().min(1).max(500).optional(),
-        axis: axis.optional().describe("Eixo do giro: y = roda deitada, z = roda em pé de frente"),
-        radius: z.number().optional().describe("Da origem da peça (o centro da roda) até cada cópia, em metros (padrão: cabe sem se atravessar)"),
+        axis: axis.optional().describe("y = roda deitada, z = em pé de frente"),
+        radius: z.number().optional().describe("Da origem da peça (o centro da roda) até cada cópia (padrão: sem se atravessar)"),
         angle: z.number().min(-360).max(360).optional().describe("360 = volta inteira; menos = leque"),
       }),
-      entry("bevel", { width: z.number().positive().optional().describe("Metros"), segments: z.number().int().min(1).max(12).optional().describe("1 = chanfro reto, 3 ou mais = redondo"), angle: z.number().min(1).max(179).optional().describe("Só quinas com dobra maior que isto, em graus") }),
-      entry("solidify", { thickness: z.number().positive().optional().describe("Metros"), side: z.enum(["in", "out", "center"]).optional() }),
+      entry("bevel", { width: z.number().positive().optional(), segments: z.number().int().min(1).max(12).optional().describe("1 = chanfro reto, 3 ou mais = redondo"), angle: z.number().min(1).max(179).optional().describe("Só quinas mais dobradas que isto, em graus") }),
+      entry("solidify", { thickness: z.number().positive().optional(), side: z.enum(["in", "out", "center"]).optional() }),
       entry("subdivide", { levels: z.number().int().min(1).max(5).optional(), smooth: z.boolean().optional().describe("false só divide, sem arredondar") }),
-      entry("bend", { along, toward: axis.optional().describe("Pra que lado entorta (ângulo negativo = lado oposto)"), angle: z.number().min(-720).max(720).optional(), pivot, cuts }),
+      entry("bend", { along, toward: axis.optional().describe("Pra que lado entorta (ângulo negativo = oposto)"), angle: z.number().min(-720).max(720).optional(), pivot, cuts }),
       entry("twist", { along, angle: z.number().min(-3600).max(3600).optional(), pivot, cuts }),
-      entry("taper", { along, factor: z.number().min(0.01).max(10).optional().describe("Tamanho da ponta: 0.5 = metade, 2 = o dobro"), flip: z.boolean().optional().describe("true afina o começo em vez do fim") }),
+      entry("taper", { along, factor: z.number().min(0.01).max(10).optional().describe("Tamanho da ponta: 0.5 = metade"), flip: z.boolean().optional().describe("Afina o começo em vez do fim") }),
       entry("decimate", { ratio: z.number().min(0.01).max(1).optional().describe("Fração dos triângulos que fica") }),
     ]),
   )

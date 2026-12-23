@@ -18,7 +18,7 @@ await must("set_smart_material", { name: "ferro", preset: "painted_metal" });
 await must("paint_strokes", { strokes: [{ name: "tabua", points: [[2.55, 0.05, 0.01]], size: 0.02, color: "#d62828" }] });
 const back = await image({ views: ["back"], target: "tabua" });
 const tris = (t: string) => t.match(/[\d.]+ triângulos/g)!.join();
-const before = tris(await must("describe_scene"));
+const before = tris(await must("describe_scene", { levels: 99 }));
 await must("paint_strokes", {
   strokes: [
     { name: "cubo", points: [[-0.3, 0.7, 0.5], [0.3, 0.7, 0.5]], size: 0.08, color: "#ff5b1f" },
@@ -31,7 +31,7 @@ await must("paint_strokes", {
     { name: "ferro", points: [[4.2, 0.3, 0.5], [4.8, 0.7, 0.5]], size: 0.1, color: "#f2c230" },
   ],
 });
-const text = await must("describe_scene");
+const text = await must("describe_scene", { levels: 99 });
 assert.equal(tris(text), before, "pintar não muda os triângulos");
 assert.match(text, /pintada à mão \(3 traços\)/);
 await shoot("tabua", { views: ["back"], target: "tabua" });

@@ -17,7 +17,7 @@ async function both(name: string) {
 
 // Baú da biblioteca com desgaste em todas as peças, com a tampa presa no osso.
 await must("add_prefab", { kind: "chest", name: "bau" });
-const names = [...(await must("describe_scene")).matchAll(/- (\S+) \((?:box|cylinder|extrude|torus|malha)[^\n]*/g)].map((m) => m[1]);
+const names = [...(await must("describe_scene", { levels: 99 })).matchAll(/- (\S+) \((?:box|cylinder|extrude|torus|malha)[^\n]*/g)].map((m) => m[1]);
 assert.ok(names.length >= 5, `peças do baú: ${names}`);
 for (const [i, n] of names.entries()) await must("set_smart_material", { name: n, preset: i % 3 ? "old_wood" : "rusty_iron" });
 const chest = await both("bau-pintado");
@@ -29,7 +29,7 @@ assert.equal(chest.b.json.animations[0].name, "open");
 assert.ok(chest.b.json.skins.length >= 1, "a tampa continua presa no osso");
 
 // A cena não muda, e a exportação normal também não.
-assert.match(await must("describe_scene"), new RegExp(`${names[0]}.*material inteligente`));
+assert.match(await must("describe_scene", { levels: 99 }), new RegExp(`${names[0]}.*material inteligente`));
 const again = await validate(resolve("out/bau-pintado.glb"));
 assert.equal(meshes(again.json).length, meshes(chest.a.json).length);
 

@@ -60,7 +60,7 @@ await must("set_smart_material", { name: "estojo", preset: "scratched_plastic" }
 await must("add_shape", { name: "saco", shape: { type: "capsule", radius: 0.25, length: 0.6, segments: 16 }, position: [1.2, 0.25, 0.8], rotation: [0, 0, 90] });
 await must("set_smart_material", { name: "saco", preset: "dirty_fabric", top: 0.6 });
 
-const desc = await must("describe_scene");
+const desc = await must("describe_scene", { levels: 99 });
 assert.match(desc, /caixote \(box\).*material inteligente painted_metal \(Metal pintado gasto; desgaste 0.55, sujeira 0.45, poeira 0.25\)/);
 assert.match(desc, /pedra \(malha editada de sphere\).*material inteligente mossy_stone \(Pedra com musgo; .*musgo 0.6\)/);
 await mustFail("set_smart_material", { name: "nada", preset: "old_wood" }, "Não existe");
@@ -79,20 +79,20 @@ console.log(`fotos em ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 
 // Desfazer, refazer e duplicar mantêm a receita (as imagens saem de novo dela).
 await must("set_smart_material", { name: "caixote", preset: "painted_metal", color: "#2f4a35", wear: 0.8 });
-assert.match(await must("describe_scene"), /caixote.*painted_metal \(Metal pintado gasto, #2f4a35; desgaste 0.8/);
+assert.match(await must("describe_scene", { levels: 99 }), /caixote.*painted_metal \(Metal pintado gasto, #2f4a35; desgaste 0.8/);
 await must("undo");
-assert.match(await must("describe_scene"), /caixote.*painted_metal \(Metal pintado gasto; desgaste 0.55/);
+assert.match(await must("describe_scene", { levels: 99 }), /caixote.*painted_metal \(Metal pintado gasto; desgaste 0.55/);
 await must("redo");
 await must("duplicate_object", { name: "caixote", newName: "caixote2", position: [2.6, 0.4, 0.8] });
-assert.match(await must("describe_scene"), /caixote2 \(box\).*painted_metal \(Metal pintado gasto, #2f4a35; desgaste 0.8/);
+assert.match(await must("describe_scene", { levels: 99 }), /caixote2 \(box\).*painted_metal \(Metal pintado gasto, #2f4a35; desgaste 0.8/);
 // Editar a malha depois não perde o material.
 await must("update_shape", { name: "caixote2", changes: { height: 0.5 } });
-assert.match(await must("describe_scene"), /caixote2 \(box\).*material inteligente painted_metal/);
+assert.match(await must("describe_scene", { levels: 99 }), /caixote2 \(box\).*material inteligente painted_metal/);
 // Textura comum troca o material inteligente, e vice-versa.
 await must("set_texture", { name: "caixote2", kind: "wood" });
-assert.doesNotMatch(await must("describe_scene"), /caixote2.*material inteligente/);
+assert.doesNotMatch(await must("describe_scene", { levels: 99 }), /caixote2.*material inteligente/);
 await must("set_smart_material", { name: "caixote2", preset: "painted_metal", wear: 0.8, color: "#2f4a35" });
-assert.doesNotMatch(await must("describe_scene"), /caixote2.*textura wood/);
+assert.doesNotMatch(await must("describe_scene", { levels: 99 }), /caixote2.*textura wood/);
 
 // Peça presa num osso (personagem) também leva o material; vira uma malha com pele por peça.
 await must("add_bone", { name: "raiz", position: [2.6, 0, -0.9] });
@@ -101,7 +101,7 @@ await must("bind_to_bone", { target: "escudo", bone: "raiz" });
 await must("add_shape", { name: "cabo", shape: { type: "cylinder", radiusTop: 0.03, radiusBottom: 0.03, height: 0.5, segments: 8 }, position: [2.9, 0.4, -0.9] });
 await must("bind_to_bone", { target: "cabo", bone: "raiz" });
 await must("set_smart_material", { name: "escudo", preset: "painted_metal", color: "#2f4a35", resolution: 1024 });
-assert.match(await must("describe_scene"), /escudo.*painted_metal \(.*imagem de 1024 px\)/);
+assert.match(await must("describe_scene", { levels: 99 }), /escudo.*painted_metal \(.*imagem de 1024 px\)/);
 
 const out = resolve("out/materiais.glb");
 await must("export_glb", { path: out });
@@ -165,7 +165,7 @@ function overlaps(tris: Piece["corners"], n: number) {
   return bad;
 }
 
-const scene = await must("describe_scene");
+const scene = await must("describe_scene", { levels: 99 });
 const pieces = new Map<string, Piece>();
 for (const name of ["caixote", "barril", "bau", "pedra", "calice", "estojo", "saco", "caixote2", "escudo"]) {
   const node = json.nodes.find((n: any) => n.name === name);

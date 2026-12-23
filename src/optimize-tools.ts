@@ -26,13 +26,11 @@ export function registerOptimize(define: Define) {
   define(
     "check_weight",
     "read",
-    "Raio-x de peso: diz se a cena (ou um objeto) está leve pro jogo, com nota de 0 a 10 pra celular e pra PC, o que mais pesa " +
-      "(triângulos, desenhos, materiais, memória das imagens, tamanho do .glb) e os consertos por ordem de ganho, cada um com a ferramenta e os argumentos prontos pra chamar. " +
-      "Use antes de exportar. Não muda nada.",
+    "Diz se a cena ou um objeto está leve pro jogo: nota de 0 a 10 pra celular e PC, o que mais pesa e os consertos por ordem de ganho, com a ferramenta e os argumentos prontos. Use antes de exportar.",
     {
-      target: z.string().optional().describe("Só este objeto ou grupo; sem ele, a cena inteira"),
-      device: z.enum(["mobile", "pc"]).default("mobile").describe("Pra qual aparelho escolher os consertos"),
-      json: z.boolean().default(false).describe("Resposta em JSON (é a que a janela usa)"),
+      target: z.string().optional().describe("Padrão: a cena inteira"),
+      device: z.enum(["mobile", "pc"]).default("mobile").describe("Pra qual escolher os consertos"),
+      json: z.boolean().default(false).describe("Usado pela janela"),
     },
     async ({ target, device, json }) => {
       await simplifyReady;
@@ -44,14 +42,14 @@ export function registerOptimize(define: Define) {
   define(
     "set_lod",
     "change",
-    "Versões mais leves pra longe (LOD): cada nível é o objeto inteiro numa malha só, com a mesma silhueta, cor, textura e UV, então de longe a engine desenha 1 ou 2 vezes em vez de uma por peça. " +
-      "Use em objeto com muitas peças que se repete ou aparece longe (casa, árvore, carro) e em personagem com esqueleto (passe o grupo dele): a versão de longe dobra com os mesmos ossos e animações, só a expressão do rosto fica parada. Não precisa pra peça única: a Godot já tira triângulos sozinha conforme a distância ao importar o .glb. " +
-      "Fica guardado no objeto e é refeito a cada exportação. export_glb grava junto um .tscn com as distâncias ligadas: na Godot, use o .tscn. Confira com render_view lod 1, 2 ou 3. levels 0 tira.",
+    "Versões leves pra longe (LOD): cada nível é o objeto inteiro numa malha só, com a mesma aparência. " +
+      "Use em objeto com muitas peças que se repete ou aparece longe (casa, árvore) ou em personagem com esqueleto (passe o grupo): de longe dobra igual, só o rosto fica parado. Não precisa pra peça única: a Godot já simplifica sozinha. " +
+      "export_glb grava junto um .tscn com as distâncias ligadas: na Godot, use o .tscn. Confira com render_view lod.",
     {
       name: z.string().describe("Objeto ou grupo"),
-      levels: z.number().int().min(0).max(MAX_LEVELS).default(2).describe("Quantas versões de longe"),
-      distance: z.number().positive().optional().describe("Metros até a primeira troca; sem ela, sai do tamanho do objeto, num ponto em que a troca quase não se vê"),
-      hide_at: z.number().positive().optional().describe("Daqui pra longe o objeto some, em metros (bom pra miudeza: grama, pedrinha)"),
+      levels: z.number().int().min(0).max(MAX_LEVELS).default(2).describe("Quantas versões; 0 tira"),
+      distance: z.number().positive().optional().describe("Metros até a primeira troca (padrão: pelo tamanho do objeto)"),
+      hide_at: z.number().positive().optional().describe("Metros em que o objeto some (grama, pedrinha)"),
     },
     async ({ name, levels, distance, hide_at }) => {
       const o = find(name);
@@ -92,15 +90,15 @@ export function registerOptimize(define: Define) {
   define(
     "set_collision",
     "change",
-    "Forma de colisão pro jogo: na Godot, o .glb já chega com StaticBody3D e CollisionShape3D prontos, sem script. Uma forma envolve o objeto e tudo que está dentro; com each true, uma forma por peça. " +
-      "shape: auto escolhe a mais leve que serve; box, sphere e capsule são as mais leves; convex é uma casca que envolve a peça (não tem vão); " +
+    "Forma de colisão pro jogo: na Godot, o .glb já chega com o corpo e a forma prontos. Uma forma envolve o objeto e tudo que está dentro. " +
+      "auto escolhe a mais leve que serve; convex é uma casca sem vãos; " +
       `mesh segue a forma, com os vãos (casa em que se entra, arco, terreno), e só serve pra coisa parada; ignore tira a peça da colisão do grupo (folha, grama); none apaga. ` +
       "Não aparece nas fotos: confira com render_view collision true.",
     {
       names: z.array(z.string()).min(1).describe("Objetos ou grupos"),
       shape: z.enum([...collisionShapes, "ignore", "none"]).default("auto"),
-      each: z.boolean().default(false).describe("Uma forma pra cada peça dentro do grupo, em vez de uma só pro grupo"),
-      triangles: z.number().int().min(4).max(50000).optional().describe(`Só em mesh: limite de triângulos (padrão ${MESH_TRIANGLES})`),
+      each: z.boolean().default(false).describe("Uma forma por peça, em vez de uma só pro grupo"),
+      triangles: z.number().int().min(4).max(50000).optional().describe(`Só em mesh: limite (padrão ${MESH_TRIANGLES})`),
     },
     async ({ names, shape, each, triangles }) => {
       await simplifyReady;

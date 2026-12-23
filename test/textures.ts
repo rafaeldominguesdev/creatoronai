@@ -13,9 +13,9 @@ for (const [i, kind] of kinds.entries()) {
   await must("add_shape", { name, shape, position: [(i % 4) * 1.1 - 1.65, 0.45, Math.floor(i / 4) * 1.1 - 1.1] });
   await must("set_texture", { name, kind, scale: kind === "brick" || kind === "planks" || kind === "tiles" ? 1 : 0.5 });
 }
-assert.match(await must("describe_scene"), /amostra_wood \(box\).*textura wood \(#b07a45 e #5e3a1c, 0.5 m\)/);
+assert.match(await must("describe_scene", { levels: 99 }), /amostra_wood \(box\).*textura wood \(#b07a45 e #5e3a1c, 0.5 m\)/);
 await must("set_texture", { name: "amostra_noise", kind: "none" });
-assert.doesNotMatch(await must("describe_scene"), /amostra_noise.*textura/);
+assert.doesNotMatch(await must("describe_scene", { levels: 99 }), /amostra_noise.*textura/);
 await mustFail("set_texture", { name: "nada", kind: "wood" }, "Não existe");
 
 await shoot("texturas", { views: ["iso"], width: 900, height: 700 });

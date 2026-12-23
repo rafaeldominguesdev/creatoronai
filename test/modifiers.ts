@@ -49,7 +49,7 @@ for (const [i, [name, shape, modifiers]] of kinds.entries()) {
   await must("add_shape", { name, shape, position: [(i % 5) * 1.7, 0.9, Math.floor(i / 5) * 2.2], color: "#d08a4a" });
   await must("set_modifiers", { name, modifiers });
 }
-let scene = await must("describe_scene");
+let scene = await must("describe_scene", { levels: 99 });
 let { shown, source } = await load();
 for (const [name] of kinds) good(shown(name), name);
 near(good(shown("fila"), "fila"), 4 * 0.15 * 0.8 * 0.15, 1e-4, "volume da fila");
@@ -75,13 +75,13 @@ await must("add_shape", { name: "viga", shape: box, position: [0, 0.5, 0] });
 await must("set_modifiers", { name: "viga", modifiers: [{ type: "bevel", width: 0.05 }, { type: "array", count: 3, offset: [1, 0, 0] }] });
 await must("update_shape", { name: "viga", changes: { width: 0.9 } });
 near(boxOf((await load()).shown("viga")).getSize(new THREE.Vector3()).x, 2.9, 1e-3, "forma nova com modificadores");
-const one = count(await must("describe_scene"), "viga");
+const one = count(await must("describe_scene", { levels: 99 }), "viga");
 await must("set_modifiers", { name: "viga", modifiers: [{ type: "bevel", width: 0.05, on: false }, { type: "array", count: 3, offset: [1, 0, 0] }] });
-scene = await must("describe_scene");
+scene = await must("describe_scene", { levels: 99 });
 assert.equal(count(scene, "viga"), 36);
 assert.match(scene, /bevel \([^)]*\) desligado/);
 await must("undo");
-assert.equal(count(await must("describe_scene"), "viga"), one, "desfazer volta a lista");
+assert.equal(count(await must("describe_scene", { levels: 99 }), "viga"), one, "desfazer volta a lista");
 await must("redo");
 await must("undo");
 
@@ -93,11 +93,11 @@ await must("undo");
 
 // Aplicar até um ponto, e tudo.
 await must("apply_modifiers", { name: "viga", up_to: 1 });
-scene = await must("describe_scene");
+scene = await must("describe_scene", { levels: 99 });
 assert.equal(count(scene, "viga"), one);
 assert.match(scene, /modificadores: 1\. array/);
 await must("apply_modifiers", { name: "viga" });
-scene = await must("describe_scene");
+scene = await must("describe_scene", { levels: 99 });
 assert.equal(count(scene, "viga"), one);
 assert.doesNotMatch(scene, /modificadores/);
 near(good((await load()).source("viga"), "aplicada"), good((await load()).shown("viga"), "aplicada"), 1e-6, "já é malha");
@@ -109,7 +109,7 @@ await mustFail("set_modifiers", { name: "viga", modifiers: [{ type: "bend", alon
 await mustFail("set_modifiers", { name: "viga", modifiers: [{ type: "mirror", at: 90 }] }, "não sobra nada");
 await mustFail("set_modifiers", { name: "viga", modifiers: [{ type: "subdivide", levels: 5 }, { type: "array", count: 500 }] }, "o limite é");
 await mustFail("apply_modifiers", { name: "viga" }, "não tem modificadores");
-assert.doesNotMatch(await must("describe_scene"), /modificadores/);
+assert.doesNotMatch(await must("describe_scene", { levels: 99 }), /modificadores/);
 await must("add_shape", { name: "tijolo", shape: box, position: [5, 0.5, 0] });
 await mustFail("set_modifiers", { name: "tijolo", modifiers: [{ type: "solidify", thickness: 0.3 }] }, "a espessura não cabe");
 
@@ -189,7 +189,7 @@ await shoot("mods-pele", { views: ["front"], animation: "balanco", time: 0.5 });
 await must("save_project", { path: file });
 await must("new_project");
 await must("open_project", { path: file });
-assert.match(await must("describe_scene"), /tentaculo.*modificadores: 1\. taper.*2\. subdivide/);
+assert.match(await must("describe_scene", { levels: 99 }), /tentaculo.*modificadores: 1\. taper.*2\. subdivide/);
 
 // Peça pesada: 200 mil triângulos.
 await must("clear_scene");
@@ -202,7 +202,7 @@ const timed = async (label: string, modifiers: object[]) => {
   await must("set_modifiers", { name: "pesada", modifiers });
   t.push(`${label} ${Math.round(performance.now() - t0)} ms`);
 };
-const heavy = count(await must("describe_scene"), "pesada");
+const heavy = count(await must("describe_scene", { levels: 99 }), "pesada");
 await timed("entortar", [{ type: "bend", angle: 40 }]);
 await timed("entortar com outro ângulo", [{ type: "bend", angle: 41 }]);
 await timed("espelhar e torcer", [{ type: "mirror", at: 0.1 }, { type: "twist", angle: 90 }]);

@@ -15,9 +15,9 @@ for (const [i, kind] of kinds.entries()) {
 await must("add_prefab", { kind: "rock", position: [7, 0, 0], seed: 9 });
 const terrain = await must("add_prefab", { kind: "terrain", position: [0, -0.6, -14], seed: 3 });
 assert.match(terrain, /Criado "terreno"/);
-assert.match(await must("describe_scene"), /terreno_chao \(malha editada de plane\).*18\.432 triângulos/);
+assert.match(await must("describe_scene", { levels: 99 }), /terreno_chao \(malha editada de plane\).*18\.432 triângulos/);
 await must("add_prefab", { kind: "character", position: [8, 0, 3] });
-const scene = await must("describe_scene");
+const scene = await must("describe_scene", { levels: 99 });
 assert.match(scene, /- pedra\.001 /, "segunda pedra ganha nome livre");
 assert.match(scene, /^- walk: 1s/m);
 assert.match(scene, /^- open: 1.2s/m);

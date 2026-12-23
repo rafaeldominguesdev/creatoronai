@@ -60,7 +60,7 @@ for (const [n, b] of bodies.entries()) {
   }
   await shoot(`pronta-${b.group}`, { views: ["right"], target: b.group, animation: b.lang === "en" ? `${b.group}_walk` : "walk", time: 0 });
   if (n === 1) {
-    const list = await must("describe_scene");
+    const list = await must("describe_scene", { levels: 99 });
     assert.match(list, /^- walk: 1.05s, ossos quadril/m);
     assert.match(list, /^- bob_walk: 1.05s, ossos Hips/m, "o segundo personagem não troca a animação do primeiro");
   }

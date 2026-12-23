@@ -3,7 +3,7 @@
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const $ = (s) => document.querySelector(s);
   const key = (k, opts = {}) => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...opts }));
-  const describe = async () => (await window.creator.invoke("describe_scene", {})).content[0].text;
+  const describe = async () => (await window.creator.invoke("describe_scene", { levels: 99 })).content[0].text;
   const checks = [];
   const check = (name, ok, detail = "") => checks.push({ name, ok: Boolean(ok), detail });
   const setField = async (key, value) => {
@@ -40,7 +40,7 @@
   await wait(100);
   check("Shift + clique soma peças", $("#sel-name").textContent === "2 selecionados" && !$("#sel-group").hidden, $("#sel-name").textContent);
   $("#sel-bar [data-tool=translate]").click();
-  const xs = async () => [...(await text("describe_scene")).matchAll(/- (um|dois|tres) .*?pos \[([^,]+),/g)].map((m) => Number(m[2]));
+  const xs = async () => [...(await text("describe_scene", { levels: 99 })).matchAll(/- (um|dois|tres) .*?pos \[([^,]+),/g)].map((m) => Number(m[2]));
   const x0 = await xs();
   await dragPivot(100, 0);
   const x1 = await xs();
@@ -65,7 +65,7 @@
   check("retângulo com Shift pega as peças", $("#sel-name").textContent === "3 selecionados" && $("#boxsel").hidden, $("#sel-name").textContent);
   $("#sel-group").click();
   await wait(400);
-  check("Juntar vira um grupo só", $("#sel-name").textContent === "grupo" && /grupo \(grupo\)/.test(await text("describe_scene")) && document.querySelectorAll("#outliner .row").length === 4, $("#sel-name").textContent);
+  check("Juntar vira um grupo só", $("#sel-name").textContent === "grupo" && /grupo \(grupo\)/.test(await text("describe_scene", { levels: 99 })) && document.querySelectorAll("#outliner .row").length === 4, $("#sel-name").textContent);
   // Espalhar: abre pela Biblioteca, escolhe a quantidade, espalha e troca por outra combinação.
   await window.creator.invoke("new_project", { discard: true });
   await window.creator.invoke("add_shape", { name: "campo", shape: { type: "plane", width: 30, depth: 30, segments: 60 } });
@@ -115,7 +115,7 @@
   check("cor pronta muda a luz", (await text("describe_scene", { target: "luz" })).includes("luz #9db8ff"));
   $("[data-night]").click();
   await wait(300);
-  check("Noite escurece o ambiente pra IA também", (await text("describe_scene")).includes("(noite)") && $("[data-night]").checked);
+  check("Noite escurece o ambiente pra IA também", (await text("describe_scene", { levels: 99 })).includes("(noite)") && $("[data-night]").checked);
   key("Escape");
   await wait(100);
   const mark = $('.light-mark[data-light="luz"]');

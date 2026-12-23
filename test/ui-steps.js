@@ -3,7 +3,7 @@
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const $ = (s) => document.querySelector(s);
   const key = (k, opts = {}) => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, ...opts }));
-  const describe = async () => (await window.creator.invoke("describe_scene", {})).content[0].text;
+  const describe = async () => (await window.creator.invoke("describe_scene", { levels: 99 })).content[0].text;
   const checks = [];
   const check = (name, ok, detail = "") => checks.push({ name, ok: Boolean(ok), detail });
   const setField = async (key, value) => {
@@ -85,7 +85,7 @@
 
   $("#p-flat").click();
   await wait(250);
-  check("marcar facetado", (await window.creator.invoke("describe_scene", {})).isError !== true);
+  check("marcar facetado", (await window.creator.invoke("describe_scene", { levels: 99 })).isError !== true);
 
   const name = $("#p-name");
   name.value = "bloco";
@@ -584,7 +584,7 @@
     at("pointerup", x + dx, y + dy, 0);
     await wait(500);
   };
-  const places = async () => [...(await text("describe_scene")).matchAll(/- (baixo|alto) .*?pos \[([^\]]+)\]/g)].map((m) => m[2].split(",").map(Number));
+  const places = async () => [...(await text("describe_scene", { levels: 99 })).matchAll(/- (baixo|alto) .*?pos \[([^\]]+)\]/g)].map((m) => m[2].split(",").map(Number));
   const p0 = await places();
   await dragPivot(120, 0);
   const p1 = await places();
@@ -593,7 +593,7 @@
   check("continua tudo selecionado", $("#sel-name").textContent === "Tudo selecionado");
   $("#sel-bar [data-tool=scale]").click();
   await dragPivot(6, -6);
-  const whole = await text("describe_scene");
+  const whole = await text("describe_scene", { levels: 99 });
   const scales = [...whole.matchAll(/escala \[([^\]]+)\]/g)].map((m) => m[1]);
   check("Tamanho muda tudo por igual", scales.length === 2 && scales[0] === scales[1] && new Set(scales[0].split(", ")).size === 1, JSON.stringify(scales));
   await window.creator.invoke("undo", {});
@@ -624,7 +624,7 @@
     document.querySelector('#outliner [data-name="bloco"]').click();
     await wait(100);
     $('#ptabs [data-ptabbtn="mesh"]').click();
-    const tris = async () => Number(/- bloco .*?([\d.]+) triângulos/.exec(await text("describe_scene"))[1].replace(".", ""));
+    const tris = async () => Number(/- bloco .*?([\d.]+) triângulos/.exec(await text("describe_scene", { levels: 99 }))[1].replace(".", ""));
     $("#mod-add").click();
     check("menu de modificadores tem nome e frase", $("#mod-menu").querySelectorAll("button").length === 10 && $('[data-mod-add="bevel"]').textContent === "Arredondar quinasTira o fio das quinas vivas" && !$("#mod-menu").hidden);
     $('[data-mod-add="bevel"]').click();
@@ -660,7 +660,7 @@
     check("sair mostra o resultado", seen().triangles === 36);
     $("#mod-apply").click();
     await wait(400);
-    check("Aplicar vira malha", !$("#mods .mod") && (await tris()) === 36 && !(await text("describe_scene")).includes("modificadores"));
+    check("Aplicar vira malha", !$("#mods .mod") && (await tris()) === 36 && !(await text("describe_scene", { levels: 99 })).includes("modificadores"));
     await window.creator.invoke("undo", {});
     await wait(300);
     check("desfazer traz a lista de volta", document.querySelectorAll("#mods .mod").length === 2);

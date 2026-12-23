@@ -62,7 +62,7 @@ for (const f of ["fbx", "obj", "stl", "ply"]) {
     assert.deepEqual(back.looks.map(color), first.looks.map(color), "fbx: cores e transparência");
     assert.ok(back.looks.includes("0.58 0.05 0.02 1.00 1.00 0.30  "), `metal e aspereza do fbx: ${back.looks}`);
     assert.ok(back.looks.some((l) => l.endsWith("cor relevo")), "fbx: imagens");
-    assert.match(await must("describe_scene"), /assento/);
+    assert.match(await must("describe_scene", { levels: 99 }), /assento/);
     await shoot("volta-fbx", { views: ["iso"], target: "muro" });
     await shoot("volta-fbx-tudo", { views: ["iso"] });
     // Salvar e abrir leva as imagens junto.
@@ -162,10 +162,10 @@ await must("new_project", { discard: true });
 const dae = await must("import_model", { path: at("placa.dae") });
 assert.match(dae, /2 triângulos/);
 assert.match(dae, /tamanho \[1, 0[.,]5, 0\]/, dae);
-assert.match(await must("describe_scene"), /#3366cc/);
+assert.match(await must("describe_scene", { levels: 99 }), /#3366cc/);
 
 // Arquivos ruins: erro que explica, e a cena não muda.
-const before = await must("describe_scene");
+const before = await must("describe_scene", { levels: 99 });
 const good = await readFile(at("banco.fbx"));
 await writeFile(at("cortado.fbx"), good.subarray(0, good.length / 3));
 await writeFile(at("lixo.fbx"), Buffer.from("isto não é um modelo"));
@@ -175,7 +175,7 @@ await writeFile(at("pontos.ply"), "ply\nformat ascii 1.0\nelement vertex 2\nprop
 for (const f of ["cortado.fbx", "lixo.fbx", "lixo.stl", "lixo.dae"]) await mustFail("import_model", { path: at(f) }, "estragad|nenhuma malha|não tem");
 await mustFail("import_model", { path: at("pontos.ply") }, "nuvem de pontos");
 await mustFail("import_model", { path: at("x.blend") }, "\\.dae");
-assert.equal(await must("describe_scene"), before);
+assert.equal(await must("describe_scene", { levels: 99 }), before);
 
 await client.close();
 console.log(`ok: ida e volta, ${first.tris} triângulos iguais em fbx, obj, stl e ply; dae e fbx de fora`);

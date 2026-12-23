@@ -43,7 +43,7 @@ await must("update_object", { name: "cone", rotation: [0, 0, 90], color: "#ff000
 await must("duplicate_object", { name: "espada", newName: "espada-2", position: [1, 0, 0] });
 await must("update_object", { name: "cilindro", parent: "espada-2" });
 
-const desc = await must("describe_scene");
+const desc = await must("describe_scene", { levels: 99 });
 assert.match(desc, /lamina \(extrude\)/);
 assert.match(desc, /cone-deitado \(cone\).*rot \[0, 0, 90\]°/);
 assert.match(desc, /lamina \(espada-2\)/);
@@ -65,7 +65,7 @@ console.log(`formas: ${r1.info?.totalVertexCount} vértices, ${r1.info?.material
 
 await must("delete_object", { name: "espada-2" });
 for (const n of ["cone-deitado", "rosca", "capsula"]) await must("delete_object", { name: n });
-const soEspada = await must("describe_scene");
+const soEspada = await must("describe_scene", { levels: 99 });
 
 // Olho da IA: fotos da espada inteira e só da lâmina.
 const shot = await client.callTool({ name: "render_view", arguments: { views: ["iso", "front", "top"], width: 384, height: 384 } });
@@ -92,22 +92,22 @@ console.log(soEspada);
 
 // Ações novas também valem pra IA: medidas, nome automático, desfazer, refazer e seleção.
 await must("add_shape", { shape: { type: "sphere", radius: 0.2 } });
-assert.match(await must("describe_scene"), /esfera \(sphere\)/);
+assert.match(await must("describe_scene", { levels: 99 }), /esfera \(sphere\)/);
 await must("update_shape", { name: "esfera", changes: { radius: 0.4 } });
-assert.match(await must("describe_scene"), /esfera \(sphere\).*tamanho \[0\.8, 0\.8, 0\.8\]/);
+assert.match(await must("describe_scene", { levels: 99 }), /esfera \(sphere\).*tamanho \[0\.8, 0\.8, 0\.8\]/);
 await must("undo");
-assert.match(await must("describe_scene"), /esfera \(sphere\).*tamanho \[0\.4, 0\.4, 0\.4\]/);
+assert.match(await must("describe_scene", { levels: 99 }), /esfera \(sphere\).*tamanho \[0\.4, 0\.4, 0\.4\]/);
 await must("redo");
-assert.match(await must("describe_scene"), /esfera \(sphere\).*tamanho \[0\.8, 0\.8, 0\.8\]/);
+assert.match(await must("describe_scene", { levels: 99 }), /esfera \(sphere\).*tamanho \[0\.8, 0\.8, 0\.8\]/);
 await mustFail("update_shape", { name: "espada", changes: { radius: 1 } }, "não é uma forma");
 await must("duplicate_object", { name: "esfera" });
-assert.match(await must("describe_scene"), /esfera\.001 \(sphere\)/);
+assert.match(await must("describe_scene", { levels: 99 }), /esfera\.001 \(sphere\)/);
 await must("select_object", { name: "esfera.001" });
 assert.equal(await must("get_selection"), "Selecionado: esfera.001");
 await mustFail("select_object", { name: "nada" }, "Não existe");
 
 await must("clear_scene");
-assert.equal(await must("describe_scene"), "A cena está vazia.");
+assert.equal(await must("describe_scene", { levels: 99 }), "A cena está vazia.");
 await mustFail("render_view", {}, "vazia");
 
 await client.close();
