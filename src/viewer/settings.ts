@@ -435,7 +435,7 @@ export function startSettings(h: SettingsHooks) {
   ];
 
   function connectBlock() {
-    const cmd = `claude mcp add creatoronai -- ${status.connectCmd}`;
+    const cmd = status.connectCmd;
     const state = status.standalone ? "Sem IA ligada agora." : `${status.client && /claude/i.test(status.client) ? "Claude Code" : status.client ?? "IA"} conectado.`;
     return (
       `<div class="set-connect"><p>Rode no terminal pra ligar o CreatorOnAI no Claude Code. ${esc(state)}</p>` +
@@ -680,7 +680,7 @@ export function startSettings(h: SettingsHooks) {
       return;
     }
     if (t.closest("#set-copy")) {
-      await navigator.clipboard.writeText(`claude mcp add creatoronai -- ${status.connectCmd}`);
+      await navigator.clipboard.writeText(status.connectCmd);
       h.toast("Comando copiado");
       return;
     }

@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { electron } from "./helpers.js";
 import { png } from "./png.js";
 
 const bin = process.env.CREATORONAI_BIN;
@@ -14,7 +15,7 @@ async function play(code: string): Promise<any> {
   const data = mkdtempSync(join(tmpdir(), "creatoronai-idle-"));
   const script = join(data, "roteiro.js");
   writeFileSync(script, code.replace("PASTA_OUT", resolve("out")));
-  const child = spawn(bin ?? "node_modules/.bin/electron", bin ? [] : ["dist/main.js"], {
+  const child = spawn(electron, bin ? [] : ["dist/main.js"], {
     stdio: ["ignore", "ignore", "pipe"],
     env: { ...process.env, CREATORONAI_UI_SCRIPT: script, CREATORONAI_VIEWER_HIDDEN: "1", CREATORONAI_USER_DATA: data },
   });

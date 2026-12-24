@@ -2329,10 +2329,10 @@ export function startEditor() {
     status = s;
     renderConn();
     $("conn-pop").innerHTML = s.standalone
-      ? `<h3>Ligar no Claude Code</h3><p>Com isso o Claude modela junto com você, nesta mesma cena. Rode no terminal:</p><code>claude mcp add creatoronai -- ${esc(s.connectCmd)}</code><button class="btn primary" id="copy-cmd">${icon("copy", 14)}Copiar comando</button>`
+      ? `<h3>Ligar no Claude Code</h3><p>Com isso o Claude modela junto com você, nesta mesma cena. Rode no terminal:</p><code>${esc(s.connectCmd)}</code><button class="btn primary" id="copy-cmd">${icon("copy", 14)}Copiar comando</button>`
       : `<h3>${esc(clientLabel(s.client))} conectado</h3><p>Tudo que você faz aqui, ele também consegue fazer, e vice-versa. As ações dele aparecem na aba Atividade.</p>`;
     document.getElementById("copy-cmd")?.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(`claude mcp add creatoronai -- ${s.connectCmd}`);
+      await navigator.clipboard.writeText(s.connectCmd);
       toast("Comando copiado");
     });
   });

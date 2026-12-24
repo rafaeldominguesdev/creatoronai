@@ -10,7 +10,7 @@ import { checkExport } from "./check-files.js";
 import { animations, exportSnapshot, find, hasSmart, historyState, lightStats, scene, smartReady, snapshot, writeExport } from "./scene.js";
 import { onlyNew } from "./geomcache.js";
 import { hiddenWindow } from "./hidden-window.js";
-import { openSession } from "./sessao.js";
+import { bridge, openSession } from "./sessao.js";
 import { formats, importable, type Exported, type Format } from "./formats.js";
 import type { ExportRequest } from "./export-tool.js";
 import { EXTENSION, countPieces, markDirty, onProjectStatus, projectData, projectStatus, writeRecovery } from "./project.js";
@@ -22,6 +22,9 @@ const here = dirname(fileURLToPath(import.meta.url));
 const staticDir = join(here, "..", "static");
 // No desenvolvimento o processo é o "Electron"; o nome e o ícone certos vêm daqui.
 app.setName("CreatorOnAI");
+const windows = process.platform === "win32";
+// Junta as janelas do app num ícone só na barra de tarefas do Windows.
+if (windows) app.setAppUserModelId("dev.creatoronai.app");
 // Os testes usam uma pasta própria pra não mexer nos ajustes de quem usa o app.
 if (process.env.CREATORONAI_USER_DATA) app.setPath("userData", process.env.CREATORONAI_USER_DATA);
 // Sem janela visível: usado nos testes.
@@ -46,10 +49,19 @@ process.on("unhandledRejection", logError);
 if (testing) crashReporter.start({ uploadToServer: false, ignoreSystemCrashHandler: true });
 
 // O Claude Code fala com o app por um pipe; aberto pelo Finder, a entrada é /dev/null e não há IA do outro lado.
-const stdin = fstatSync(0);
-const standalone = !stdin.isFIFO() && !stdin.isSocket();
+// No Windows a IA sempre chega pela ponte da espera leve (espera.ts).
+function openedByHand(): boolean {
+  if (bridge) return false;
+  if (windows) return true;
+  const stdin = fstatSync(0);
+  return !stdin.isFIFO() && !stdin.isSocket();
+}
+const standalone = openedByHand();
 // No pacote, quem o Claude Code chama é o lançador, que começa na espera leve (build/lancador.c).
-const connectCmd = app.isPackaged ? `"${join(dirname(process.execPath), "CreatorOnAI")}"` : `"${process.execPath}" "${join(here, "main.js")}"`;
+// No Windows ele chama a espera leve direto. Sem "--", que o PowerShell engole antes de chegar no Claude Code.
+const connectCmd = windows
+  ? `claude mcp add creatoronai -e ELECTRON_RUN_AS_NODE=1 -s user "${process.execPath}" "${join(here, "espera.cjs")}"`
+  : `claude mcp add creatoronai -- ${app.isPackaged ? `"${join(dirname(process.execPath), "CreatorOnAI")}"` : `"${process.execPath}" "${join(here, "main.js")}"`}`;
 
 // Ajustes da janela num arquivo, porque o processo principal também precisa de alguns (abrir sozinho, pasta de exportação).
 const prefsPath = join(app.getPath("userData"), "ajustes.json");
@@ -142,7 +154,9 @@ function makeWindow(mode: "viewer" | "render", show: boolean): BrowserWindow {
     show: show && process.env.CREATORONAI_VIEWER_HIDDEN !== "1",
     title: "CreatorOnAI",
     backgroundColor: "#16181c",
-    titleBarStyle: "hiddenInset",
+    titleBarStyle: windows ? "hidden" : "hiddenInset",
+    // Os botões de minimizar e fechar do Windows, na cor e na altura da barra de cima (app.css).
+    ...(windows ? { titleBarOverlay: { color: "#111113", symbolColor: "#a6a6ad", height: 43 } } : {}),
     icon: join(staticDir, "icon.png"),
     // Só no medidor: faz a janela que nunca abriu se comportar como a escondida de verdade.
     paintWhenInitiallyHidden: process.env.CREATORONAI_ESCONDIDA !== "1" || mode === "render",
@@ -428,8 +442,10 @@ function pushProject() {
   send("project", { ...st, recent: recentProjects, recovery: pendingRecovery() });
   if (viewer && !viewer.isDestroyed()) {
     viewer.setTitle(`${st.name} — CreatorOnAI`);
-    viewer.setDocumentEdited(st.dirty);
-    viewer.setRepresentedFilename(st.path ?? "");
+    if (!windows) {
+      viewer.setDocumentEdited(st.dirty);
+      viewer.setRepresentedFilename(st.path ?? "");
+    }
   }
 }
 onProjectStatus(pushProject);
@@ -626,6 +642,16 @@ function openSettings() {
   }
 }
 
+const macApp: Electron.MenuItemConstructorOptions[] = [
+  { role: "services", label: "Serviços" },
+  { type: "separator" },
+  { role: "hide", label: "Ocultar CreatorOnAI" },
+  { role: "hideOthers", label: "Ocultar outros" },
+  { role: "unhide", label: "Mostrar tudo" },
+  { type: "separator" },
+];
+
+// No Windows este menu não aparece (a janela tem o dela), mas os atalhos dele valem.
 function buildMenu() {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
@@ -636,12 +662,7 @@ function buildMenu() {
           { type: "separator" },
           { label: "Ajustes…", accelerator: "CommandOrControl+,", click: openSettings },
           { type: "separator" },
-          { role: "services", label: "Serviços" },
-          { type: "separator" },
-          { role: "hide", label: "Ocultar CreatorOnAI" },
-          { role: "hideOthers", label: "Ocultar outros" },
-          { role: "unhide", label: "Mostrar tudo" },
-          { type: "separator" },
+          ...(windows ? [] : macApp),
           { role: "quit", label: "Encerrar CreatorOnAI" },
         ],
       },
@@ -680,10 +701,9 @@ function buildMenu() {
         label: "Janela",
         submenu: [
           { role: "minimize", label: "Minimizar" },
-          { role: "zoom", label: "Zoom" },
+          ...(windows ? [] : [{ role: "zoom", label: "Zoom" } as const]),
           { role: "close", label: "Fechar" },
-          { type: "separator" },
-          { role: "front", label: "Trazer tudo pra frente" },
+          ...(windows ? [] : [{ type: "separator" } as const, { role: "front", label: "Trazer tudo pra frente" } as const]),
         ],
       },
     ]),
@@ -727,8 +747,8 @@ app.on("will-quit", () => {
   if (!projectStatus().dirty) rmSync(recoveryFile, { force: true });
 });
 
-// Duplo clique num .creator no Finder.
-let pendingOpen: string | null = null;
+// Duplo clique num .creator: no Mac vem num aviso; no Windows, na linha de comando.
+let pendingOpen: string | null = (windows && process.argv.slice(1).find((a) => a.toLowerCase().endsWith(`.${EXTENSION}`))) || null;
 app.on("open-file", (e, path) => {
   e.preventDefault();
   if (app.isReady()) openPath(path);
@@ -753,9 +773,10 @@ app.whenReady().then(async () => {
     else if (last && existsSync(last)) openPath(last);
     return;
   }
-  const transport = openSession();
+  const { transport, input } = openSession();
   transport.onclose = () => app.quit();
-  process.stdin.on("end", () => app.quit());
+  input.on("end", () => app.quit());
+  if (bridge) input.on("close", () => app.quit());
   toolbox.server.server.oninitialized = () => {
     clientName = toolbox.server.server.getClientVersion()?.name ?? "IA";
     pushStatus();
