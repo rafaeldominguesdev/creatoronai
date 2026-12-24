@@ -1,3 +1,4 @@
+import { keys } from "./keys.js";
 import * as THREE from "three";
 import { icon } from "./icons.js";
 
@@ -34,7 +35,7 @@ export function createPainter(ctx: Ctx) {
     `<label class="paint-size">Tamanho<input type="range" id="paint-size" min="5" max="90" value="${px}"></label><span class="fsep"></span>` +
     `<button id="paint-soft" aria-pressed="false" title="A tinta some aos poucos na borda">Borda macia</button>` +
     `<button id="paint-erase" aria-pressed="false" title="Tira a tinta e mostra o que estava embaixo">Apagar tinta</button>` +
-    `<button id="paint-undo" title="Desfazer (⌘Z)">${icon("undo")}Desfazer</button><span class="fsep"></span>` +
+    `<button id="paint-undo" title="Desfazer (${keys("⌘Z")})">${icon("undo")}Desfazer</button><span class="fsep"></span>` +
     `<button id="paint-done" title="Parar de pintar (Esc)">Pronto</button></div>`;
   const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 

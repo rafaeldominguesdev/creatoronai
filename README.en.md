@@ -12,7 +12,7 @@
 
 You ask "make a low-poly sword for my game". Claude builds the parts, takes pictures to check its work, fixes what went wrong and hands you a `.glb` for Godot and Unity. Meanwhile, a Blender-style window shows everything live, and you can model by hand alongside it.
 
-**Electron** &nbsp; · &nbsp; **three.js** &nbsp; · &nbsp; **TypeScript** &nbsp; · &nbsp; **MCP** &nbsp; · &nbsp; **glTF / .glb** &nbsp; · &nbsp; **macOS**
+**Electron** &nbsp; · &nbsp; **three.js** &nbsp; · &nbsp; **TypeScript** &nbsp; · &nbsp; **MCP** &nbsp; · &nbsp; **glTF / .glb** &nbsp; · &nbsp; **macOS and Windows**
 
 [About](#about) · [Example](#example-ice-sword) · [Getting started](#getting-started) · [Tools](#tools-claude-gets) · [Shortcuts](#shortcuts) · [Tests](#tests)
 
@@ -111,7 +111,7 @@ The request was "make an ice sword with Game of Thrones style 3D details", follo
 
 ## Getting started
 
-You need a **Mac with Apple Silicon** and **Claude Code**. Building from source also needs **Node.js 22 or newer**.
+You need **Claude Code** and a **Mac with Apple Silicon** or a PC with **Windows 10 or 11** (64-bit). Building from source also needs **Node.js 22 or newer**.
 
 ### Download the app
 
@@ -123,6 +123,15 @@ You need a **Mac with Apple Silicon** and **Claude Code**. Building from source 
    ```
 4. In a new Claude Code session, ask for a model. The window opens when it starts modeling.
 
+### Windows download
+
+1. Download the `.exe` from the [latest release](https://github.com/rafaeldominguesdev/creatoronai/releases/latest) and open it. It has no paid signature, so Windows warns you the first time: click **More info**, then **Run anyway**. No administrator password needed.
+2. Open **CreatorOnAI**, click **Sem IA** in the top corner, then **Copiar comando** (copy command), and paste it in a terminal. It looks like this, with your own path:
+   ```powershell
+   claude mcp add creatoronai -e ELECTRON_RUN_AS_NODE=1 -s user "C:\Users\YOU\AppData\Local\Programs\CreatorOnAI\CreatorOnAI.exe" "C:\Users\YOU\AppData\Local\Programs\CreatorOnAI\resources\app.asar\dist\espera.cjs"
+   ```
+3. In a new Claude Code session, ask for a model. The window opens when it starts modeling.
+
 ### Build from source
 
 1. Clone the repository and install the dependencies:
@@ -133,7 +142,7 @@ You need a **Mac with Apple Silicon** and **Claude Code**. Building from source 
    ```sh
    npm run package
    ```
-   It ends up in `release/CreatorOnAI-darwin-arm64/CreatorOnAI.app`. You can drag it to the Applications folder.
+   It ends up in `release/CreatorOnAI-darwin-arm64/CreatorOnAI.app`. You can drag it to the Applications folder. For Windows, use `npm run package:win`, on Mac or Windows; the installer needs [NSIS](https://nsis.sourceforge.io) (`brew install makensis`).
 3. Connect it to Claude Code:
    ```sh
    claude mcp add creatoronai -- "$PWD/release/CreatorOnAI-darwin-arm64/CreatorOnAI.app/Contents/MacOS/CreatorOnAI"

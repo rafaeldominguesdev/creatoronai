@@ -25,3 +25,58 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+
+  instalador:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run package:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador-windows
+          path: release/*-windows-x64.exe
+          if-no-files-found: error
+
+  # Instala num Windows de verdade, testa o app instalado e desinstala.
+  windows:
+    needs: instalador
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: ["1/3", "2/3", "3/3"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: instalador-windows
+          path: release
+      - name: Instalar
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem release/*-windows-x64.exe
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\CreatorOnAI\CreatorOnAI.exe"
+          if (!(Test-Path $app)) { throw "não instalou" }
+          "CREATORONAI_BIN=$app" >> $env:GITHUB_ENV
+      - run: node test/run.mjs
+        env:
+          PARTE: ${{ matrix.parte }}
+      - name: Desinstalar
+        shell: pwsh
+        run: |
+          Start-Process "$env:LOCALAPPDATA\Programs\CreatorOnAI\Desinstalar.exe" -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path $env:CREATORONAI_BIN); $i++) { Start-Sleep 1 }
+          if (Test-Path $env:CREATORONAI_BIN) { throw "sobrou arquivo" }

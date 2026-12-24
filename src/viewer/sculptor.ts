@@ -1,3 +1,4 @@
+import { keys } from "./keys.js";
 import * as THREE from "three";
 import { round5, SculptMesh, Stroke, type Brush, type SculptStroke } from "../sculpt.js";
 import { icon } from "./icons.js";
@@ -61,7 +62,7 @@ export function createSculptor(ctx: Ctx) {
     `<button id="sculpt-invert" title="Afunda em vez de levantar (ou segure Ctrl)">Ao contrário</button><span class="fsep"></span>` +
     `<span class="sculpt-label">Espelho</span>${["x", "y", "z"].map(axis).join("")}<span class="fsep"></span>` +
     `<button id="sculpt-more" title="Divide cada triângulo em quatro pra caber mais detalhe">${icon("subdivide")}Mais detalhe</button>` +
-    `<button id="sculpt-undo" title="Desfazer (⌘Z)">${icon("undo")}Desfazer</button>` +
+    `<button id="sculpt-undo" title="Desfazer (${keys("⌘Z")})">${icon("undo")}Desfazer</button>` +
     `<button id="sculpt-done" title="Parar de esculpir (Esc)">Pronto</button></div>`;
   const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 

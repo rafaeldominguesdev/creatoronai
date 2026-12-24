@@ -21,7 +21,7 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - Não é gerador "texto → modelo" de um clique: a IA modela passo a passo, como um artista
 
 ## Restrições
-- Plataforma: só Mac por enquanto
+- Plataforma: Mac (Apple Silicon) e Windows 10/11 de 64 bits
 - Conexão com a IA: servidor MCP
 - Stack: TypeScript + three.js, janela em Electron (proposta: three.js já exporta .glb com esqueleto e animação, e você já usa Electron no Blackbox); o próprio app Electron é o servidor MCP
 - Pasta: ~/Projetos/CreatorOnAI
@@ -79,11 +79,12 @@ CreatorOnAI deixa o Claude Code da pessoa fazer qualquer coisa em 3D sozinho, de
 - 2026-12-22 — rumo: o poder do Blender pra fazer jogo, leve e focado na IA; o que é de cinema e edição de vídeo fica fora (proposta aceita) — pedido do usuário
 - 2026-12-22 — todo formato sai do .glb pronto: o que vale pra ele vale pra todos
 - 2026-12-22 — erro interno vai pro erros.log, nunca pra uma janela de erro na tela — pedido do usuário
+- 2026-12-23 — versão pro Windows, com o mesmo código; lá a espera leve abre o app ao lado e serve de ponte, porque o Electron não lê a entrada padrão no Windows — pedido do usuário
 
 ## Depois (backlog fora do v1)
 - Material inteligente em várias peças de uma vez, com variação entre elas
 - Aviso de peças atravessadas, foto de perto com o entorno (faltas apontadas no teste real)
 - Testar os .glb na Unity (com o pacote glTFast)
 - Testar os outros formatos na Unity, Unreal, Maya e iPhone
-- Windows e Linux
+- Linux
 - Diminuir o app (257 MB, quase tudo é o Chromium do Electron)

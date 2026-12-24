@@ -1,3 +1,4 @@
+import { keys } from "./keys.js";
 import * as THREE from "three";
 import type { FitCase } from "../fit-types.js";
 import { icon } from "./icons.js";
@@ -91,7 +92,7 @@ export function createFitPanel(h: FitHooks) {
       head +
       `<div class="sp-body">${choose}` +
       (n
-        ? `<p class="note">${n === 1 ? "Achei 1 caso." : `Achei ${n} casos, do pior pro menor.`} Clique pra ver na tela.</p><ol class="wp-fixes fp-list">${data.cases.map(item).join("")}</ol><p class="note">⌘Z desfaz.</p>`
+        ? `<p class="note">${n === 1 ? "Achei 1 caso." : `Achei ${n} casos, do pior pro menor.`} Clique pra ver na tela.</p><ol class="wp-fixes fp-list">${data.cases.map(item).join("")}</ol><p class="note">${keys("⌘Z")} desfaz.</p>`
         : `<p class="fp-good">${icon("check", 16)}<span>Tudo no lugar.</span></p><p class="note">${group ? `Conferi as peças de ${esc(group)} entre si.` : clip ? "Nenhuma parte atravessa outra nesta animação." : "Nenhuma peça atravessa outra, ficou no ar ou afundou no chão."}</p>`) +
       (!group && !clip && inside.length && !offer ? `<p class="note">Peças do mesmo grupo não contam. Pra conferir por dentro, escolha o grupo na lista da cena.</p>` : "") +
       `</div>`;

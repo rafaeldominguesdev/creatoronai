@@ -3,7 +3,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import validator from "gltf-validator";
 import * as THREE from "three";
@@ -11,16 +11,22 @@ import * as THREE from "three";
 // Pasta de dados própria: os testes não podem mexer nos recentes nem na cópia automática de quem usa o app.
 process.env.CREATORONAI_USER_DATA ??= mkdtempSync(join(tmpdir(), "creatoronai-teste-"));
 
+// O executável: o do app empacotado (CREATORONAI_BIN) ou o Electron de desenvolvimento.
+const bin = process.env.CREATORONAI_BIN;
+const windows = process.platform === "win32";
+export const electron = bin ?? resolve(windows ? "node_modules/electron/dist/electron.exe" : "node_modules/electron/dist/Electron.app/Contents/MacOS/Electron");
+// A espera leve, que no Windows o Claude Code chama direto.
+export const waiter = [bin && windows ? join(dirname(bin), "resources/app.asar/dist/espera.cjs") : resolve("dist/espera.cjs")];
+
 // Sobe o app como o Claude Code sobe, só que sem mostrar a janela.
 // CREATORONAI_BIN aponta pro app empacotado; sem ela, usa o código de desenvolvimento.
 export async function connect() {
   const client = new Client({ name: "teste", version: "0.0.0" });
-  const bin = process.env.CREATORONAI_BIN;
   await client.connect(
     new StdioClientTransport({
-      command: bin ?? "node_modules/.bin/electron",
-      args: bin ? [] : ["dist/main.js"],
-      env: { ...(process.env as Record<string, string>), CREATORONAI_HEADLESS: "1" },
+      command: electron,
+      args: windows ? waiter : bin ? [] : ["dist/main.js"],
+      env: { ...(process.env as Record<string, string>), CREATORONAI_HEADLESS: "1", ...(windows ? { ELECTRON_RUN_AS_NODE: "1" } : {}) },
       stderr: "ignore",
     }),
   );

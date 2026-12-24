@@ -1,3 +1,4 @@
+import { fileName, keys, mac } from "./keys.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
@@ -111,6 +112,13 @@ function kindOf(o: THREE.Object3D): { label: string; icon: string } {
 
 export function startEditor() {
   fillIcons();
+  if (!mac) {
+    document.documentElement.classList.add("win");
+    // Os atalhos escritos direto na página.
+    for (const el of document.querySelectorAll<HTMLElement>("[data-tip]")) el.dataset.tip = keys(el.dataset.tip!);
+    for (const el of document.querySelectorAll<HTMLElement>("[title]")) el.title = keys(el.title);
+    for (const el of document.querySelectorAll("kbd")) el.textContent = keys(el.textContent!);
+  }
 
   // Área 3D
   const host = $("canvas-host");
@@ -301,7 +309,7 @@ export function startEditor() {
   let toastTimer = 0;
   function toast(text: string, err = false) {
     const el = $("toast");
-    el.textContent = text;
+    el.textContent = keys(text);
     el.classList.toggle("err", err);
     el.hidden = false;
     clearTimeout(toastTimer);
@@ -821,7 +829,7 @@ export function startEditor() {
     }
     const row = t.closest<HTMLElement>(".row");
     if (!row || cut.pick(row.dataset.name!)) return;
-    if (e.shiftKey || e.metaKey || adding) toggleIn(row.dataset.name!);
+    if (e.shiftKey || e.metaKey || e.ctrlKey || adding) toggleIn(row.dataset.name!);
     else select(row.dataset.name!);
   });
   $("outliner").addEventListener("dblclick", (e) => {
@@ -1019,7 +1027,7 @@ export function startEditor() {
         .join("")}</select></div></div>`,
     );
     parts.push(
-      `<div class="actions"><button class="btn" id="p-dup">${icon("copy", 14)}Duplicar<kbd>⇧D</kbd></button><button class="btn danger" id="p-del">${icon("trash", 14)}Apagar<kbd>X</kbd></button></div></div>`,
+      `<div class="actions"><button class="btn" id="p-dup">${icon("copy", 14)}Duplicar<kbd>${keys("⇧D")}</kbd></button><button class="btn danger" id="p-del">${icon("trash", 14)}Apagar<kbd>X</kbd></button></div></div>`,
     );
     body.innerHTML = parts.join("");
     renderPtabs();
@@ -1209,9 +1217,9 @@ export function startEditor() {
       `<dt>Vértices</dt><dd>${verts.toLocaleString("pt-BR")}</dd><dt>Tamanho (${prefs.unit})</dt><dd>${size}</dd></dl>` +
       nightBox(isNight()) +
       `<div class="sec-title">Atalhos</div><div class="shortcuts">` +
-      `<kbd>⇧A</kbd><span>Adicionar</span><kbd>Tab</kbd><span>Modo de edição</span><kbd>G R S</kbd><span>Mover, girar, escalar</span><kbd>⇧D</kbd><span>Duplicar</span>` +
+      `<kbd>${keys("⇧A")}</kbd><span>Adicionar</span><kbd>Tab</kbd><span>Modo de edição</span><kbd>G R S</kbd><span>Mover, girar, escalar</span><kbd>${keys("⇧D")}</kbd><span>Duplicar</span>` +
       `<kbd>X</kbd><span>Apagar</span><kbd>F</kbd><span>Enquadrar</span><kbd>1 3 7 0</kbd><span>Frente, lado, cima, diagonal</span>` +
-      `<kbd>⌘Z</kbd><span>Desfazer</span><kbd>Espaço</kbd><span>Tocar animação</span></div></div>`
+      `<kbd>${keys("⌘Z")}</kbd><span>Desfazer</span><kbd>Espaço</kbd><span>Tocar animação</span></div></div>`
     );
   }
 
@@ -1646,7 +1654,7 @@ export function startEditor() {
       return [
       { label: "Novo projeto", key: "⌘N", icon: "file", run: () => void projectCmd("new") },
       { label: "Abrir…", key: "⌘O", run: () => void projectCmd("open") },
-      ...project.recent.slice(0, 5).map((p) => ({ label: `  ${p.split("/").pop()}`, run: () => void projectCmd("open-path", p) })),
+      ...project.recent.slice(0, 5).map((p) => ({ label: `  ${fileName(p)}`, run: () => void projectCmd("open-path", p) })),
       { sep: true },
       { label: "Salvar", key: "⌘S", run: () => void projectCmd("save") },
       { label: "Salvar como…", key: "⇧⌘S", run: () => void projectCmd("save-as") },
@@ -1747,7 +1755,7 @@ export function startEditor() {
         if (it.sep) return `<div class="msep"></div>`;
         const on = it.checked?.();
         const lead = it.checked ? `<span class="chk">${on ? icon("check", 14) : ""}</span>` : `<span class="ic">${it.icon ? icon(it.icon, 15) : ""}</span>`;
-        return `<button role="menuitem" data-i="${i}" ${it.enabled && !it.enabled() ? "disabled" : ""}>${lead}${it.label}${it.key ? `<kbd>${it.key}</kbd>` : ""}</button>`;
+        return `<button role="menuitem" data-i="${i}" ${it.enabled && !it.enabled() ? "disabled" : ""}>${lead}${it.label}${it.key ? `<kbd>${keys(it.key)}</kbd>` : ""}</button>`;
       })
       .join("");
     barPop.hidden = false;
@@ -1827,14 +1835,14 @@ export function startEditor() {
   // "delete_object caixa" vira "apagou caixa".
   const plain = (summary: string) => {
     const [tool, ...rest] = summary.split(" ");
-    return [toolNames[tool] ?? tool, rest.join(" ").split("/").pop()].filter(Boolean).join(" ");
+    return [toolNames[tool] ?? tool, fileName(rest.join(" "))].filter(Boolean).join(" ");
   };
   function renderHistory() {
     $<HTMLButtonElement>("btn-undo").disabled = !history.undo;
     $<HTMLButtonElement>("btn-redo").disabled = !history.redo;
-    $("btn-undo").dataset.tip = history.undo ? `Desfazer: ${plain(history.undo)} (⌘Z)` : "Nada pra desfazer";
-    $("btn-redo").dataset.tip = history.redo ? `Refazer: ${plain(history.redo)} (⇧⌘Z)` : "Nada pra refazer";
-    $("st-undo").textContent = history.undo ? `⌘Z desfaz: ${plain(history.undo)}` : "";
+    $("btn-undo").dataset.tip = history.undo ? `Desfazer: ${plain(history.undo)} (${keys("⌘Z")})` : "Nada pra desfazer";
+    $("btn-redo").dataset.tip = history.redo ? `Refazer: ${plain(history.redo)} (${keys("⇧⌘Z")})` : "Nada pra refazer";
+    $("st-undo").textContent = history.undo ? `${keys("⌘Z")} desfaz: ${plain(history.undo)}` : "";
   }
   $("btn-undo").addEventListener("click", () => void run("undo"));
   $("btn-redo").addEventListener("click", () => void run("redo"));
@@ -1856,7 +1864,7 @@ export function startEditor() {
     info.hidden = !p.recovery;
     if (p.recovery) {
       const when = new Date(p.recovery.savedAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
-      info.textContent = `${p.recovery.pieces} ${p.recovery.pieces === 1 ? "peça" : "peças"}, de ${when}${p.recovery.project ? ` (${p.recovery.project.split("/").pop()})` : ""}`;
+      info.textContent = `${p.recovery.pieces} ${p.recovery.pieces === 1 ? "peça" : "peças"}, de ${when}${p.recovery.project ? ` (${fileName(p.recovery.project)})` : ""}`;
     }
   });
   $("btn-settings").addEventListener("click", openSettings);
@@ -2277,7 +2285,7 @@ export function startEditor() {
   function describe(a: Activity) {
     const verb = toolNames[a.tool] ?? a.tool;
     const target = a.summary.slice(a.tool.length).trim();
-    return `${verb}${target ? ` <code>${esc(target.split("/").pop()!)}</code>` : ""}`;
+    return `${verb}${target ? ` <code>${esc(fileName(target))}</code>` : ""}`;
   }
   window.creator.onActivity((a) => {
     entries++;
@@ -2329,10 +2337,10 @@ export function startEditor() {
     status = s;
     renderConn();
     $("conn-pop").innerHTML = s.standalone
-      ? `<h3>Ligar no Claude Code</h3><p>Com isso o Claude modela junto com você, nesta mesma cena. Rode no terminal:</p><code>claude mcp add creatoronai -- ${esc(s.connectCmd)}</code><button class="btn primary" id="copy-cmd">${icon("copy", 14)}Copiar comando</button>`
+      ? `<h3>Ligar no Claude Code</h3><p>Com isso o Claude modela junto com você, nesta mesma cena. Rode no terminal:</p><code>${esc(s.connectCmd)}</code><button class="btn primary" id="copy-cmd">${icon("copy", 14)}Copiar comando</button>`
       : `<h3>${esc(clientLabel(s.client))} conectado</h3><p>Tudo que você faz aqui, ele também consegue fazer, e vice-versa. As ações dele aparecem na aba Atividade.</p>`;
     document.getElementById("copy-cmd")?.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(`claude mcp add creatoronai -- ${s.connectCmd}`);
+      await navigator.clipboard.writeText(s.connectCmd);
       toast("Comando copiado");
     });
   });

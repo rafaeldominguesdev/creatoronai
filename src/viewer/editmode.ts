@@ -1,3 +1,4 @@
+import { keys } from "./keys.js";
 import * as THREE from "three";
 import type { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -806,8 +807,8 @@ export function createEditMode(ctx: EditCtx) {
     const lenField = (id: string, key: string, label: string, value: number, step: number, min: number) =>
       field(id, label + unitTag(key), shown(key, value), shown(key, step), shown(key, min));
     const opRow = (fieldHtml: string, id: string, ic: string, label: string, k: string) =>
-      `<div class="op"><div class="fields">${fieldHtml}</div><button class="btn" id="${id}">${icon(ic, 14)}${label}<kbd>${k}</kbd></button></div>`;
-    const btn = (id: string, ic: string, label: string, k = "", cls = "") => `<button class="btn ${cls}" id="${id}">${icon(ic, 14)}${label}${k ? `<kbd>${k}</kbd>` : ""}</button>`;
+      `<div class="op"><div class="fields">${fieldHtml}</div><button class="btn" id="${id}">${icon(ic, 14)}${label}<kbd>${keys(k)}</kbd></button></div>`;
+    const btn = (id: string, ic: string, label: string, k = "", cls = "") => `<button class="btn ${cls}" id="${id}">${icon(ic, 14)}${label}${k ? `<kbd>${keys(k)}</kbd>` : ""}</button>`;
     return (
       `<div data-ptab="mesh"><div class="sec"><div class="sec-title">Modo de edição</div>` +
       `<div class="emodes" role="radiogroup" aria-label="Selecionar por">${modes

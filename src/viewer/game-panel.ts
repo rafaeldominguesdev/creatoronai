@@ -1,3 +1,4 @@
+import { keys } from "./keys.js";
 import * as THREE from "three";
 import { collisionLabels, collisionOf, collisionShapes } from "../collision.js";
 import { lodOf, lodOwners, MAX_LEVELS, previewLevel } from "../lod.js";
@@ -62,7 +63,7 @@ export function createGamePanel(h: GameHooks) {
       `<dl class="wp-list"><dt>Triângulos</dt><dd>${n(w.triangles)}</dd><dt>Vezes que o jogo desenha</dt><dd>${n(w.draws)}</dd><dt>Materiais</dt><dd>${n(w.materials)}</dd><dt>Imagens na placa de vídeo</dt><dd>${n(w.textures.mb)} MB</dd><dt>Arquivo .glb</dt><dd>uns ${n(w.fileMB)} MB</dd></dl>` +
       `<div class="sp-title">Mais pesadas</div><div class="wp-heavy">${w.heaviest.map((p) => `<button data-look="${esc(p.name)}" title="Mostrar na tela"><span>${esc(p.name)}</span><i style="width:${Math.max(2, p.share * 100)}%"></i><small>${n(p.triangles)}</small></button>`).join("")}</div>` +
       `<div class="sp-title">${w.fixes.length ? "Como consertar" : "Nada pra consertar"}</div>` +
-      (w.fixes.length ? `<ol class="wp-fixes">${w.fixes.map(fix).join("")}</ol><p class="note">O primeiro é o que mais ajuda. ⌘Z desfaz.</p>` : `<p class="note">Do jeito que está, roda bem ${device === "mobile" ? "no celular" : "no PC"}.</p>`) +
+      (w.fixes.length ? `<ol class="wp-fixes">${w.fixes.map(fix).join("")}</ol><p class="note">O primeiro é o que mais ajuda. ${keys("⌘Z")} desfaz.</p>` : `<p class="note">Do jeito que está, roda bem ${device === "mobile" ? "no celular" : "no PC"}.</p>`) +
       `</div>`;
   }
 

@@ -30,7 +30,7 @@ export function wireText(o: THREE.Object3D, run: (tool: string, args: Record<str
   area?.addEventListener("keydown", (e) => {
     e.stopPropagation();
     if (e.key === "Escape") area.value = s.text;
-    if (e.key === "Escape" || (e.key === "Enter" && e.metaKey)) area.blur();
+    if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) area.blur();
   });
   document.getElementById("tx-weight")?.addEventListener("change", (e) => void set({ weight: (e.target as HTMLSelectElement).value as TextSpec["weight"] }));
   document.getElementById("tx-align")?.addEventListener("change", (e) => void set({ align: (e.target as HTMLSelectElement).value as TextSpec["align"] }));

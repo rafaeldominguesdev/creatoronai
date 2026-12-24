@@ -66,7 +66,7 @@ export async function checkExport(work: Work, path: string, want: Facts): Promis
 }
 
 export async function checkOne(work: Work, path: string, views?: string[]): Promise<{ text: string; photos: string[] }> {
-  if (!isAbsolute(path)) throw new Error("Use o caminho completo do arquivo (começando com /)");
+  if (!isAbsolute(path)) throw new Error("Use o caminho completo do arquivo");
   const kind = extname(path).slice(1).toLowerCase();
   if (!checkable.includes(kind)) throw new Error(`Só sei conferir ${checkable.map((k) => `.${k}`).join(", ")}`);
   const info = await stat(path).catch(() => null);
