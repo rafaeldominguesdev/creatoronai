@@ -6,7 +6,10 @@ const suites = ["ui", "smart", "project", "prefabs", "scatter", "lights", "chara
 const onlyMac = ["textures", "smart", "espera"];
 // Nomes na linha de comando rodam só esses conjuntos.
 const asked = process.argv.slice(2);
-const chosen = asked.length ? asked : suites.filter((s) => process.platform !== "win32" || !onlyMac.includes(s));
+const all = asked.length ? asked : suites.filter((s) => process.platform !== "win32" || !onlyMac.includes(s));
+// PARTE=2/3 roda só a segunda de três partes: no GitHub elas rodam em máquinas separadas.
+const [part, parts] = (process.env.PARTE ?? "1/1").split("/").map(Number);
+const chosen = all.filter((_, i) => i % parts === part - 1);
 let failed = 0;
 
 function run(name) {
