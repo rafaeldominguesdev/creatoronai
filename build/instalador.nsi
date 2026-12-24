@@ -49,7 +49,7 @@ Section
   RMDir /r "$INSTDIR\resources"
   RMDir /r "$INSTDIR\locales"
   SetOutPath "$INSTDIR"
-  File /r "${ORIGEM}/*"
+  File /r "${ORIGEM}"
   WriteUninstaller "$INSTDIR\Desinstalar.exe"
   CreateShortcut "$SMPROGRAMS\CreatorOnAI.lnk" "$INSTDIR\CreatorOnAI.exe"
 

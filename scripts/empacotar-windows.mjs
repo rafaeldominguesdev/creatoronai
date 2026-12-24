@@ -28,6 +28,6 @@ const nsis = [process.env.MAKENSIS, "C:\\Program Files (x86)\\NSIS\\makensis.exe
 if (!nsis) {
   console.log(`App em ${dir}. Sem o makensis (NSIS) instalado, o instalador não foi gerado.`);
 } else {
-  execFileSync(nsis, ["-V2", "-INPUTCHARSET", "UTF8", `-DVERSAO=${version}`, `-DORIGEM=${join(process.cwd(), dir)}`, `-DSAIDA=${join(process.cwd(), "release", `CreatorOnAI-${version}-windows-x64.exe`)}`, "build/instalador.nsi"], { stdio: "inherit" });
+  execFileSync(nsis, ["-V2", "-INPUTCHARSET", "UTF8", `-DVERSAO=${version}`, `-DORIGEM=${join(process.cwd(), dir, "*")}`, `-DSAIDA=${join(process.cwd(), "release", `CreatorOnAI-${version}-windows-x64.exe`)}`, "build/instalador.nsi"], { stdio: "inherit" });
   console.log(`Instalador em release/CreatorOnAI-${version}-windows-x64.exe`);
 }
