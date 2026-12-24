@@ -9,7 +9,8 @@
     "start": "electron dist/main.js",
     "dev": "npm run build && electron dist/main.js",
     "test:godot": "sh test/godot.sh",
-    "package": "npm run build && electron-packager . CreatorOnAI --platform=darwin --arch=arm64 --out=release --overwrite --icon=build/icon.icns --app-copyright='Copyright (c) 2026 Rafael Domingues. Licença MIT.' --app-bundle-id=dev.creatoronai.app --extend-info=build/documento.plist --prune=false --ignore='^/(\\.claude|\\.github|imagens|exemplos|node_modules|src|test|out|release|tsconfig.*|scripts|build/icon.iconset|build/lancador.c|build/documento.plist|\\.mcp\\.json|NORTE\\.md|README\\.en\\.md|CONTRIBUTING\\.md|SECURITY\\.md|CHANGELOG\\.md)' && node scripts/empacotar.mjs",
+    "package": "npm run build && electron-packager . CreatorOnAI --platform=darwin --arch=arm64 --out=release --overwrite --icon=build/icon.icns --app-copyright='Copyright (c) 2026 Rafael Domingues. Licença MIT.' --app-bundle-id=dev.creatoronai.app --extend-info=build/documento.plist --prune=false --ignore='^/(\\.claude|\\.github|imagens|exemplos|node_modules|src|test|out|release|tsconfig.*|scripts|build/icon.iconset|build/lancador.c|build/documento.plist|build/icon.ico|build/instalador.nsi|\\.mcp\\.json|NORTE\\.md|README\\.en\\.md|CONTRIBUTING\\.md|SECURITY\\.md|CHANGELOG\\.md)' && node scripts/empacotar.mjs",
+    "package:win": "npm run build && node scripts/empacotar-windows.mjs",
     "test:app": "CREATORONAI_BIN=release/CreatorOnAI-darwin-arm64/CreatorOnAI.app/Contents/MacOS/CreatorOnAI node test/run.mjs",
     "icon": "electron scripts/make-icon.mjs"
   },
