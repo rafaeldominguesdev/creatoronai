@@ -70,7 +70,7 @@ export function projectData(raw = false) {
 
 export async function saveProject(path?: string): Promise<{ path: string; bytes: number }> {
   const target = path ? normalize(path) : current;
-  if (!target) throw new Error("O projeto ainda não tem arquivo: passe o caminho (ex.: /Users/voce/Documentos/espada.creator)");
+  if (!target) throw new Error("O projeto ainda não tem arquivo: passe o caminho completo, terminando em .creator");
   const [at, which] = [changes, opened];
   const bytes = await writeProject(target, projectData(true));
   // Outro projeto foi aberto enquanto este era gravado: o arquivo está certo, mas já não é o atual.

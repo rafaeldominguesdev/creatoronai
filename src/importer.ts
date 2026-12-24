@@ -126,7 +126,7 @@ class Counter {
 }
 
 export async function importModel(opts: ImportOptions): Promise<ImportResult> {
-  if (!isAbsolute(opts.path)) throw new Error("Use o caminho completo do arquivo (começando com /)");
+  if (!isAbsolute(opts.path)) throw new Error("Use o caminho completo do arquivo");
   const kind = extname(opts.path).toLowerCase();
   if (!importable.includes(kind.slice(1))) throw new Error(`Só dá pra trazer ${importable.map((k) => `.${k}`).join(", ").replace(/, (\.\w+)$/, " ou $1")} (este é "${kind || "sem extensão"}"). No Blender: Arquivo, Exportar, glTF 2.0.`);
   let bytes = await readChecked(opts.path);

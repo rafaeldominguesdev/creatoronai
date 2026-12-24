@@ -16,7 +16,7 @@ const WRAP = { repeat: THREE.RepeatWrapping, once: THREE.ClampToEdgeWrapping, mi
 export type Wrap = keyof typeof WRAP;
 
 export async function readImage(path: string): Promise<{ id: string; width: number; height: number; label: string }> {
-  const full = resolve(path.startsWith("~/") ? join(homedir(), path.slice(2)) : path);
+  const full = resolve(/^~[/\\]/.test(path) ? join(homedir(), path.slice(2)) : path);
   const info = await stat(full).catch(() => null);
   if (!info?.isFile()) throw new Error(`Não achei a imagem ${full}. Mande o caminho completo de um arquivo .png, .jpg ou .webp`);
   if (info.size > 80e6) throw new Error(`A imagem tem ${Math.round(info.size / 1e6)} MB; o limite é 80 MB`);
