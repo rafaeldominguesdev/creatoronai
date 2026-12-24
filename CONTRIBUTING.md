@@ -4,7 +4,7 @@ Issues e pull requests são bem-vindos, em português ou inglês. *(Issues and p
 
 ## Preparar o projeto
 
-Precisa de um Mac com Apple Silicon e Node.js 22 ou mais novo.
+Precisa de um Mac com Apple Silicon ou um PC com Windows, e Node.js 22 ou mais novo. No Windows, três conjuntos de teste que usam programas do Mac ficam de fora.
 
 ```sh
 npm install

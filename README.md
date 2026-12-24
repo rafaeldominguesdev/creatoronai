@@ -12,7 +12,7 @@
 
 Você pede "faz uma espada low-poly pro meu jogo". O Claude monta as peças, tira fotos pra conferir, corrige o que ficou errado e entrega um `.glb` que abre na Godot e na Unity. Enquanto isso, uma janela no estilo do Blender mostra tudo ao vivo, e você também pode modelar junto, na mão.
 
-**Electron** &nbsp; · &nbsp; **three.js** &nbsp; · &nbsp; **TypeScript** &nbsp; · &nbsp; **MCP** &nbsp; · &nbsp; **glTF / .glb** &nbsp; · &nbsp; **macOS**
+**Electron** &nbsp; · &nbsp; **three.js** &nbsp; · &nbsp; **TypeScript** &nbsp; · &nbsp; **MCP** &nbsp; · &nbsp; **glTF / .glb** &nbsp; · &nbsp; **macOS e Windows**
 
 [O projeto](#sobre-o-projeto) · [Exemplo](#exemplo-espada-de-gelo) · [Como executar](#como-executar) · [Ferramentas](#ferramentas-que-o-claude-ganha) · [Atalhos](#atalhos) · [Testes](#testes)
 
@@ -109,9 +109,9 @@ O pedido foi "faz uma espada de gelo, com detalhes 3D no estilo Game of Thrones"
 
 ## Como executar
 
-Precisa de um **Mac com Apple Silicon** e do **Claude Code**. Pra gerar do código, também do **Node.js 22 ou mais novo**.
+Precisa do **Claude Code** e de um **Mac com Apple Silicon** ou um PC com **Windows 10 ou 11** (64 bits). Pra gerar do código, também do **Node.js 22 ou mais novo**.
 
-### Baixar pronto
+### Baixar pronto no Mac
 
 1. Baixe o `.zip` da [última versão](https://github.com/rafaeldominguesdev/creatoronai/releases/latest), abra e arraste o **CreatorOnAI** pra pasta Aplicativos.
 2. Abra o app. Ele não tem assinatura paga da Apple, então o macOS bloqueia na primeira vez: vá em **Ajustes do Sistema > Privacidade e Segurança** e clique em **Abrir Mesmo Assim**.
@@ -120,6 +120,15 @@ Precisa de um **Mac com Apple Silicon** e do **Claude Code**. Pra gerar do códi
    claude mcp add creatoronai --scope user -- /Applications/CreatorOnAI.app/Contents/MacOS/CreatorOnAI
    ```
 4. Numa sessão nova do Claude Code, peça um modelo. A janela abre quando ele começa a modelar.
+
+### Baixar pronto no Windows
+
+1. Baixe o `.exe` da [última versão](https://github.com/rafaeldominguesdev/creatoronai/releases/latest) e abra. Ele não tem assinatura paga, então o Windows avisa na primeira vez: clique em **Mais informações** e em **Executar assim mesmo**. Não precisa de senha de administrador.
+2. Abra o **CreatorOnAI**, clique em **Sem IA**, no canto de cima, e em **Copiar comando**. Cole no terminal. É este, com o caminho do seu computador:
+   ```powershell
+   claude mcp add creatoronai -e ELECTRON_RUN_AS_NODE=1 -s user "C:\Users\VOCE\AppData\Local\Programs\CreatorOnAI\CreatorOnAI.exe" "C:\Users\VOCE\AppData\Local\Programs\CreatorOnAI\resources\app.asar\dist\espera.cjs"
+   ```
+3. Numa sessão nova do Claude Code, peça um modelo. A janela abre quando ele começa a modelar.
 
 ### Gerar do código
 
@@ -131,7 +140,7 @@ Precisa de um **Mac com Apple Silicon** e do **Claude Code**. Pra gerar do códi
    ```sh
    npm run package
    ```
-   Ele fica em `release/CreatorOnAI-darwin-arm64/CreatorOnAI.app`. Pode arrastar pra pasta Aplicativos.
+   Ele fica em `release/CreatorOnAI-darwin-arm64/CreatorOnAI.app`. Pode arrastar pra pasta Aplicativos. Pro Windows, é `npm run package:win`, que roda no Mac ou no Windows; o instalador precisa do [NSIS](https://nsis.sourceforge.io) (`brew install makensis`).
 3. Ligue no Claude Code:
    ```sh
    claude mcp add creatoronai -- "$PWD/release/CreatorOnAI-darwin-arm64/CreatorOnAI.app/Contents/MacOS/CreatorOnAI"

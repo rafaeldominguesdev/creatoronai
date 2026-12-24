@@ -2,6 +2,15 @@
 
 Segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Windows
+- Versão pra Windows 10 e 11 (64 bits), com instalador que não pede senha de administrador, atalho no menu Iniciar e duplo clique nos projetos `.creator`.
+- Os atalhos aparecem com os nomes do teclado do Windows (Ctrl, Shift, Del).
+
+### Janela
+- Em janela estreita, a barra de cima não empurra mais o painel da direita pra fora da tela.
+
 ## [1.2.0] - 2026-12-23
 
 Mesma qualidade na tela, gastando muito menos do computador.
