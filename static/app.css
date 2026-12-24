@@ -23,7 +23,7 @@
   --r-2: 6px;
   --r-3: 8px;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --mono: ui-monospace, "SF Mono", Menlo, "Cascadia Mono", Consolas, monospace;
   --top-h: 44px;
   --side-w: 312px;
   --status-h: 26px;
@@ -46,6 +46,9 @@ kbd { font: 10.5px var(--mono); color: var(--text-3); padding: 1px 5px; border: 
 
 /* Barra de cima */
 #top { display: flex; align-items: center; gap: 10px; padding: 0 10px 0 84px; background: var(--bg-1); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
+/* No Windows os botões da janela ficam na direita. */
+.win * { scrollbar-width: thin; scrollbar-color: var(--bg-4) transparent; }
+.win #top { padding: 0 148px 0 12px; }
 #top button, #top select { -webkit-app-region: no-drag; }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); margin-right: 8px; }
 .brand .mark { color: var(--accent); }
@@ -505,6 +508,9 @@ select.sel { height: 26px; border: 1px solid var(--line-strong); border-radius: 
 /* Janela estreita: os botões de conferir ficam só com o desenho, e o nome aparece ao passar o mouse. */
 #top .btn, .conn { white-space: nowrap; flex: none; }
 @media (max-width: 1320px) { #btn-optimize, #btn-weight, #btn-fit { font-size: 0; gap: 0; } }
+@media (max-width: 1520px) { .win :is(#btn-optimize, #btn-weight, #btn-fit) { font-size: 0; gap: 0; } }
+@media (max-width: 1200px) { #btn-export, #btn-settings { font-size: 0; gap: 0; } .brand > span { display: none; } }
+@media (max-width: 1300px) { .win :is(#btn-export, #btn-settings) { font-size: 0; gap: 0; } .win .brand > span { display: none; } }
 .fp-list li, .fp-list li:first-child { grid-template-columns: 1fr; gap: 6px; padding: 0; }
 .fp-list li:hover, .fp-list li.on { border-color: var(--line-strong); background: var(--bg-2); }
 .fp-list li.on { border-color: var(--accent-line); }

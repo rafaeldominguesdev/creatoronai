@@ -1,3 +1,4 @@
+import { fileName, keys } from "./keys.js";
 import { FIX, WRONG } from "../check.js";
 import { formats, type Format } from "../formats.js";
 import { icon } from "./icons.js";
@@ -22,7 +23,7 @@ export function exportMessage(text: string): { message: string; bad: boolean } {
   const warning = say(lines.find((l) => l.includes("Atenção:")));
   if (warning) return { message: `Arquivo conferido, com um porém: ${warning}`, bad: true };
   const one = /^Exportado: (.*?\.\w+) \(.*?\bConferido: (.+?m)(\. |$)/.exec(lines[0]);
-  const what = one ? `Arquivo conferido: ${one[1].split("/").pop()}, ${one[2]}` : `${lines[0].replace(/:$/, "")}. Todos conferidos`;
+  const what = one ? `Arquivo conferido: ${fileName(one[1])}, ${one[2]}` : `${lines[0].replace(/:$/, "")}. Todos conferidos`;
   const tip = say(lines.find((l) => l.includes("Dica:")));
   return { message: `${what}${tip ? `. Dica: ${tip}` : ""}`, bad: false };
 }
@@ -63,7 +64,7 @@ export function createExportMenu({ button, toast, picked }: Hooks) {
     pop.innerHTML =
       `<div class="grp">Pra onde vai?</div>` +
       (Object.keys(formats) as Format[])
-        .map((f) => `<button data-format="${f}"><span class="ic">${icon("download", 15)}</span><span class="two"><b>${formats[f].label}</b><small></small></span>${f === "glb" ? "<kbd>⌘E</kbd>" : ""}</button>`)
+        .map((f) => `<button data-format="${f}"><span class="ic">${icon("download", 15)}</span><span class="two"><b>${formats[f].label}</b><small></small></span>${f === "glb" ? `<kbd>${keys("⌘E")}</kbd>` : ""}</button>`)
         .join("") +
       `<div class="msep"></div>` +
       line("only", "Só o selecionado", names.length ? "" : "Selecione uma peça ou grupo primeiro", !names.length) +

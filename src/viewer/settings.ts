@@ -1,3 +1,4 @@
+import { keys, mac } from "./keys.js";
 import { redraw } from "./idle.js";
 import { setEditAccent } from "./editmode.js";
 import * as THREE from "three";
@@ -227,7 +228,7 @@ export function startSettings(h: SettingsHooks) {
       groups: [
         {
           rows: [
-            { key: "autoOpen", label: "Abrir a janela quando a IA começar a modelar", hint: "Desligado, o app trabalha escondido; clique no ícone do Dock pra ver a cena.", control: { kind: "toggle" } },
+            { key: "autoOpen", label: "Abrir a janela quando a IA começar a modelar", hint: mac ? "Desligado, o app trabalha escondido; clique no ícone do Dock pra ver a cena." : "Desligado, o app trabalha escondido.", control: { kind: "toggle" } },
           ],
         },
         {
@@ -380,7 +381,7 @@ export function startSettings(h: SettingsHooks) {
             {
               key: "dragStep",
               label: "Passo ao arrastar campos",
-              hint: "Arraste a letra do eixo num campo; segure ⇧ pra ir mais devagar.",
+              hint: keys("Arraste a letra do eixo num campo; segure ⇧ pra ir mais devagar."),
               control: { kind: "seg", options: [[0.1, "Fino"], [1, "Normal"], [10, "Grosso"]] },
             },
           ],
@@ -421,7 +422,7 @@ export function startSettings(h: SettingsHooks) {
       keys: [],
       groups: shortcuts.map(([title, list]) => ({
         title,
-        rows: [{ key: `keys-${title}`, label: "", hint: "", control: { kind: "html", render: () => list.map(([k, l]) => `<div class="set-key"><span>${l}</span><kbd>${k}</kbd></div>`).join("") } }],
+        rows: [{ key: `keys-${title}`, label: "", hint: "", control: { kind: "html", render: () => list.map(([k, l]) => `<div class="set-key"><span>${l}</span><kbd>${keys(k)}</kbd></div>`).join("") } }],
       })),
     },
     {
